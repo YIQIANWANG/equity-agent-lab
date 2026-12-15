@@ -1,12 +1,14 @@
 """On-demand data for mainland Chinese equities. No local market data cache."""
 
 from datetime import date, datetime, time
+from typing import Optional
 
 from . import disclosures, history, quotes
+from .benchmark import get_benchmark
 from .common import SHANGHAI, DataError, Symbol, parse_symbol
 from .trading import trading_days
 
-__all__ = ["DataError", "get_quote", "get_history", "get_financials", "get_announcements"]
+__all__ = ["DataError", "get_quote", "get_history", "get_financials", "get_announcements", "get_benchmark"]
 
 
 def _result(kind: str, symbol: Symbol, payload: dict) -> dict:
@@ -41,14 +43,22 @@ def get_quote(symbol: str) -> dict:
     return _result("quote", security, quotes.quote(security))
 
 
-def get_history(symbol: str, start: str, end: str, adjustment: str = "none") -> dict:
+def get_history(symbol: str, start: str, end: str, adjustment: str = "none", *,
+                sessions: Optional[set[date]] = None) -> dict:
     """Only closed daily observations. Missing sessions remain visible in JSON."""
     security = parse_symbol(symbol)
     first, last = _interval(start, end)
     if first < date(1990, 12, 19) or adjustment not in ("none", "forward", "backward"):
         raise DataError("日线日期范围或复权方式无效")
     now = datetime.now(SHANGHAI)
-    expected = trading_days(first, last)
+    # A batch may reuse the same verified in-memory exchange calendar across all symbols.
+    if sessions is None:
+        expected = trading_days(first, last)
+    else:
+        if not isinstance(sessions, (set, frozenset)) or any(
+                type(d) is not date or d.weekday() >= 5 for d in sessions):
+            raise DataError("交易日历格式无效")
+        expected = {d for d in sessions if first <= d <= last}
     if not expected:
         raise DataError("指定区间没有交易日")
     if now.date() in expected and now.time() < time(15, 30):

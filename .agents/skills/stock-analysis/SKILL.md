@@ -7,6 +7,8 @@ description: 围绕具体股票综合分析公司、行业和事件，评估新�
 
 先确定证券代码、上市地、股份类别、币种和资料截止时点。只问方法就说明步骤。已有候选清单时保留筛选日期及规则，避免用后来披露的信息解释当时的信号。
 
+候选来自 `screen` 或 `validate` 时，核对 `as_of`、`selected`、`evidence` 及 `unavailable`，验证结果中的名单位于 `selection` 下。区分因子入选、实际成交和公司研究结论。涉及重新选股或样本外检验时使用 `strategy-research` 的流程。
+
 沪深 A 股从仓库根目录使用 `python3 -B -m equity_agent_lab query`。只查询任务所需部分，按 README 示例传参，读取警告和时间字段。个人专项 Skill 用于专业口径、原件及未覆盖的市场。缺少本机扩展时从公开原件或用户材料核实，缺证据的部分留空并解释影响。
 
 - 现价用 `query quote`，核对行情自身时间、交易状态和双源情况。区间统计用 `query history` 的 `--format series` 通过管道传给 `python3 -B -m equity_agent_lab summarize`。其他行情或资料用 `investing-market-data` 补充。单条价格序列只反映标的表现，涉及策略但未执行模拟时明确写“未回测”。

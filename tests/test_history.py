@@ -5,7 +5,7 @@ import unittest
 from datetime import date
 from unittest.mock import patch
 
-from equity_agent_lab.market.common import DataError, Symbol, parse_symbol
+from equity_agent_lab.market.common import DataError, HTTPStatusError, Symbol, parse_symbol
 from equity_agent_lab.market.history import history, tencent_daily
 
 
@@ -28,6 +28,12 @@ def eastmoney(**changes):
 
 @patch("equity_agent_lab.market.history.fetch_json")
 class HistoryTest(unittest.TestCase):
+    def test_short_window_501_retries_same_dates_and_basis_with_smaller_limit(self, fetch):
+        fetch.side_effect = [HTTPStatusError("test", 501), tencent([ROW])]
+        self.assertEqual(history(SH, START, END, "none")["source"], "tencent")
+        self.assertEqual([c.kwargs["params"]["param"] for c in fetch.call_args_list],
+                         [f"sh600519,day,{START},{END},{n}," for n in (640, 2)])
+
     def test_adjustment_and_ohlcv(self, fetch):
         for mode, suffix in [("none", ""), ("forward", "qfq"), ("backward", "hfq")]:
             # Extra data can follow the volume on ex-dividend days.

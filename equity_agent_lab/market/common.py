@@ -19,6 +19,12 @@ class DataError(ValueError):
     """Source or validation error whose message is safe to show to the caller."""
 
 
+class HTTPStatusError(DataError):
+    def __init__(self, host, status):
+        super().__init__(f"{host} 返回 HTTP {status}")
+        self.status = status
+
+
 @dataclass(frozen=True)
 class Symbol:
     code: str
@@ -73,7 +79,7 @@ def fetch_bytes(url: str, *, params=None, form=None, referer=None) -> bytes:
         except HTTPError as error:
             error.close()
             if attempt or error.code not in (502, 503, 504):
-                raise DataError(f"{host} 返回 HTTP {error.code}") from None
+                raise HTTPStatusError(host, error.code) from None
         except (OSError, HTTPException) as error:
             if attempt:
                 raise DataError(f"{host} 连接失败（{type(error).__name__}）") from None

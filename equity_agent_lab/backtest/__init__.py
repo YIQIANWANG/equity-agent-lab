@@ -54,13 +54,21 @@ def run_backtest(config, history: dict, *, suspended_dates: Iterable[str] = ()) 
         }
 
 
-def _simulate(strategy, symbol, bars):
+def _simulate(strategy, symbol, bars, *, warmup=()):
     cash = peak = equity = strategy.initial_cash
     shares = held_days = wins = round_trips = 0
     fees = slippage = dividends = cumulative_dividend = drawdown = Decimal(0)
     bought_on = pending = None
     entry_cash = cash
     closes, orders, curve = [], [], []
+
+    # Start a fresh account. Earlier bars can prepare indicators, never positions or P&L.
+    for bar in warmup:
+        if not bar.blocked:
+            cumulative_dividend += bar.dividend
+            closes.append(bar.close + cumulative_dividend)
+    if warmup and not warmup[-1].blocked and strategy.entry_signal(closes):
+        pending = {"side": "buy", "signal_date": warmup[-1].day.isoformat()}
 
     for bar in bars:
         signal = None
@@ -124,7 +132,7 @@ def _simulate(strategy, symbol, bars):
     rejections = Counter(o["reason"] for o in orders if o["status"] == "rejected")
     return {
         "metrics": {
-            "sessions": len(curve), "tradable_days": len(closes),
+            "sessions": len(curve), "tradable_days": sum(not bar.blocked for bar in bars),
             "final_cash": float(cash), "final_shares": shares, "final_equity": float(equity),
             "net_profit": float(profit), "return_pct": _percent(profit / strategy.initial_cash),
             "max_drawdown_pct": _percent(drawdown), "total_fees": float(fees),

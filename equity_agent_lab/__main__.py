@@ -8,7 +8,7 @@ from pathlib import Path
 
 from .engines import summarize
 from .providers import read_series
-from .storage import render, save, save_backtest
+from .storage import render, save, save_backtest, save_research
 
 
 def _unique_fields(pairs):
@@ -18,11 +18,15 @@ def _unique_fields(pairs):
     return obj
 
 
+def _read_json(path):
+    with path.open(encoding="utf-8") as f:
+        return json.load(f, parse_float=Decimal, object_pairs_hook=_unique_fields)
+
+
 def _backtest(args):
     from .backtest import parse_strategy, run_backtest
 
-    with args.strategy.open(encoding="utf-8") as f:
-        strategy = parse_strategy(json.load(f, parse_float=Decimal, object_pairs_hook=_unique_fields))
+    strategy = parse_strategy(_read_json(args.strategy))
     if args.stdin:
         if args.start or args.end:
             raise ValueError("--stdin 使用输入中的日线区间，不接受 --start 或 --end")
@@ -53,6 +57,43 @@ def _add_backtest(commands):
                      help="经独立确认的缺失停牌日，可多次指定")
     cmd.add_argument("--details", action="store_true", help="额外输出逐笔委托和每日账户")
     cmd.add_argument("--save", action="store_true", help="保存实验摘要、策略和委托明细")
+
+
+def _research(args):
+    from .research import screen, validate
+
+    plan = _read_json(args.plan)
+    data = None
+    if args.stdin:
+        data = json.load(sys.stdin, parse_float=Decimal, object_pairs_hook=_unique_fields)
+        if not isinstance(data, dict):
+            raise ValueError("离线输入须为包含交易日历和历史数据的 JSON 对象")
+    if args.command == "screen":
+        result = screen(plan, data)
+    else:
+        result = validate(plan, [_read_json(path) for path in args.strategy],
+                          train_end=args.train_end, end=args.end, benchmark=args.benchmark, data=data)
+    if args.save:
+        print(f"结果文件 {save_research(result, Path('results'))}", file=sys.stderr)
+    print(json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False))
+
+
+def _add_research(commands):
+    def command(name, description):
+        cmd = commands.add_parser(name, help=description)
+        cmd.add_argument("--plan", type=Path, required=True, help="历史股票池和因子规则 JSON")
+        source = cmd.add_mutually_exclusive_group(required=True)
+        source.add_argument("--stdin", action="store_true", help="从标准输入读离线研究数据")
+        source.add_argument("--online", action="store_true", help="按需查询公开数据")
+        cmd.add_argument("--save", action="store_true", help="仅保存实验配置、来源指纹和结果摘要")
+        return cmd
+
+    command("screen", "按指定日期筛选股票并按因子排序")
+    cmd = command("validate", "在样本内选择策略，用样本外区间比较组合与基准")
+    cmd.add_argument("--strategy", type=Path, action="append", required=True, help="候选策略 JSON，可重复")
+    cmd.add_argument("--train-end", required=True, metavar="YYYY-MM-DD", help="样本内最后一个交易日")
+    cmd.add_argument("--end", required=True, metavar="YYYY-MM-DD", help="样本外最后一个交易日")
+    cmd.add_argument("--benchmark", default="000300.SH", help="价格指数代码，默认 000300.SH")
 
 
 def _query(args) -> None:
@@ -109,6 +150,7 @@ def main() -> None:
     summary.add_argument("--save", action="store_true", help="额外保存结果摘要到当前目录的 results/")
     _add_queries(commands)
     _add_backtest(commands)
+    _add_research(commands)
     args = parser.parse_args()
 
     try:
@@ -117,6 +159,9 @@ def main() -> None:
             return
         if args.command == "backtest":
             _backtest(args)
+            return
+        if args.command in ("screen", "validate"):
+            _research(args)
             return
         result = summarize(read_series(sys.stdin))
         if args.save:

@@ -5,7 +5,7 @@ import re
 from datetime import date, timedelta
 from decimal import Decimal
 
-from .common import DataError, Symbol, fetch_json, parse_symbol
+from .common import DataError, HTTPStatusError, Symbol, fetch_json, parse_symbol
 
 _TENCENT = "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get"
 _EASTMONEY = "https://push2his.eastmoney.com/api/qt/stock/kline/get"
@@ -59,6 +59,21 @@ def _bars(rows: list, start: date, end: date) -> list[dict]:
     return [result[day] for day in sorted(result)]
 
 
+def _tencent_window(symbol, left, right, suffix):
+    def request(limit):
+        param = f"{symbol.vendor},day,{left},{right},{limit},{suffix}"
+        return fetch_json(_TENCENT, params={"param": param})
+
+    try:
+        return request(640)
+    except HTTPStatusError as error:
+        # Some short ranges return HTTP 501 at the maximum limit. Keep both dates fixed.
+        days = (right - left).days + 1
+        if error.status != 501 or days >= 640:
+            raise
+        return request(days)
+
+
 def tencent_daily(symbol: Symbol, start: date, end: date, adjustment: str = "none") -> list[dict]:
     """Fetch non-overlapping windows below Tencent's 640-bar limit, including indices."""
     if start > end or not isinstance(adjustment, str) or adjustment not in _SUFFIX:
@@ -72,9 +87,8 @@ def tencent_daily(symbol: Symbol, start: date, end: date, adjustment: str = "non
     for i in range(parts):
         left = start + timedelta(days=days * i // parts)
         right = start + timedelta(days=days * (i + 1) // parts - 1)
-        param = f"{symbol.vendor},day,{left},{right},640,{suffix}"
         try:
-            response = fetch_json(_TENCENT, params={"param": param})
+            response = _tencent_window(symbol, left, right, suffix)
         except DataError as error:
             raise _Unavailable(str(error)) from None
         if not isinstance(response, dict) or response.get("code") != 0:
