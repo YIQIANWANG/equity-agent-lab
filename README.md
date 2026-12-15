@@ -2,7 +2,7 @@
 
 用 [DeepSeek Harness（DSH）](https://github.com/deepseek-ai/deepseek-harness) 研究股票和验证投资策略。Agent 负责提出假设、组织证据和解释结果，Python 负责可复算的指标与交易模拟。**公开数据按需获取，只保存策略、实验记录和最终研究成果。**
 
-目前处于 **M0 · 项目骨架**。两个研究角色由同一 DSH 运行时中的两个独立项目 Skill 承担，可按需接入本机的六个投资 Skill。仓库已提供离线价格统计、数据校验和可选的结果保存。联网数据适配器、通用回测、组合筛选和定时任务见[开发计划](#开发计划)。
+目前已实现 **M1 · 沪深 A 股按需取数**。两个研究角色由同一 DSH 运行时中的两个独立项目 Skill 承担，可按需接入本机的六个投资 Skill。项目提供[统一数据查询](#统一数据查询)、离线价格统计和可选的结果保存。通用回测、组合筛选和定时任务见[开发计划](#开发计划)。
 
 ## 快速开始
 
@@ -63,6 +63,51 @@ python3 -B scripts/link_investing.py
 
 这些扩展提供方法、参考资料和部分可运行脚本。每项按任务单独使用。链接成功只说明 DSH 能定位对应目录，实际取数仍需检查权限、依赖、接口和证据。没有个人扩展时，可以使用项目 Skill 设计实验、分析用户提供的资料并运行离线示例。
 
+## 统一数据查询
+
+在仓库根目录使用 `python3 -B -m equity_agent_lab query`。四个子命令直接访问公开 HTTPS 接口，无需本机个人 Skill 或模型。支持沪深 A 股普通股，`600519`、`sh600519`、`600519.SH` 统一为 `600519.SH`。裸代码 `000001` 表示深市个股。指数、ETF、北交所、港美股等暂不在本接口范围内。
+
+| 子命令 | 返回内容 | 来源与限制 |
+| --- | --- | --- |
+| `quote` | 最新价、昨收、开高低、涨跌幅、成交量（手）、交易状态、各源时间 | 腾讯和新浪分别取快照，保留两源中通过校验且较新的一份 |
+| `history` | 日期升序的开高低收、成交量（手）、缺失交易日 | 腾讯分段查询，网络异常或复权标记缺失时整段切换东方财富，不混拼 |
+| `financials` | 营业总收入、归母净利润、加权 ROE、基本 EPS，含单位和原字段 | 东方财富 F10 单期累计摘要，缺值保留 `null`，关键结论需核对正式披露 |
+| `announcements` | 公告编号、日期、标题、巨潮原件或详情页链接 | 巨潮资讯按证券机构编号和日期检索，按 ID 去重，仅定位原件 |
+
+以下日期是固定示例。区间包含起止日，使用上海时间。命令默认把结构化 JSON 发往标准输出，不创建文件。
+
+```sh
+python3 -B -m equity_agent_lab query quote 600519.SH
+python3 -B -m equity_agent_lab query financials 600519 --period 2025-12-31 --as-of 2026-12-15
+python3 -B -m equity_agent_lab query announcements sz000001 --start 2026-03-01 --end 2026-04-30 --keyword 年度报告
+```
+
+只需区间统计时，使用管道把日线传给计算命令。这样原始序列不会出现在 DSH 工具输出中。下例适用于 Bash 或 Zsh。
+
+```sh
+set -o pipefail
+python3 -B -m equity_agent_lab query history 600519 --start 2026-10-01 --end 2026-12-15 \
+  --adjustment forward --format series | python3 -B -m equity_agent_lab summarize
+```
+
+省略 `--format series` 可获取包含逐日日线和完整元数据的 JSON，建议仅在程序内部消费。只有管道末端的 `summarize --save` 支持保存摘要。默认 JSON 包含 `kind`、`symbol`、`market`、`currency`、`timezone`、`fetched_at`、`source`、`warnings` 和 `data`。命令出错时将原因写到标准错误并以非零状态退出。Python 使用相同的检查，失败时抛出 `DataError`。
+
+```python
+from equity_agent_lab.market import get_announcements, get_financials, get_history, get_quote
+
+snapshot = get_quote("600519.SH")
+history = get_history("sz000001", "2026-12-01", "2026-12-15", adjustment="backward")
+report = get_financials("600519", "2025-12-31", as_of="2026-12-15")
+filings = get_announcements("000001.SZ", "2026-03-01", "2026-04-30", keyword="年度报告")
+```
+
+### 怎样判断数据可用
+
+- **交易时间**。沪深共用[深交所交易日历](https://www.szse.cn/market/index.html)按月核对开市日。日历不全时停止。快照按[沪市](https://one.sse.com.cn/onething/gptz/)与[深市](https://www.szse.cn/www/English/services/trading/tradOverview/)常规竞价时段判断，`post_close` 表示当日竞价结束，未单独建模盘后固定价格交易。盘前和休市用上一交易日收盘作参照，午休用 11:30 作参照。集合竞价期间若缺少有效开盘价或成交信息，可能无法返回报价。
+- **快照时效**。`data.quote_time` 是供应商时间，`fetched_at` 是程序查询时间，`age_seconds` 是时间差。盘中接受最近 60 秒的时间戳，最多容忍 5 秒时钟超前。休市或交易间歇要求时间戳不早于对应时段结束。仅一源通过时给出警告，两源均过期或昨收冲突时失败。同一时点或时段结束后报价不一致时停止。盘中异步价格差异超过 1% 时停止，其余差异保留警告。这些是项目校验规则，不能证明交易所到客户端的实际延迟。
+- **日线与复权**。默认 `none`，可选 `forward` 或 `backward`。交易日当天 15:30 前拒绝将当日日线当作完整数据。前复权历史值可能随分红变化。检查 `adjustment_evidence` 和警告，东财通常只提供请求端的复权参数。错码、重复、异常价量或错误币种会导致失败。缺行列入 `missing_dates`，不推断停牌原因，遇到缺口或不足两行时禁止输出计算序列。
+- **披露与修订**。`--period` 取自然季末，`--as-of` 默认上海本地今天。披露日或数据更新日晚于截止日时拒绝返回。当前接口无法重建更正前版本或精确到日内的可见时间。研究历史信号时须核实当时的原件。公告按标题关键词筛选，最多 10 页、每页 30 条，`truncated=true` 时缩短时间窗口重查。空列表不能证明未披露。
+
 ## 整体架构
 
 下图为目标架构。两条研究流程共用数据访问与计算能力，原始数据只在单次任务中流转。
@@ -101,7 +146,8 @@ flowchart TB
 | [股票分析](.agents/skills/stock-analysis/SKILL.md) | 综合财报、行业与事件，寻找反证和下次验证点 |
 | [脚本](scripts/link_investing.py) | 在当前仓库接入已有的个人 Skill |
 | [命令行](equity_agent_lab/__main__.py) | 供 DSH 和开发者调用同一条计算命令 |
-| [数据访问](equity_agent_lab/providers.py) | 读取标准输入、校验数据、计算指纹 |
+| [统一数据查询](equity_agent_lab/market/) | 在内存中查询行情和披露信息，检查证券、市场时点、交易日与来源冲突 |
+| [序列输入](equity_agent_lab/providers.py) | 读取标准输入、校验数据、计算指纹 |
 | [计算引擎](equity_agent_lab/engines.py) | 计算区间涨跌幅与历史峰值至后续低点的最大回撤 |
 | [结果保存](equity_agent_lab/storage.py) | 仅序列化结果摘要，拒绝覆盖冲突文件 |
 | [测试](tests/) | 离线验证数值、异常输入、保存边界与本地 Skill 接入 |
@@ -135,7 +181,7 @@ flowchart TB
 | 阶段 | 交付范围 | 验收条件 |
 | --- | --- | --- |
 | M0 · 已完成 | DSH 项目 Skill、个人扩展接入、离线计算与可选摘要保存 | 可发现两个项目 Skill，示例涨幅 10%、回撤 25%，默认不写文件，保存结果不含原始序列 |
-| M1 · 按需取数 | 统一证券标识、交易时区与复权口径。先接 A 股日线和快照，再补财报与公告定位 | 能区分休市与过期快照，缺行、重复、错币种、源间冲突有明确处理。请求失败后不残留原始响应 |
+| M1 · 已完成 | 沪深 A 股快照、日线、财务摘要与公告定位，提供 CLI 和 Python 两种入口 | 能区分休市与过期快照，缺行、重复、错币种、源间冲突有明确处理。请求失败后不残留原始响应 |
 | M2 · 策略与回测 | 版本化策略参数，分离信号与成交，处理费用、滑点、停牌、涨跌停和 T+1 | 用可手算样本逐笔核对持仓与现金。收盘信号不得当日成交，未来数据变化不改变过去的信号 |
 | M3 · 实验与选股 | 历史股票池、因子筛选、基准、风险指标、样本外检验和结果比较 | 相同输入及参数复算一致，能发现退市样本遗漏、披露穿越和输入修订，保留必要实验记录 |
 | M4 · 联合研究 | 把候选列表交给股票分析流程，串联财报、行业、事件与适用的估值模型 | 每个核心判断可追溯至对应日期的证据，列出反证、未决冲突和失效条件 |
