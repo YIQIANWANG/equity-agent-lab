@@ -1,0 +1,22 @@
+{
+  "kind": "history",
+  "symbol": "600001.SH",
+  "market": "SH",
+  "currency": "CNY",
+  "timezone": "Asia/Shanghai",
+  "source": "synthetic",
+  "adjustment": "none",
+  "missing_dates": [],
+  "data": [
+    {"date": "2025-01-06", "open": 10.60, "high": 10.70, "low": 10.50, "close": 10.60, "volume_lots": 1000},
+    {"date": "2025-01-07", "open": 10.58, "high": 10.62, "low": 10.30, "close": 10.40, "volume_lots": 1000},
+    {"date": "2025-01-08", "open": 10.36, "high": 10.45, "low": 10.18, "close": 10.20, "volume_lots": 1000},
+    {"date": "2025-01-09", "open": 10.18, "high": 10.20, "low": 9.94, "close": 10.00, "volume_lots": 1000},
+    {"date": "2025-01-10", "open": 10.00, "high": 10.05, "low": 9.70, "close": 9.80, "volume_lots": 1000},
+    {"date": "2025-01-13", "open": 9.88, "high": 10.10, "low": 9.80, "close": 10.00, "volume_lots": 1000},
+    {"date": "2025-01-14", "open": 10.02, "high": 10.28, "low": 10.00, "close": 10.20, "volume_lots": 1000},
+    {"date": "2025-01-15", "open": 10.24, "high": 10.50, "low": 10.20, "close": 10.40, "volume_lots": 1000},
+    {"date": "2025-01-16", "open": 10.39, "high": 10.80, "low": 10.31, "close": 10.60, "volume_lots": 1000},
+    {"date": "2025-01-17", "open": 11.00, "high": 11.20, "low": 10.85, "close": 11.00, "volume_lots": 1000}
+  ]
+}

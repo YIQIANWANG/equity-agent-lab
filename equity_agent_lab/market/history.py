@@ -1,7 +1,9 @@
 """In-memory daily bars. The caller checks coverage against the exchange calendar."""
 
 import math
+import re
 from datetime import date, timedelta
+from decimal import Decimal
 
 from .common import DataError, Symbol, fetch_json, parse_symbol
 
@@ -44,6 +46,16 @@ def _bars(rows: list, start: date, end: date) -> list[dict]:
             raise DataError(f"{day} 日线需正价、高低价包围开收盘价、成交量非负")
         result[day] = dict(date=day.isoformat(), open=opening, high=high, low=low,
                            close=close, volume_lots=lots)
+        # Tencent sometimes attaches ex-date information after the six OHLCV fields.
+        # Preserve only a normalized cash amount, never the announcement text.
+        if (len(row) > 6 and isinstance(row[6], dict)
+                and row[6].keys() & {"FHcontent", "cqr", "djr", "fh_sh"}):
+            action = row[6]
+            cash = re.fullmatch(r"10派([0-9]{1,10}(?:\.[0-9]{1,10})?)元", str(action.get("FHcontent")))
+            if cash and action.get("cqr") == day.isoformat():
+                result[day]["cash_dividend"] = float(Decimal(cash[1]) / 10)
+            else:
+                result[day]["unsupported_action"] = True
     return [result[day] for day in sorted(result)]
 
 

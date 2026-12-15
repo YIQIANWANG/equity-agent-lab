@@ -1,6 +1,7 @@
 """Serialize only final metrics and the identifiers needed to verify them."""
 
 import json
+import re
 from dataclasses import asdict
 from pathlib import Path
 
@@ -12,11 +13,25 @@ def render(summary: PriceSummary) -> str:
 
 
 def save(summary: PriceSummary, directory: Path) -> Path:
-    text = render(summary)
+    return _write(directory, summary.method, summary.input_sha256, render(summary))
+
+
+def save_backtest(result: dict, directory: Path) -> Path:
+    # Never persist the input series or the day-by-day mark-to-market curve.
+    fields = ("method", "symbol", "currency", "source", "start", "end", "strategy",
+              "input_sha256", "run_sha256", "suspended_dates", "warnings", "metrics",
+              "pending", "orders")
+    text = json.dumps({k: result[k] for k in fields}, indent=2, ensure_ascii=False, allow_nan=False)
+    return _write(directory, result["method"], result["run_sha256"], text + "\n")
+
+
+def _write(directory: Path, method: str, digest: str, text: str) -> Path:
+    if not re.fullmatch(r"[a-z0-9-]+", method) or not re.fullmatch(r"[0-9a-f]{64}", digest):
+        raise ValueError("结果类型或指纹无效")
     if directory.is_symlink():
         raise ValueError("结果目录不能是软链接")
     directory.mkdir(parents=True, exist_ok=True)
-    path = directory / f"{summary.method}-{summary.input_sha256}.json"
+    path = directory / f"{method}-{digest}.json"
     try:
         with path.open("x", encoding="utf-8") as output:
             output.write(text)

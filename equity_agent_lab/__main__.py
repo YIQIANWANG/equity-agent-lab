@@ -3,12 +3,56 @@
 import argparse
 import json
 import sys
-from decimal import DecimalException
+from decimal import Decimal, DecimalException
 from pathlib import Path
 
 from .engines import summarize
 from .providers import read_series
-from .storage import render, save
+from .storage import render, save, save_backtest
+
+
+def _unique_fields(pairs):
+    obj = dict(pairs)
+    if len(obj) != len(pairs):
+        raise ValueError("JSON 含重复字段，拒绝覆盖")
+    return obj
+
+
+def _backtest(args):
+    from .backtest import parse_strategy, run_backtest
+
+    with args.strategy.open(encoding="utf-8") as f:
+        strategy = parse_strategy(json.load(f, parse_float=Decimal, object_pairs_hook=_unique_fields))
+    if args.stdin:
+        if args.start or args.end:
+            raise ValueError("--stdin 使用输入中的日线区间，不接受 --start 或 --end")
+        history = json.load(sys.stdin, parse_float=Decimal, object_pairs_hook=_unique_fields)
+    else:
+        from .market import get_history
+        if not args.start or not args.end:
+            raise ValueError("--symbol 必须配合 --start 和 --end 使用")
+        history = get_history(args.symbol, args.start, args.end, adjustment="none")
+    result = run_backtest(strategy, history, suspended_dates=args.suspended)
+    if args.save:
+        print(f"结果文件 {save_backtest(result, Path('results'))}", file=sys.stderr)
+    if not args.details:
+        result.pop("orders")
+        result.pop("equity_curve")
+    print(json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False))
+
+
+def _add_backtest(commands):
+    cmd = commands.add_parser("backtest", help="运行单标的日线策略，按下一交易日开盘模拟成交")
+    cmd.add_argument("--strategy", type=Path, required=True, help="版本化策略 JSON 路径")
+    source = cmd.add_mutually_exclusive_group(required=True)
+    source.add_argument("--stdin", action="store_true", help="从标准输入读 query history 的完整 JSON")
+    source.add_argument("--symbol", help="用 M1 获取指定沪深 A 股的不复权日线")
+    cmd.add_argument("--start", metavar="YYYY-MM-DD")
+    cmd.add_argument("--end", metavar="YYYY-MM-DD")
+    cmd.add_argument("--suspended", metavar="YYYY-MM-DD", action="append", default=[],
+                     help="经独立确认的缺失停牌日，可多次指定")
+    cmd.add_argument("--details", action="store_true", help="额外输出逐笔委托和每日账户")
+    cmd.add_argument("--save", action="store_true", help="保存实验摘要、策略和委托明细")
 
 
 def _query(args) -> None:
@@ -64,11 +108,15 @@ def main() -> None:
     summary = commands.add_parser("summarize", help="从标准输入读取 JSON 收盘序列，计算涨跌和回撤")
     summary.add_argument("--save", action="store_true", help="额外保存结果摘要到当前目录的 results/")
     _add_queries(commands)
+    _add_backtest(commands)
     args = parser.parse_args()
 
     try:
         if args.command == "query":
             _query(args)
+            return
+        if args.command == "backtest":
+            _backtest(args)
             return
         result = summarize(read_series(sys.stdin))
         if args.save:
