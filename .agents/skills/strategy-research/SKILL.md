@@ -22,3 +22,5 @@ python3 -B -m equity_agent_lab validate --plan examples/screen.json --strategy s
 ```
 
 与策略无关的标的价格涨跌、回撤可用 `query history --format series` 管道接 `summarize`。这两个命令没有执行买卖模拟。
+
+用户还要研究入选公司时，将本次 `screen` 或 `validate` 的完整输出通过管道交给 `stock-analysis` 的 `analyze --selection -`，已有留档时直接使用结果文件。不要摘抄代码重新组池。报告选股日、入选条件与名单指纹，区分历史研究和后续跟踪。只要求回测时无需查询公司资料。

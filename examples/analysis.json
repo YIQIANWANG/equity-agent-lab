@@ -1,0 +1,71 @@
+{
+  "schema_version": 1,
+  "synthetic": true,
+  "period": "2024-09-30",
+  "event_start": "2024-10-01",
+  "industries": [
+    {
+      "name": "银行",
+      "scope": "合成样本，两家境内银行集团，人民币合并口径，年初至三季度末累计",
+      "company_type": "financial",
+      "members": [
+        "600036.SH",
+        "000001.SZ"
+      ],
+      "source": {
+        "date": "2024-09-20",
+        "locator": "合成行业分类表，第 2 组"
+      }
+    }
+  ],
+  "checks": [
+    {
+      "symbol": "600036.SH",
+      "period": "2024-09-30",
+      "metric": "net_profit_parent",
+      "value": 23000000,
+      "unit": "CNY",
+      "source": {
+        "date": "2024-10-30",
+        "locator": "模拟甲公司三季报，第 5 页"
+      }
+    },
+    {
+      "symbol": "000001.SZ",
+      "period": "2024-09-30",
+      "metric": "basic_eps",
+      "value": 0.24,
+      "unit": "CNY/股",
+      "source": {
+        "date": "2024-10-30",
+        "locator": "模拟乙公司三季报，第 4 页"
+      }
+    }
+  ],
+  "valuations": {
+    "600036.SH": {
+      "model": "ddm",
+      "currency": "CNY",
+      "period": "2024-09-30",
+      "dividend_per_share": 0.18,
+      "sustainable": true,
+      "ke_pct": 10,
+      "terminal_growth_pct": 2,
+      "sensitivity_pp": 1,
+      "sources": {
+        "facts": {
+          "date": "2024-10-30",
+          "locator": "模拟甲公司近十二个月普通股股利及资本充足性复核表，第 3 页"
+        },
+        "discount": {
+          "date": "2024-11-01",
+          "locator": "模拟人民币股权成本测算，风险溢价情景表 A"
+        },
+        "growth": {
+          "date": "2024-11-01",
+          "locator": "模拟长期派息政策和再投资情景表 A"
+        }
+      }
+    }
+  }
+}

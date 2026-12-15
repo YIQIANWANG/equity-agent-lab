@@ -1,13 +1,29 @@
 ---
 name: stock-analysis
-description: 围绕具体股票综合分析公司、行业和事件，评估新证据是否改变已有判断，或研究策略筛出的候选公司。适合需要跨来源论证、反证和后续观察条件的任务。
+description: 研究具体股票或策略筛出的候选公司，通过 analyze 联合核对财报、同业、公告与估值情景，评估新证据、反证、冲突和后续观察条件。
 ---
 
 # 股票分析
 
 先确定证券代码、上市地、股份类别、币种和资料截止时点。只问方法就说明步骤。已有候选清单时保留筛选日期及规则，避免用后来披露的信息解释当时的信号。
 
-候选来自 `screen` 或 `validate` 时，核对 `as_of`、`selected`、`evidence` 及 `unavailable`，验证结果中的名单位于 `selection` 下。区分因子入选、实际成交和公司研究结论。涉及重新选股或样本外检验时使用 `strategy-research` 的流程。
+## 接收策略研究的候选名单
+
+候选来自 `screen` 或 `validate` 时，使用 README 的“候选股票联合研究”流程。直接传入完整结果或其留档，核对选股日、规则、名单和指纹。不要从样本外盈亏反推当时应研究的标的。涉及重新选股或样本外检验时使用 `strategy-research`。
+
+```sh
+python3 -B -m equity_agent_lab screen --plan examples/screen.json --stdin < examples/research.json |
+  python3 -B -m equity_agent_lab analyze --selection - --brief examples/analysis.json --data examples/disclosures.json
+```
+
+以上命令只验算合成样本。真实任务用实际选股结果、经核对的研究配置和 `--online`，或用 `--data` 传入匹配的离线资料。复核以下内容。
+
+1. 明确报告期、公告起点和研究日。默认用选股日，之后跟踪须另列新日期。程序按研究日前一自然日截止。缺历史版本时保留缺口，不用后来修订的数字解释当时的判断。
+2. 逐只核对 `companies` 的 `status`、`conflicts` 和 `gaps`。将 `financials.evidence` 对照正式报表和附注，检查累计口径、一次性项目及现金支持。用 `industry.evidence` 定位同业财报，核实分类来源和分母。不要把一两家公司的中位数当成行业整体。
+3. 从 `disclosures.events` 回到原件，核实修订与实施进度。标题只能用于定位。复核 `valuation.sources` 和 `assumptions`，企业类型未知、财务冲突未解或缺少假设时不补估值。不要给金融企业套用企业现金流 DCF。
+4. 交付时对每个判断记录支持证据及其日期、可定位的来源、反面证据或替代解释、未决冲突、失效条件和下一步验证点。区分已核事实、程序推算和模型假设。即使状态为 `review_required` 也需完成原件复核。只在用户要求留档时使用 `--save`。
+
+## 单项研究与原件复核
 
 沪深 A 股从仓库根目录使用 `python3 -B -m equity_agent_lab query`。只查询任务所需部分，按 README 示例传参，读取警告和时间字段。个人专项 Skill 用于专业口径、原件及未覆盖的市场。缺少本机扩展时从公开原件或用户材料核实，缺证据的部分留空并解释影响。
 

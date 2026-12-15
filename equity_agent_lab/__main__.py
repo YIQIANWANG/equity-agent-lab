@@ -8,7 +8,7 @@ from pathlib import Path
 
 from .engines import summarize
 from .providers import read_series
-from .storage import render, save, save_backtest, save_research
+from .storage import render, save, save_analysis, save_backtest, save_research
 
 
 def _unique_fields(pairs):
@@ -18,9 +18,11 @@ def _unique_fields(pairs):
     return obj
 
 
-def _read_json(path):
+def _read_json(path, number=Decimal):
+    if path == Path("-"):
+        return json.load(sys.stdin, parse_float=number, object_pairs_hook=_unique_fields)
     with path.open(encoding="utf-8") as f:
-        return json.load(f, parse_float=Decimal, object_pairs_hook=_unique_fields)
+        return json.load(f, parse_float=number, object_pairs_hook=_unique_fields)
 
 
 def _backtest(args):
@@ -96,6 +98,36 @@ def _add_research(commands):
     cmd.add_argument("--benchmark", default="000300.SH", help="价格指数代码，默认 000300.SH")
 
 
+def _analyze(args):
+    from .analysis import analyze
+
+    if (args.selection, args.brief, args.data).count(Path("-")) > 1:
+        raise ValueError("标准输入只能提供选股结果、研究配置或离线数据中的一项")
+
+    # Preserve M3 JSON number types for the existing screen fingerprint.
+    selection = _read_json(args.selection, float)
+    brief = _read_json(args.brief)
+    data = None
+    if not args.online:
+        data = _read_json(args.data)
+        if not isinstance(data, dict):
+            raise ValueError("离线研究数据须为 JSON 对象")
+    result = analyze(selection, brief, data=data)
+    if args.save:
+        print(f"结果文件 {save_analysis(result, Path('results'))}", file=sys.stderr)
+    print(json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False))
+
+
+def _add_analysis(commands):
+    cmd = commands.add_parser("analyze", help="对选股结果做财报、行业、公告和估值联合研究")
+    cmd.add_argument("--selection", type=Path, required=True, help="screen 或 validate 结果，- 表示管道输入")
+    cmd.add_argument("--brief", type=Path, required=True, help="研究配置 JSON，- 表示管道输入")
+    source = cmd.add_mutually_exclusive_group(required=True)
+    source.add_argument("--data", type=Path, help="离线财报与公告索引 JSON，- 表示管道输入")
+    source.add_argument("--online", action="store_true", help="按研究日期从 M1 查询财报及公告")
+    cmd.add_argument("--save", action="store_true", help="保存联合研究摘要及证据定位")
+
+
 def _query(args) -> None:
     from .market import get_announcements, get_financials, get_history, get_quote
 
@@ -151,6 +183,7 @@ def main() -> None:
     _add_queries(commands)
     _add_backtest(commands)
     _add_research(commands)
+    _add_analysis(commands)
     args = parser.parse_args()
 
     try:
@@ -162,6 +195,9 @@ def main() -> None:
             return
         if args.command in ("screen", "validate"):
             _research(args)
+            return
+        if args.command == "analyze":
+            _analyze(args)
             return
         result = summarize(read_series(sys.stdin))
         if args.save:

@@ -36,6 +36,12 @@ def save_research(result: dict, directory: Path) -> Path:
     return _write(directory, result["method"], result["run_sha256"], text + "\n")
 
 
+def save_analysis(result: dict, directory: Path) -> Path:
+    # analyze assembles the report from derived metrics and source locators only.
+    text = json.dumps(result, indent=2, sort_keys=True, ensure_ascii=False, allow_nan=False)
+    return _write(directory, result["method"], result["run_sha256"], text + "\n")
+
+
 def _write(directory: Path, method: str, digest: str, text: str) -> Path:
     if not re.fullmatch(r"[a-z0-9-]+", method) or not re.fullmatch(r"[0-9a-f]{64}", digest):
         raise ValueError("结果类型或指纹无效")

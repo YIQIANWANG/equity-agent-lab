@@ -1,0 +1,142 @@
+{
+  "financials": {
+    "600036.SH": {
+      "2024-09-30": {
+        "kind": "financials",
+        "symbol": "600036.SH",
+        "market": "SH",
+        "source": "synthetic",
+        "currency": "CNY",
+        "timezone": "Asia/Shanghai",
+        "report": "RPT_F10_FINANCE_MAINFINADATA",
+        "period": "2024-09-30",
+        "notice_date": "2024-10-30",
+        "update_date": "2024-10-30",
+        "as_of": "2025-01-08",
+        "data": {
+          "revenue": {"field": "TOTALOPERATEREVE", "unit": "CNY", "value": 110000000},
+          "net_profit_parent": {"field": "PARENTNETPROFIT", "unit": "CNY", "value": 23000000},
+          "basic_eps": {"field": "EPSJB", "unit": "CNY/股", "value": 0.23},
+          "weighted_roe_pct": {"field": "ROEJQ", "unit": "%", "value": 11.5}
+        }
+      },
+      "2023-09-30": {
+        "kind": "financials",
+        "symbol": "600036.SH",
+        "market": "SH",
+        "source": "synthetic",
+        "currency": "CNY",
+        "timezone": "Asia/Shanghai",
+        "report": "RPT_F10_FINANCE_MAINFINADATA",
+        "period": "2023-09-30",
+        "notice_date": "2023-10-30",
+        "update_date": "2023-10-30",
+        "as_of": "2025-01-08",
+        "data": {
+          "revenue": {"field": "TOTALOPERATEREVE", "unit": "CNY", "value": 100000000},
+          "net_profit_parent": {"field": "PARENTNETPROFIT", "unit": "CNY", "value": 20000000},
+          "basic_eps": {"field": "EPSJB", "unit": "CNY/股", "value": 0.2},
+          "weighted_roe_pct": {"field": "ROEJQ", "unit": "%", "value": 12}
+        }
+      }
+    },
+    "000001.SZ": {
+      "2024-09-30": {
+        "kind": "financials",
+        "symbol": "000001.SZ",
+        "market": "SZ",
+        "source": "synthetic",
+        "currency": "CNY",
+        "timezone": "Asia/Shanghai",
+        "report": "RPT_F10_FINANCE_MAINFINADATA",
+        "period": "2024-09-30",
+        "notice_date": "2024-10-30",
+        "update_date": "2024-10-30",
+        "as_of": "2025-01-08",
+        "data": {
+          "revenue": {"field": "TOTALOPERATEREVE", "unit": "CNY", "value": 120000000},
+          "net_profit_parent": {"field": "PARENTNETPROFIT", "unit": "CNY", "value": 22000000},
+          "basic_eps": {"field": "EPSJB", "unit": "CNY/股", "value": 0.22},
+          "weighted_roe_pct": {"field": "ROEJQ", "unit": "%", "value": 13}
+        }
+      },
+      "2023-09-30": {
+        "kind": "financials",
+        "symbol": "000001.SZ",
+        "market": "SZ",
+        "source": "synthetic",
+        "currency": "CNY",
+        "timezone": "Asia/Shanghai",
+        "report": "RPT_F10_FINANCE_MAINFINADATA",
+        "period": "2023-09-30",
+        "notice_date": "2023-10-30",
+        "update_date": "2023-10-30",
+        "as_of": "2025-01-08",
+        "data": {
+          "revenue": {"field": "TOTALOPERATEREVE", "unit": "CNY", "value": 100000000},
+          "net_profit_parent": {"field": "PARENTNETPROFIT", "unit": "CNY", "value": 20000000},
+          "basic_eps": {"field": "EPSJB", "unit": "CNY/股", "value": 0.2},
+          "weighted_roe_pct": {"field": "ROEJQ", "unit": "%", "value": 12}
+        }
+      }
+    }
+  },
+  "announcements": {
+    "600036.SH": {
+      "kind": "announcements",
+      "symbol": "600036.SH",
+      "market": "SH",
+      "source": "synthetic",
+      "currency": "CNY",
+      "timezone": "Asia/Shanghai",
+      "org_id": "demo0",
+      "keyword": "",
+      "pages": 1,
+      "truncated": false,
+      "start": "2024-10-01",
+      "end": "2025-01-08",
+      "data": [
+        {
+          "id": "9000000012",
+          "date": "2024-11-20",
+          "title": "模拟甲公司中期权益分派实施公告",
+          "url": "https://static.cninfo.com.cn/finalpage/2024-11-20/9000000012.PDF"
+        },
+        {
+          "id": "9000000011",
+          "date": "2024-10-30",
+          "title": "模拟甲公司2024年第三季度报告",
+          "url": "https://static.cninfo.com.cn/finalpage/2024-10-30/9000000011.PDF"
+        }
+      ]
+    },
+    "000001.SZ": {
+      "kind": "announcements",
+      "symbol": "000001.SZ",
+      "market": "SZ",
+      "source": "synthetic",
+      "currency": "CNY",
+      "timezone": "Asia/Shanghai",
+      "org_id": "demo1",
+      "keyword": "",
+      "pages": 1,
+      "truncated": false,
+      "start": "2024-10-01",
+      "end": "2025-01-08",
+      "data": [
+        {
+          "id": "9000000022",
+          "date": "2024-11-13",
+          "title": "模拟乙公司关于第三季度报告的更正公告",
+          "url": "https://static.cninfo.com.cn/finalpage/2024-11-13/9000000022.PDF"
+        },
+        {
+          "id": "9000000021",
+          "date": "2024-10-30",
+          "title": "模拟乙公司2024年第三季度报告",
+          "url": "https://static.cninfo.com.cn/finalpage/2024-10-30/9000000021.PDF"
+        }
+      ]
+    }
+  }
+}

@@ -61,7 +61,8 @@ def _report_date(report: dict, key: str) -> date:
         raise ValueError(f"财报 {key} 日期缺失或无效") from None
 
 
-def _financials(report: Optional[dict], last: Bar, names: set[str]) -> dict[str, Decimal]:
+def reported_metrics(report: Optional[dict], as_of: date, names: set[str]) -> dict[str, Decimal]:
+    """Read disclosed M1 fields without requiring a price for financial analysis."""
     if not isinstance(report, dict) or report.get("kind") != "financials":
         raise ValueError("缺少指定报告期的财务摘要")
     if (report.get("source") not in ("eastmoney", "synthetic")
@@ -72,23 +73,20 @@ def _financials(report: Optional[dict], last: Bar, names: set[str]) -> dict[str,
     if (period.month, period.day) not in {(3, 31), (6, 30), (9, 30), (12, 31)}:
         raise ValueError("财报报告期必须为自然季末")
     cutoff = _report_date(report, "as_of")
-    if cutoff > last.day:
-        raise ValueError("财报资料截止日晚于选股日")
+    if cutoff > as_of:
+        raise ValueError("财报资料截止日晚于研究日")
     for key in ("notice_date", "update_date"):
         day = _report_date(report, key)
-        if not period <= day <= cutoff or day >= last.day:
-            raise ValueError(f"财报 {key} 须在报告期末至资料截止日之间且严格早于选股日")
+        if not period <= day <= cutoff or day >= as_of:
+            raise ValueError(f"财报 {key} 须在报告期末至资料截止日之间且严格早于研究日")
 
     metrics = report.get("data")
     if not isinstance(metrics, dict):
         raise ValueError("缺少财务指标")
-    required = names.difference({"pe"})
-    if "pe" in names:
-        if period.month != 12:
-            raise ValueError("pe 仅适用于 12 月 31 日年报")
-        required = required | {"basic_eps"}
+    if not names or not names <= _METRICS.keys():
+        raise ValueError("需要指定有效的财报字段")
     result = {}
-    for name in sorted(required):
+    for name in sorted(names):
         metric = metrics.get(name)
         field, _, unit = _METRICS[name]
         if not isinstance(metric, dict) or metric.get("field") != field or metric.get("unit") != unit:
@@ -100,7 +98,17 @@ def _financials(report: Optional[dict], last: Bar, names: set[str]) -> dict[str,
         if not number.is_finite() or (number and not -16 <= number.adjusted() <= 18):
             raise ValueError(f"财务指标 {name} 非有限数或数量级超出支持范围")
         result[name] = number
+    return result
+
+
+def _financials(report: Optional[dict], last: Bar, names: set[str]) -> dict[str, Decimal]:
+    required = names - {"pe"}
     if "pe" in names:
+        required = required | {"basic_eps"}
+    result = reported_metrics(report, last.day, required)
+    if "pe" in names:
+        if _report_date(report, "period").month != 12:
+            raise ValueError("pe 仅适用于 12 月 31 日年报")
         if result["basic_eps"] <= 0:
             raise NonPositiveEarnings(result["basic_eps"])
         result["pe"] = last.close / result["basic_eps"]
