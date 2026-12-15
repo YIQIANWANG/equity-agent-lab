@@ -23,6 +23,10 @@ python3 -B -m equity_agent_lab screen --plan examples/screen.json --stdin < exam
 3. 从 `disclosures.events` 回到原件，核实修订与实施进度。标题只能用于定位。复核 `valuation.sources` 和 `assumptions`，企业类型未知、财务冲突未解或缺少假设时不补估值。不要给金融企业套用企业现金流 DCF。
 4. 交付时对每个判断记录支持证据及其日期、可定位的来源、反面证据或替代解释、未决冲突、失效条件和下一步验证点。区分已核事实、程序推算和模型假设。即使状态为 `review_required` 也需完成原件复核。只在用户要求留档时使用 `--save`。
 
+## 定期跟踪与复核
+
+已有研究任务时用 `run --job` 单次执行。跟踪原名单使用已保存的 `selection`，重新筛选才使用 `plan`。核实 `as_of`、报告期和公告窗口，跨期时重新确认财务与模型依据。比较两次研究时先用 `history --method joint-review-v1` 选取记录，再用 `compare` 核对同业口径、公告索引变化、财务证据、未决冲突和可比估值。索引缺失或窗口变化不能证明撤回公告。单次跟踪不授权后台调度，启停与保存遵循项目 AGENTS.md。
+
 ## 单项研究与原件复核
 
 沪深 A 股从仓库根目录使用 `python3 -B -m equity_agent_lab query`。只查询任务所需部分，按 README 示例传参，读取警告和时间字段。个人专项 Skill 用于专业口径、原件及未覆盖的市场。缺少本机扩展时从公开原件或用户材料核实，缺证据的部分留空并解释影响。

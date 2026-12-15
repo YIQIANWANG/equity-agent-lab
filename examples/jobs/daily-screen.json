@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "command": "screen",
+  "source": "online",
+  "plan": "../screen.json",
+  "date_mode": "latest_close",
+  "window_days": 30
+}

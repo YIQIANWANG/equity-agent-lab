@@ -6,7 +6,20 @@ import re
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal, localcontext
+from pathlib import Path
 from typing import TextIO
+
+
+def unique_fields(pairs):
+    obj = dict(pairs)
+    if len(obj) != len(pairs):
+        raise ValueError("JSON 含重复字段，拒绝覆盖")
+    return obj
+
+
+def read_json(path: Path, number=Decimal):
+    with path.open(encoding="utf-8") as f:
+        return json.load(f, parse_float=number, object_pairs_hook=unique_fields)
 
 
 @dataclass(frozen=True)
@@ -28,7 +41,7 @@ class CloseSeries:
 
 
 def read_series(stream: TextIO) -> CloseSeries:
-    data = json.load(stream, parse_float=Decimal, parse_int=Decimal)
+    data = json.load(stream, parse_float=Decimal, parse_int=Decimal, object_pairs_hook=unique_fields)
     fields = {"symbol", "source", "currency", "adjustment", "closes"}
     if not isinstance(data, dict) or set(data) != fields:
         raise ValueError("输入需要且只允许 symbol、source、currency、adjustment、closes")

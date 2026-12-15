@@ -2,7 +2,7 @@
 
 用 [DeepSeek Harness（DSH）](https://github.com/deepseek-ai/deepseek-harness) 研究股票和验证投资策略。Agent 负责提出假设、组织证据和解释结果，Python 负责可复算的指标与交易模拟。**公开数据按需获取，只保存策略、实验记录和最终研究成果。**
 
-目前已实现 **M4 · 候选股票联合研究**。两个独立的 DSH 项目 Skill 共用[统一数据查询](#统一数据查询)、[单股回测](#策略定义与回测)、[组合验证](#多股票选股与样本外验证)和[联合研究](#候选股票联合研究)，可按需接入本机的六个投资 Skill。周期执行见[开发计划](#开发计划)。
+目前已实现 **M5 · 周期执行与历史比较**。两个独立的 DSH 项目 Skill 共用[统一数据查询](#统一数据查询)、[单股回测](#策略定义与回测)、[组合验证](#多股票选股与样本外验证)和[联合研究](#候选股票联合研究)。[周期任务](#周期执行与历史比较)复用相同的研究引擎，调度与结果保存均需显式启用。
 
 ## 快速开始
 
@@ -14,6 +14,7 @@
 python3 -B -m equity_agent_lab summarize < examples/synthetic.json
 python3 -B -m equity_agent_lab backtest --strategy strategies/three-down.json --stdin < examples/backtest.json
 python3 -B -m equity_agent_lab screen --plan examples/screen.json --stdin < examples/research.json
+python3 -B -m equity_agent_lab run --job examples/jobs/review.json
 python3 -B -m unittest discover -s tests -v
 ```
 
@@ -246,6 +247,87 @@ Python 入口为 `from equity_agent_lab.analysis import analyze`，调用 `analy
 
 默认只输出 JSON。显式使用 `--save` 才在 `results/joint-review-v1-<指纹>.json` 留档。保存筛选依据、日期、计算结果、来源定位、假设、问题及指纹，去掉原始报表数值、公告标题与全文、因子原值和估值事实输入。
 
+## 周期执行与历史比较
+
+`run` 只计算一次，`schedule` 负责在指定时间调用同一条 `run` 命令。两者调用现有 Python 研究引擎，不调用模型、不下单、不外发。项目默认不安装调度，也不保存结果。使用 Python 3.9+ 可运行任务、查历史、做比较和预览配置。实际启停定时任务需要 macOS 图形登录会话。
+
+### 先运行一次
+
+从仓库根目录执行。前两条用合成数据，第三条联网做最近一次收盘选股。
+
+```sh
+python3 -B -m equity_agent_lab run --job examples/jobs/holdout.json
+python3 -B -m equity_agent_lab run --job examples/jobs/review.json
+python3 -B -m equity_agent_lab run --job examples/jobs/daily-screen.json
+```
+
+[样本外验证任务](examples/jobs/holdout.json) 应选出 `three-down`，样本外收益为 0.4548%。[联合研究任务](examples/jobs/review.json) 会在内存中先选股再分析，第一家公司需复核，第二家有冲突。只返回最终研究记录，不另存中间名单。在线示例沿用演示股票池，实际使用前应替换成相应日期已核对的名单。
+
+### 编写任务配置
+
+任务为声明式 JSON，指定 `schema_version: 1`、`command`、`source`。文件路径相对于**任务 JSON 所在目录**，也支持绝对路径。研究结果统一放在**启动命令所在目录**的 `results/`。不接收命令字符串、标准输入或凭据。个人任务可放在 Git 忽略的 `data/`，其中只引用所需配置。不要为调度另建行情缓存。
+
+| command | source 为 offline | source 为 online |
+| --- | --- | --- |
+| `summarize` | `data` 指向收盘序列 | `symbol`、`start`、`end`，取不复权日线 |
+| `backtest` | `strategy` 和 `data`（M1 不复权日线） | `strategy`、`symbol`、`start`、`end`。两种模式都可指定已核实的 `suspended_dates` |
+| `screen` | `plan` 和 `data`（M3 离线输入） | `plan` |
+| `validate` | `plan`、`data`、`strategies` 路径数组、`train_end`、`end`，可选 `benchmark` | 同左，去掉 `data` |
+| `analyze` | `brief`、`disclosures`（M4 离线输入）和已保存的 `selection`，也可用 `plan` 加 `data` 替代 `selection` | `brief` 和 `selection` 或 `plan`。前者跟踪原名单，后者重新选股 |
+
+默认 `date_mode` 为 `fixed`，日期来自任务或引用的配置。只有显式指定 `source: "online"` 才会请求公网。[每日选股任务](examples/jobs/daily-screen.json) 使用 `date_mode: "latest_close"`。它以北京时间 15:30 为当日日线可用分界，在深交所日历中找最近已收盘交易日。盘中、周末及休市日使用最近已完成的交易日，日历不可用时停止。
+
+- 回测、价格摘要和样本外验证在该模式下省略 `end`。只有结束日会向后延展，原始策略、起点、选股日和训练分界保持不变。验证仍会复算训练段；若 `training_changed` 为真，应先核实历史修订或配置变化。
+- 选股更新 `as_of`。可用 `window_days` 覆盖取数起点，按含截止日的自然日数计算，至少 2 天。它与因子使用的交易日窗口 `lookback` 不同，需留足节假日和预热天数。
+- 联合研究更新研究日。提供 `plan` 时同步更新选股日，可指定 `window_days`。提供 `selection` 时保留历史名单和选股日。报告期、公告起点、行业组和估值假设均不自动推断，跨期后需重新核实。任务不会修改原始配置。
+
+### 预览与启停
+
+先预览并核对 `ProgramArguments`、`WorkingDirectory` 和 `StartCalendarInterval`。预览只在本地检查任务及其引用，既不取数也不注册服务。
+
+```sh
+python3 -B -m equity_agent_lab schedule preview --job examples/jobs/daily-screen.json --at 16:10 --save
+```
+
+以下是独立的管理操作。**仅在明确需要定时运行时执行 enable**。时间按 macOS 本机时区解释。省略 `--weekday` 表示每天，指定 1 至 7 分别为周一至周日。示例中的 `--save` 授权每次触发时留档，未指定时不写结果，后台标准输出和错误流均不落盘。
+
+```sh
+# 注册每天 16:10 执行的用户任务
+python3 -B -m equity_agent_lab schedule enable --job examples/jobs/daily-screen.json --at 16:10 --save
+
+# 查询安装、加载、保存设置和可获取的最近退出码
+python3 -B -m equity_agent_lab schedule status --job examples/jobs/daily-screen.json
+
+# 停用并移除该任务的配置，保留历史结果
+python3 -B -m equity_agent_lab schedule disable --job examples/jobs/daily-screen.json
+```
+
+调度使用 [Apple 的 launchd 日历触发机制](https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/BPSystemStartup/Chapters/ScheduledJobs.html)。安装位置为 `~/Library/LaunchAgents/local.equity-agent-lab.<标识>.plist`。同一工作目录和任务路径对应同一标识。相同配置重复启用或停用不会产生副本。改时间、保存设置或移动项目、解释器、任务文件之前，先从原环境停用旧配置。任务每次读取当前 JSON，休眠或关机可能影响执行时间，不逐日补跑错过的研究。
+
+### 回看、比较与故障定位
+
+```sh
+python3 -B -m equity_agent_lab run --job examples/jobs/holdout.json --save
+python3 -B -m equity_agent_lab history --limit 10
+python3 -B -m equity_agent_lab history --method holdout-v1
+python3 -B -m equity_agent_lab history --method failure-v1
+```
+
+`history` 直接读取已有手动和周期任务的结果，按文件修改时间从新到旧列出。可用 `--method` 筛选 `close-summary-v1`、`daily-long-v1`、`screen-v1`、`holdout-v1`、`joint-review-v1` 或 `failure-v1`。读取失败或校验不符的文件列在 `invalid`。把下面的变量替换为列表中的完整 `id` 或至少 8 位的唯一前缀。
+
+```sh
+python3 -B -m equity_agent_lab history "$BEFORE_ID"
+python3 -B -m equity_agent_lab compare "$BEFORE_ID" "$AFTER_ID"
+```
+
+比较只读本地同类记录，差值为后值减前值，`pp` 表示百分点，缺失值不当作零。单股核对收益、回撤和成本。选股显示入选、移出、排名和证据变化。验证区分训练指纹和样本外表现，更换基准时省略依赖该基准的差值。联合研究按代码对齐公司，核对财报、同业差距、公告、冲突与估值。期间、同业范围或估值假设不可比时会明确提示并跳过相应差值。
+
+`run` 的退出码 0 表示完成计算，仍须查看研究警告和冲突。退出码 1 表示有输出但存在不可评估成员、缺少同期财报或公告索引获取失败、截断。配置、取数、计算或保存报错时退出码为 2，并指出出错阶段。启用 `--save` 后，无法完成计算的任务在结果目录可写时保存最小失败摘要，同一任务、上海日期、阶段和原因只留一份。保存阶段失败时检查权限、磁盘、同名冲突和硬链接支持。后台无法获取最近退出码时 `last_exit_code` 为 `null`，可用同一 `run` 命令前台复现。
+
+相同输入产生相同研究记录时复用原文件，修改时间不变。同名内容冲突时保留原文件。结果先写入同目录临时文件，完成后用硬链接原子发布，文件系统须支持硬链接。原始行情、财务表、公告全文和模型凭据不进入日志或结果。回看时会核对文件名、方法及可重算的指纹。价格摘要和单股回测的指纹只覆盖原始输入或输入与策略，无法据此验证所有输出数字。
+
+Python 接口位于 `equity_agent_lab.periodic`。使用 `run_job(path)` 运行一次，传入 `directory=Path("results")` 才会保存。用 `list_records()`、`read_record(identifier)` 和 `compare_records(before, after)` 查询与比较。
+
 ## 统一数据查询
 
 在仓库根目录使用 `python3 -B -m equity_agent_lab query`。四个子命令直接访问公开 HTTPS 接口，无需本机个人 Skill 或模型。支持沪深 A 股普通股，`600519`、`sh600519`、`600519.SH` 统一为 `600519.SH`。裸代码 `000001` 表示深市个股。指数、ETF、北交所、港美股等暂不在本接口范围内。
@@ -335,6 +417,7 @@ flowchart TB
 | [策略与回测](equity_agent_lab/backtest/) | 策略校验、收盘信号、次日撮合、现金持仓及回撤核算 |
 | [多股票研究](equity_agent_lab/research/) | 历史名单校验、因子筛选、组合与基准比较、样本外验证 |
 | [联合研究](equity_agent_lab/analysis/) | 验证候选名单，比较同期财报与同业，定位事件，按适用性计算估值情景和列出冲突 |
+| [周期任务与历史记录](equity_agent_lab/periodic/) | 任务校验、单次执行、用户级调度、历史回看与同类结果比较 |
 | [结果保存](equity_agent_lab/storage.py) | 按需保存价格摘要或策略实验结果，拒绝覆盖冲突文件 |
 | [测试](tests/) | 离线验证数值、异常输入、保存边界与本地 Skill 接入 |
 
@@ -371,4 +454,4 @@ flowchart TB
 | M2 · 已完成 | 单标的版本化策略，分离收盘信号与开盘成交，处理费用、滑点、停牌、涨跌停和 T+1 | 用可手算样本逐笔核对持仓与现金。收盘信号不得当日成交，未来数据变化不改变过去的信号 |
 | M3 · 已完成 | 指定历史股票池、9 个因子、4 个指数基准、组合风险指标、样本内策略比较和样本外检验 | 相同输入复算一致，核对成员数、退市、披露与数据修订，改变样本外行情不影响名单和训练结果 |
 | M4 · 已完成 | 候选名单交接、同期财务比较、指定同业、公告事件、DCF 与 DDM 情景 | 判断可追溯至带日期的证据，列出反证、未决冲突和失效条件，后续收益不参与公司判断 |
-| M5 · 周期执行 | 复用同一入口接入定时任务，支持按研究记录回看和比较 | 重复执行不重复写入，失败可定位，保存范围与手工执行一致，调度由用户显式启用 |
+| M5 · 已完成 | 单次任务与 macOS 日历调度共用入口，支持按研究记录回看和比较 | 重复执行不重复写入，失败可定位，保存范围与手工执行一致，调度由用户显式启用 |

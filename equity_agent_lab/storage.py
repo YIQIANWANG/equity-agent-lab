@@ -1,9 +1,13 @@
 """Serialize only final metrics and the identifiers needed to verify them."""
 
 import json
+import os
 import re
+import stat
+from contextlib import ExitStack
 from dataclasses import asdict
 from pathlib import Path
+from uuid import uuid4
 
 from .engines import PriceSummary
 
@@ -16,23 +20,30 @@ def save(summary: PriceSummary, directory: Path) -> Path:
     return _write(directory, summary.method, summary.input_sha256, render(summary))
 
 
-def save_backtest(result: dict, directory: Path) -> Path:
+def backtest_record(result: dict) -> dict:
     # Never persist the input series or the day-by-day mark-to-market curve.
     fields = ("method", "symbol", "currency", "source", "start", "end", "strategy",
               "input_sha256", "run_sha256", "suspended_dates", "warnings", "metrics",
               "pending", "orders")
-    text = json.dumps({k: result[k] for k in fields}, indent=2, ensure_ascii=False, allow_nan=False)
+    return {k: result[k] for k in fields}
+
+
+def save_backtest(result: dict, directory: Path) -> Path:
+    text = json.dumps(backtest_record(result), indent=2, ensure_ascii=False, allow_nan=False)
     return _write(directory, result["method"], result["run_sha256"], text + "\n")
 
 
-def save_research(result: dict, directory: Path) -> Path:
+def research_record(result: dict) -> dict:
     # The live ranking may contain raw financial fields. Persist rank and symbol only.
     selection = result.get("selection", result)
     ranking = [{"rank": row["rank"], "symbol": row["symbol"]} for row in selection["ranking"]]
     summary = {**selection, "ranking": ranking}
-    if "selection" in result:
-        summary = {**result, "selection": summary}
-    text = json.dumps(summary, indent=2, sort_keys=True, ensure_ascii=False, allow_nan=False)
+    return {**result, "selection": summary} if "selection" in result else summary
+
+
+def save_research(result: dict, directory: Path) -> Path:
+    text = json.dumps(research_record(result), indent=2, sort_keys=True, ensure_ascii=False,
+                      allow_nan=False)
     return _write(directory, result["method"], result["run_sha256"], text + "\n")
 
 
@@ -49,10 +60,44 @@ def _write(directory: Path, method: str, digest: str, text: str) -> Path:
         raise ValueError("结果目录不能是软链接")
     directory.mkdir(parents=True, exist_ok=True)
     path = directory / f"{method}-{digest}.json"
-    try:
-        with path.open("x", encoding="utf-8") as output:
-            output.write(text)
-    except FileExistsError:
-        if path.is_symlink() or path.read_text(encoding="utf-8") != text:
+    payload = text.replace("\n", os.linesep).encode("utf-8")
+    with ExitStack() as cleanup:
+        # Anchor all operations to the opened results directory where supported.
+        root, directory_fd = directory, None
+        if os.name == "posix":
+            directory_fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+            cleanup.callback(os.close, directory_fd)
+            root = Path(".")
+        target = root / path.name
+
+        def opener(name, flags):
+            flags |= getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+            return os.open(name, flags, 0o600, dir_fd=directory_fd)
+
+        def reusable():
+            try:
+                info = os.stat(target, dir_fd=directory_fd, follow_symlinks=False)
+            except FileNotFoundError:
+                return False
+            if stat.S_ISREG(info.st_mode) and info.st_size == len(payload):
+                with open(target, "rb", opener=opener) as current:
+                    if (os.path.samestat(info, os.fstat(current.fileno()))
+                            and current.read(len(payload) + 1) == payload):
+                        return True
             raise FileExistsError(f"已有结果不一致，已保留原文件 {path}") from None
+
+        if reusable():
+            return path
+        # link publishes a complete inode only if no other writer has claimed the name.
+        staged = root / f".{uuid4().hex}.tmp"
+        with open(staged, "xb", opener=opener) as output:
+            cleanup.callback(os.unlink, staged, dir_fd=directory_fd)
+            output.write(payload)
+            output.flush()
+            os.fsync(output.fileno())
+        try:
+            os.link(staged, target, src_dir_fd=directory_fd, dst_dir_fd=directory_fd)
+        except FileExistsError:
+            if not reusable():
+                raise
     return path

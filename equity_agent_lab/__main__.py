@@ -7,22 +7,14 @@ from decimal import Decimal, DecimalException
 from pathlib import Path
 
 from .engines import summarize
-from .providers import read_series
+from .providers import read_json, read_series, unique_fields
 from .storage import render, save, save_analysis, save_backtest, save_research
-
-
-def _unique_fields(pairs):
-    obj = dict(pairs)
-    if len(obj) != len(pairs):
-        raise ValueError("JSON 含重复字段，拒绝覆盖")
-    return obj
 
 
 def _read_json(path, number=Decimal):
     if path == Path("-"):
-        return json.load(sys.stdin, parse_float=number, object_pairs_hook=_unique_fields)
-    with path.open(encoding="utf-8") as f:
-        return json.load(f, parse_float=number, object_pairs_hook=_unique_fields)
+        return json.load(sys.stdin, parse_float=number, object_pairs_hook=unique_fields)
+    return read_json(path, number)
 
 
 def _backtest(args):
@@ -32,7 +24,7 @@ def _backtest(args):
     if args.stdin:
         if args.start or args.end:
             raise ValueError("--stdin 使用输入中的日线区间，不接受 --start 或 --end")
-        history = json.load(sys.stdin, parse_float=Decimal, object_pairs_hook=_unique_fields)
+        history = _read_json(Path("-"))
     else:
         from .market import get_history
         if not args.start or not args.end:
@@ -67,7 +59,7 @@ def _research(args):
     plan = _read_json(args.plan)
     data = None
     if args.stdin:
-        data = json.load(sys.stdin, parse_float=Decimal, object_pairs_hook=_unique_fields)
+        data = _read_json(Path("-"))
         if not isinstance(data, dict):
             raise ValueError("离线输入须为包含交易日历和历史数据的 JSON 对象")
     if args.command == "screen":
@@ -175,6 +167,57 @@ def _add_queries(commands) -> None:
             command.add_argument("--keyword", default="", help="公告标题关键词")
 
 
+def _add_periodic(commands):
+    run = commands.add_parser("run", help="按 JSON 任务配置运行一次研究")
+    run.add_argument("--job", type=Path, required=True)
+    run.add_argument("--save", action="store_true", help="保存手动研究同款结果或失败摘要")
+
+    schedule = commands.add_parser("schedule", help="预览或显式管理 macOS 用户级定时任务")
+    schedule.add_argument("action", choices=("preview", "enable", "status", "disable"))
+    schedule.add_argument("--job", type=Path, required=True)
+    schedule.add_argument("--at", metavar="HH:MM", help="本机时间，启用和预览时必填")
+    schedule.add_argument("--weekday", type=int, choices=range(1, 8), help="周一至周日为 1 至 7，默认每天")
+    schedule.add_argument("--save", action="store_true", help="允许定时任务保存研究结果或失败摘要")
+
+    history = commands.add_parser("history", help="列出历史记录，或按指纹回看一条记录")
+    history.add_argument("id", nargs="?", help="完整指纹或至少 8 位的唯一前缀")
+    history.add_argument("--method", help="只列出某种结果，如 screen-v1 或 failure-v1")
+    history.add_argument("--limit", type=int, help="列出的最近结果数，默认 20")
+    compare = commands.add_parser("compare", help="按指纹比较两条同类研究记录")
+    compare.add_argument("before")
+    compare.add_argument("after")
+
+
+def _periodic(args):
+    from .periodic import compare_records, list_records, read_record, run_job, schedule
+    from .periodic.history import record_id
+
+    if args.command == "run":
+        result = run_job(args.job, directory=Path("results") if args.save else None)
+        if args.save:
+            print(f"结果文件 results/{result['method']}-{record_id(result)}.json", file=sys.stderr)
+    elif args.command == "schedule":
+        result = schedule(args.action, args.job, at=args.at, weekday=args.weekday, save=args.save)
+    elif args.command == "compare":
+        result = compare_records(args.before, args.after)
+    elif args.id is not None:
+        if args.method is not None or args.limit is not None:
+            raise ValueError("按指纹回看时不能再指定列表筛选条件")
+        result = read_record(args.id)
+    else:
+        result = list_records(method=args.method, limit=args.limit if args.limit is not None else 20)
+    print(json.dumps(result, indent=2, ensure_ascii=False, allow_nan=False))
+    if args.command == "run" and result.get("unavailable"):
+        print("选股存在无法评估的成员，请核对 unavailable。", file=sys.stderr)
+        raise SystemExit(1)
+    if args.command == "run" and any(
+        len(c["financials"]["evidence"]) < 2 or "source" not in c["disclosures"]
+        or c["disclosures"].get("truncated") for c in result.get("companies", [])
+    ):
+        print("联合研究缺少同期财报或完整公告索引，请核对各公司的 gaps。", file=sys.stderr)
+        raise SystemExit(1)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="python3 -m equity_agent_lab")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -184,9 +227,13 @@ def main() -> None:
     _add_backtest(commands)
     _add_research(commands)
     _add_analysis(commands)
+    _add_periodic(commands)
     args = parser.parse_args()
 
     try:
+        if args.command in ("run", "schedule", "history", "compare"):
+            _periodic(args)
+            return
         if args.command == "query":
             _query(args)
             return

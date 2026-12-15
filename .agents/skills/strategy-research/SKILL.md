@@ -1,6 +1,6 @@
 ---
 name: strategy-research
-description: 把股票策略写成版本化 JSON，执行沪深 A 股单标的回测、多股票因子选股、基准比较和样本外验证，核对成交、费用、回撤与数据时点。
+description: 把股票策略写成版本化 JSON，执行沪深 A 股回测、多股票选股、基准比较和样本外验证，复跑周期研究任务并比较历史结果。
 ---
 
 # 策略研究
@@ -24,3 +24,9 @@ python3 -B -m equity_agent_lab validate --plan examples/screen.json --strategy s
 与策略无关的标的价格涨跌、回撤可用 `query history --format series` 管道接 `summarize`。这两个命令没有执行买卖模拟。
 
 用户还要研究入选公司时，将本次 `screen` 或 `validate` 的完整输出通过管道交给 `stock-analysis` 的 `analyze --selection -`，已有留档时直接使用结果文件。不要摘抄代码重新组池。报告选股日、入选条件与名单指纹，区分历史研究和后续跟踪。只要求回测时无需查询公司资料。
+
+## 周期任务与历史结果
+
+按 README 的“周期执行与历史比较”选择命令。先用 `run --job` 复跑一次。区分固定复算和 `latest_close`，确认训练分界不移动。回看时用 `history` 取两条同类记录的指纹，按先后顺序传给 `compare`。核对口径警告、名单变更、训练指纹和样本外指标，再解释变化。退出码 1 时核对缺证，退出码 2 时按阶段定位。有留档时用 `history --method failure-v1` 查失败摘要。
+
+调度只在用户明确要求时启停。先核对 `schedule preview` 和本机时区，未经授权不使用 `--save`，启停后用 `schedule status` 检查结果。
