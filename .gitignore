@@ -1,0 +1,43 @@
+# Local DSH state and links to private skills. Project skills live in .agents/skills/.
+/.dsh/
+/.agents/skills/investing-*
+.npm-cache/
+node_modules/
+
+# Credentials and per-machine settings
+.env
+.env.*
+!.env.example
+.credentials.yaml
+/secrets/
+*.pem
+*.key
+
+# Local research deliverables and scratch files
+/results/
+/data/
+/tmp/
+/logs/
+*.log
+*.sqlite*
+*.duckdb
+*.duckdb.wal
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Local editor and OS state
+.DS_Store
+.idea/
+.vscode/

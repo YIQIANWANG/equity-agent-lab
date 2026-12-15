@@ -1,0 +1,11 @@
+[build-system]
+requires = ["flit_core>=3.9,<4"]
+build-backend = "flit_core.buildapi"
+
+[project]
+name = "equity-agent-lab"
+version = "0.1.0"
+description = "Deterministic research tools for DSH equity research workflows"
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = []
