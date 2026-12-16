@@ -6,7 +6,7 @@ import './validation.css'
 type Strategy = { id: string; name: string; version: number }
 export type NavPoint = { date: string; nav: number; benchmark?: number }
 type Order = {
-  symbol: string; date: string; signal_date: string; side: string; status: string; reason?: string
+  symbol: string; date: string; signal_date: string; side: string; status: string; reason?: string; trigger?: string
   price: number | null; quantity: number; fees: number; cash_after: number; shares_after: number
   commission: number; transfer_fee: number; sell_tax: number; slippage: number
 }
@@ -114,6 +114,9 @@ const reasons: Record<string, string> = {
   suspended: '停牌', no_volume: '零成交量', insufficient_cash: '资金不足', limit_up: '涨停',
   limit_down: '跌停', t_plus_one: 'T+1 限制', already_in_position: '已有持仓', no_position: '无持仓',
 }
+const triggers: Record<string, string> = {
+  entry: '入场条件', exit: '普通退出', stop_loss: '止损', take_profit: '止盈',
+}
 
 export function Orders({ orders }: { orders: Order[] }) {
   return <div className="trade-details">
@@ -125,8 +128,9 @@ export function Orders({ orders }: { orders: Order[] }) {
             '剩余现金（元）', '持仓（股）', '佣金', '过户费', '卖出税', '滑点成本'].map(k => <th key={k}>{k}</th>)}</tr></thead>
           <tbody>{orders.map((o, i) => <tr key={i}>
             <td>{o.date}</td><td>{o.signal_date}</td><td>{o.symbol}</td>
-            <td className={o.side === 'buy' ? 'rise' : 'fall'}>{o.side === 'buy' ? '买入' : '卖出'}</td>
-            <td>{o.status === 'filled' ? '成交' : o.status === 'deferred' ? '顺延' : '拒单'}
+            <td className={o.side === 'buy' ? 'rise' : 'fall'}>{o.side === 'buy' ? '买入' : '卖出'}
+              {o.trigger && ' · ' + (triggers[o.trigger] ?? o.trigger)}</td>
+            <td>{o.status === 'filled' ? '成交' : o.status === 'deferred' ? '顺延' : o.status === 'cancelled' ? '取消' : '拒单'}
               {o.reason && ' · ' + (reasons[o.reason] ?? o.reason)}</td>
             <td>{amount(o.price)}</td><td>{o.quantity}</td><td>{amount(o.fees)}</td>
             <td>{amount(o.cash_after)}</td><td>{o.shares_after}</td>

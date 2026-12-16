@@ -11,11 +11,12 @@ from typing import Annotated, Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field
 
 from .. import market
-from ..backtest import run_backtest
+from ..backtest import parse_strategy, run_backtest
 from ..engines import summarize
 from ..market.common import SHANGHAI, DataError, parse_symbol
 from ..market.lookup import lookup
 from ..providers import CloseSeries
+from ..strategy_inputs import online_history
 from . import disclosure_research as disclosures
 from .strategies import strategy
 
@@ -100,8 +101,9 @@ def _quote(symbol):
                 fetched_at=snapshot["fetched_at"], age_seconds=snapshot["age_seconds"])
 
 
-def _daily(symbol, first, end):
-    result = market.get_history(symbol, first.isoformat(), end.isoformat())
+def _daily(symbol, first, end, strategy=None):
+    window = (symbol, first.isoformat(), end.isoformat())
+    result = online_history(strategy, *window) if strategy else market.get_history(*window)
     if (result["symbol"] != symbol or result["currency"] != "CNY"
             or result["adjustment"] != "none" or result["source"] not in ("tencent", "eastmoney")):
         raise DataError("日线标的、币种或来源不符")
@@ -227,12 +229,13 @@ def backtest(store, body: Backtest):
         raise ValueError("当日日线尚未完成，结束日须选最近已收盘日期")
     spec = strategy(store, body.strategy_id)
     spec.pop("id")
+    parsed = parse_strategy(spec)
 
     def simulate():
-        history = _daily(symbol, first, end)
+        history = _daily(symbol, first, end, parsed)
         if history["missing_dates"]:
             return _failure("日线缺行，不能自动作为停牌回测")
-        result = run_backtest(spec, history)
+        result = run_backtest(parsed, history)
         return dict(status="ok", strategy_id=body.strategy_id, name=spec["name"], version=spec["version"],
                     start=result["start"], end=result["end"], metrics=result["metrics"],
                     source=result["source"], method=result["method"], run_sha256=result["run_sha256"],

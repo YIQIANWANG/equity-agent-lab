@@ -20,6 +20,7 @@ from ..market.trading import trading_days
 from ..providers import CloseSeries, read_json, read_series
 from ..research import screen, validate
 from ..research.plan import parse_plan
+from ..strategy_inputs import online_history
 
 
 COMMANDS = ("summarize", "backtest", "screen", "validate", "analyze")
@@ -208,7 +209,10 @@ def _execute(job):
     if command in ("summarize", "backtest"):
         if job["source"] == "online":
             with _stage("history"):
-                data = market.get_history(job["symbol"], job["start"], end)
+                if command == "backtest":
+                    data = online_history(job["strategy"], job["symbol"], job["start"], end)
+                else:
+                    data = market.get_history(job["symbol"], job["start"], end)
         if command == "backtest":
             with _stage(command):
                 return run_backtest(job["strategy"], data, suspended_dates=job.get("suspended_dates", []))

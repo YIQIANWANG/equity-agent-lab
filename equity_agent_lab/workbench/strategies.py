@@ -1,4 +1,4 @@
-"""Immutable, sequential M2 strategy versions and their research bindings."""
+"""Immutable strategy versions and their full-definition research bindings."""
 from pathlib import Path
 
 from ..backtest import METHOD, parse_strategy

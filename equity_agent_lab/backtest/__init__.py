@@ -5,6 +5,7 @@ from decimal import Decimal, ROUND_HALF_UP, localcontext
 from typing import Iterable
 
 from .broker import Fill, execute
+from .components import market_inputs
 from .data import CENT, fingerprint, prepare_history
 from .strategy import Strategy, parse_strategy
 
@@ -27,16 +28,21 @@ def _percent(ratio):
     return float(round(ratio * 100, 6))
 
 
-def run_backtest(config, history: dict, *, suspended_dates: Iterable[str] = ()) -> dict:
+def run_backtest(config, history: dict, *, suspended_dates: Iterable[str] = (), benchmark=None) -> dict:
     """Use an M1 unadjusted daily response. Only confirmed missing sessions can be skipped."""
     with localcontext() as context:
         context.prec = 40
         context.rounding = ROUND_HALF_UP
         strategy = parse_strategy(config.to_dict() if isinstance(config, Strategy) else config)
         symbol, bars, digest = prepare_history(history, suspended_dates)
+        strategy.check_universe(symbol.canonical, bars[0].day.isoformat())
+        if benchmark is not None and "benchmark" in history:
+            raise ValueError("请只指定一份市场指数")
+        index = history.get("benchmark") if benchmark is None else benchmark
         source = history["source"]
+        gate, digest = market_inputs(strategy, bars, index, digest, source)
         spec = strategy.to_dict()
-        result = _simulate(strategy, symbol, bars)
+        result = _simulate(strategy, symbol, bars, market_gate=gate)
         warnings = [
             "模拟采用普通交易日限价和固定费率，未模拟盘口排队、冲击容量和历史特殊证券状态。",
             "仅识别输入标注的现金分红，按除息日税前入账。请复核分红、送转、配股及限价资料。",
@@ -54,29 +60,52 @@ def run_backtest(config, history: dict, *, suspended_dates: Iterable[str] = ()) 
         }
 
 
-def _simulate(strategy, symbol, bars, *, warmup=()):
+def _simulate(strategy, symbol, bars, *, warmup=(), market_gate=None):
     cash = peak = equity = strategy.initial_cash
     shares = held_days = wins = round_trips = 0
     fees = slippage = dividends = cumulative_dividend = drawdown = Decimal(0)
     bought_on = pending = None
     entry_cash = cash
-    closes, orders, curve = [], [], []
+    closes, raw, orders, curve = [], [], [], []
+    fill_price = entry_mark = None
+
+    def entry(bar):
+        if strategy.market_index:
+            day = bar.day.isoformat()
+            if market_gate is None or day not in market_gate:
+                raise ValueError("信号日缺少市场指数")
+            if not market_gate[day]:
+                return False
+        if strategy.factors and not strategy.factors.allows(closes, raw):
+            return False
+        return strategy.entry_signal(closes)
+
+    def intent(side, day, trigger):
+        order = {"side": side, "signal_date": day.isoformat()}
+        if strategy.schema_version == 2:
+            order["trigger"] = trigger
+        return order
 
     # Start a fresh account. Earlier bars can prepare indicators, never positions or P&L.
     for bar in warmup:
         if not bar.blocked:
             cumulative_dividend += bar.dividend
             closes.append(bar.close + cumulative_dividend)
-    if warmup and not warmup[-1].blocked and strategy.entry_signal(closes):
-        pending = {"side": "buy", "signal_date": warmup[-1].day.isoformat()}
+            raw.append(bar.close)
+    if warmup and not warmup[-1].blocked and entry(warmup[-1]):
+        pending = intent("buy", warmup[-1].day, "entry")
 
     for bar in bars:
         signal = None
         dividend = Decimal(0)
         if bar.blocked:
-            # Retain the previous mark, trading intent and count of tradable days.
+            # Freeze the mark and holding period. Only the pending order can change.
             if pending:
-                orders.append(_order(pending, bar.day, Fill("deferred", bar.blocked, cash, shares)))
+                cancel = strategy.execution and strategy.execution.on_blocked == "cancel"
+                status = "cancelled" if cancel else "deferred"
+                orders.append(_order(pending, bar.day, Fill(status, bar.blocked, cash, shares)))
+                if cancel:
+                    pending = None
         else:
             # Only overnight holders receive the modeled ex-date cash payment.
             if bar.dividend:
@@ -94,6 +123,9 @@ def _simulate(strategy, symbol, bars, *, warmup=()):
                 if fill.status == "filled":
                     if pending["side"] == "buy":
                         entry_cash, bought_on = cash, bar.day
+                        fill_price = fill.price
+                        # Exclude the ex-date payment on the purchase day.
+                        entry_mark = fill_price + cumulative_dividend
                     else:
                         profit = fill.cash_after - entry_cash
                         event["net_profit"] = float(profit)
@@ -110,14 +142,16 @@ def _simulate(strategy, symbol, bars, *, warmup=()):
             # Close: cumulative dividends avoid a mechanical ex-date drop in the signal.
             equity = cash + shares * bar.close
             closes.append(bar.close + cumulative_dividend)
+            raw.append(bar.close)
             if shares:
                 held_days += 1
-                if strategy.exit_signal(closes, held_days):
+                trigger = strategy.risk.trigger(closes[-1] - entry_mark, fill_price) if strategy.risk else None
+                if trigger or strategy.exit_signal(closes, held_days):
                     signal = "sell"
-            elif strategy.entry_signal(closes):
+                    pending = intent(signal, bar.day, trigger or "exit")
+            elif entry(bar):
                 signal = "buy"
-            if signal:
-                pending = {"side": signal, "signal_date": bar.day.isoformat()}
+                pending = intent(signal, bar.day, "entry")
 
         peak = max(peak, equity)
         decline = (peak - equity) / peak
@@ -140,6 +174,8 @@ def _simulate(strategy, symbol, bars, *, warmup=()):
             "fills": sum(o["status"] == "filled" for o in orders),
             "rejections": sum(rejections.values()), "rejection_reasons": dict(rejections),
             "deferred_sessions": sum(o["status"] == "deferred" for o in orders),
+            **({"cancellations": sum(o["status"] == "cancelled" for o in orders)}
+               if strategy.schema_version == 2 else {}),
             "round_trips": round_trips,
             "win_rate_pct": _percent(Decimal(wins) / round_trips) if round_trips else None,
         },

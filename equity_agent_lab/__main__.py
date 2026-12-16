@@ -26,10 +26,10 @@ def _backtest(args):
             raise ValueError("--stdin 使用输入中的日线区间，不接受 --start 或 --end")
         history = _read_json(Path("-"))
     else:
-        from .market import get_history
+        from .strategy_inputs import online_history
         if not args.start or not args.end:
             raise ValueError("--symbol 必须配合 --start 和 --end 使用")
-        history = get_history(args.symbol, args.start, args.end, adjustment="none")
+        history = online_history(strategy, args.symbol, args.start, args.end, adjustment="none")
     result = run_backtest(strategy, history, suspended_dates=args.suspended)
     if args.save:
         print(f"结果文件 {save_backtest(result, Path('results'))}", file=sys.stderr)
@@ -43,7 +43,7 @@ def _add_backtest(commands):
     cmd = commands.add_parser("backtest", help="运行单标的日线策略，按下一交易日开盘模拟成交")
     cmd.add_argument("--strategy", type=Path, required=True, help="版本化策略 JSON 路径")
     source = cmd.add_mutually_exclusive_group(required=True)
-    source.add_argument("--stdin", action="store_true", help="从标准输入读 query history 的完整 JSON")
+    source.add_argument("--stdin", action="store_true", help="读取完整日线 JSON，启用市场过滤时须附 benchmark 指数")
     source.add_argument("--symbol", help="用 M1 获取指定沪深 A 股的不复权日线")
     cmd.add_argument("--start", metavar="YYYY-MM-DD")
     cmd.add_argument("--end", metavar="YYYY-MM-DD")

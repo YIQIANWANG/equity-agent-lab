@@ -11,6 +11,7 @@
 .research .versions {padding:14px}
 .research .versions h3 {margin:6px 12px 14px;color:var(--muted);font-size:13px}
 .research .versions button {width:100%;justify-content:flex-start;word-break:break-word;text-align:left}
+.research .versions small {flex:none;white-space:nowrap}
 .research small {margin-left:auto;color:var(--muted)}
 .research .metrics,.research .fields {display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:15px}
 .research .metrics {background:#f4f8f7;border-radius:12px;margin:18px 0;padding:18px;color:var(--muted);font-size:13px}
@@ -24,3 +25,26 @@
 .research textarea {font-family:ui-monospace,monospace;resize:vertical;min-height:85px}
 .research :is(input,textarea,select):focus {outline:2px solid #65bda8;outline-offset:1px}
 @media(max-width:760px){.research .split{grid-template-columns:1fr}.research .sheet{padding:16px}.research .versions{max-height:185px;overflow:auto}.research .bar {margin-bottom:14px}.research h1{font-size:23px}}
+.strategy-rules { margin: 0; }
+.strategy-rules div {
+  display: grid; grid-template-columns: 5em minmax(0, 1fr); gap: 12px; padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+.strategy-rules dt { font-size: 13px; color: #52696f; font-weight: 550; }
+.strategy-rules dd { margin: 0; }
+.strategy-editor { padding: 0; margin: 0; border: 0; min-width: 0; }
+.strategy-editor input:read-only { background: #f4f8f7; }
+.strategy-part { border-top: 1px solid var(--line); padding: 18px 0; }
+.strategy-part .bar { margin-bottom: 10px; gap: 8px; }
+.strategy-part h3 { margin: 0; }
+.strategy-part .bar select {
+  width: auto; max-width: 138px; color: var(--teal); background: #f1f8f6;
+  font-size: 13px; padding: 6px 9px; border-color: transparent; cursor: pointer;
+}
+.strategy-part .fields { grid-template-columns: repeat(auto-fit, minmax(min(100%, 175px), 1fr)); gap: 10px 14px; }
+.strategy-part label { margin: 0; }
+.strategy-part label.wide, .strategy-part small { grid-column: 1 / -1; }
+.strategy-part textarea { min-height: 68px; font: inherit; }
+.strategy-part small { margin: 0; font-size: 12px; line-height: 1.65; }
+.strategy-part small[role=status] { display: block; color: var(--teal); margin-bottom: 8px; }
+.strategy-editor > .bar:last-child { margin-bottom: 0; }

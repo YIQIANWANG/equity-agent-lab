@@ -1,0 +1,25 @@
+{
+  "schema_version": 2,
+  "name": "component-demo",
+  "version": 1,
+  "market": {"index": "000300.SH", "above_sma": 3},
+  "universe": {
+    "source": "demo-allowlist-v1",
+    "known_on": "2025-01-06",
+    "symbols": ["000001.SZ", "600001.SH", "600036.SH", "600519.SH"]
+  },
+  "factors": {"lookback": 3, "min_pct": -8, "max_pct": 5},
+  "entry": {"consecutive_down": 3},
+  "exit": {"holding_days": 5},
+  "initial_cash": 10000,
+  "position_pct": 50,
+  "risk": {"max_position_pct": 60, "stop_loss_pct": 5, "take_profit_pct": 3},
+  "execution": {"timing": "next_open", "on_blocked": "defer"},
+  "costs": {
+    "commission_bps": 3,
+    "minimum_commission": 5,
+    "sell_tax_bps": 5,
+    "transfer_bps": 0.1,
+    "slippage_bps": 10
+  }
+}

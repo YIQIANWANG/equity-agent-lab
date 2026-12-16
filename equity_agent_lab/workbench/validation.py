@@ -4,12 +4,13 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
-from .. import market, storage
-from ..backtest import run_backtest
+from .. import storage
+from ..backtest import parse_strategy, run_backtest
 from ..backtest.data import fingerprint
 from ..periodic import read_record
 from ..providers import read_json
 from ..research import validate
+from ..strategy_inputs import online_history
 from .store import Conflict
 from .context import project
 from .strategies import strategy
@@ -50,10 +51,18 @@ def _compute(store, req):
     if req.mode == "single":
         if len(specs) != 1:
             raise ValueError("单股验证只能使用一个策略版本")
-        history = (read_json(SAMPLES / "backtest.json") if sample else
-                   market.get_history(req.symbol, req.start, req.end))
         spec = specs[0]
-        result = run_backtest(spec, history)
+        parsed = parse_strategy(spec)
+        if sample:
+            history = read_json(SAMPLES / "backtest.json")
+            if parsed.market_index:
+                index = read_json(SAMPLES / "component-index.json")
+                if index["symbol"] != parsed.market_index:
+                    raise ValueError(f"单股合成样本仅提供 {index['symbol']} 指数，请更换策略或使用在线验证")
+                history["benchmark"] = index
+        else:
+            history = online_history(parsed, req.symbol, req.start, req.end)
+        result = run_backtest(parsed, history)
         curve = [{"date": p["date"], "nav": p["equity"] / spec["initial_cash"]}
                  for p in result["equity_curve"]]
         trace = dict(phase="single", name=spec["name"], version=spec["version"],

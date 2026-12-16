@@ -4,7 +4,9 @@ from decimal import Decimal, ROUND_HALF_UP, localcontext
 
 from .. import market
 from ..backtest import _simulate, parse_strategy
+from ..backtest.components import market_inputs
 from ..backtest.data import fingerprint, prepare_history
+from ..strategy_inputs import online_history
 from .store import Conflict
 from .strategies import strategy
 
@@ -25,6 +27,8 @@ def activate(store, strategy_id, symbol, *, now=None):
     code = market.parse_symbol(symbol).canonical
     spec = strategy(store, strategy_id)
     current = _clock(now)
+    parsed = parse_strategy({k: v for k, v in spec.items() if k != "id"})
+    parsed.check_universe(code, current.date().isoformat())
     start = current.date() + timedelta(days=int(current.time() >= _CLOSE))
     key = fingerprint(["paper", strategy_id, code])
     cash = spec["initial_cash"]
@@ -40,7 +44,7 @@ def activate(store, strategy_id, symbol, *, now=None):
 def _settle(account, spec, sessions):
     code = account["symbol"]
     end = max(sessions).isoformat()
-    history = market.get_history(code, account["start"], end, sessions=sessions)
+    history = online_history(spec, code, account["start"], end, sessions=sessions)
     symbol, bars, digest = prepare_history(history, (), minimum_tradable=0)
     if symbol.canonical != code or [bar.day for bar in bars] != sorted(sessions):
         raise ValueError("日线标的或交易日期与模拟账户不一致")
@@ -49,15 +53,19 @@ def _settle(account, spec, sessions):
     if history["source"] not in ("tencent", "synthetic"):
         raise ValueError("未知的模拟行情来源")
 
+    benchmark = history.get("benchmark")
+    gate, digest = market_inputs(spec, bars, benchmark, digest, history["source"])
     if account["as_of"] is not None:
-        # Rehash the previously settled window with its own original last bar.
-        # The M2 digest covers source, OHLC, volume, dividends and price limits.
-        prefix = history["data"][:len(account["curve"])]
-        _, _, prior = prepare_history({**history, "data": prefix}, (), minimum_tradable=0)
+        # Check both data sources, even if a revised index level did not change a signal.
+        size = len(account["curve"])
+        prefix = {**history, "data": history["data"][:size]}
+        _, prior_bars, prior = prepare_history(prefix, (), minimum_tradable=0)
+        prior_index = {**benchmark, "data": benchmark["data"][:size]} if spec.market_index else None
+        prior_gate, prior = market_inputs(spec, prior_bars, prior_index, prior, history["source"])
         if prior != account["input_sha256"]:
-            raise Conflict("已结算日线或来源发生修订，停止推进")
+            raise Conflict("已结算日线、指数或来源发生修订，停止推进")
 
-    result = _simulate(spec, symbol, bars)
+    result = _simulate(spec, symbol, bars, market_gate=gate)
     curve = []
     for point in result["equity_curve"]:
         change = (Decimal(str(point["equity"])) - spec.initial_cash) / spec.initial_cash
@@ -71,7 +79,7 @@ def _settle(account, spec, sessions):
         if (prior_curve != account["curve"] or prior_orders != account["orders"]
                 or any(prior_curve[-1][k] != account[k] for k in ("cash", "shares", "equity"))):
             raise Conflict("复算与已结算的模拟记录不一致，停止推进")
-        prior_state = result if end == cutoff else _simulate(spec, symbol, bars[:len(prior_curve)])
+        prior_state = result if end == cutoff else _simulate(spec, symbol, prior_bars, market_gate=prior_gate)
         if (account["pending"] != prior_state["pending"] or account["source"] != history["source"]
                 or account["return_pct"] != prior_state["metrics"]["return_pct"]):
             raise Conflict("待执行信号、来源或收益不一致")

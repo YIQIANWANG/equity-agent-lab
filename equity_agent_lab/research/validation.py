@@ -3,6 +3,7 @@
 from decimal import Decimal, ROUND_HALF_UP, localcontext
 
 from ..backtest import METHOD, _simulate, parse_strategy
+from ..backtest.components import market_gate
 from ..backtest.data import fingerprint
 from ..market import _day
 from ..market.benchmark import BENCHMARKS
@@ -14,7 +15,7 @@ from .selection import select
 
 def _candidates(configs):
     if not isinstance(configs, (list, tuple)) or not configs:
-        raise ValueError("至少需要一份 M2 策略")
+        raise ValueError("至少需要一份候选策略")
     strategies = [parse_strategy(config) for config in configs]
     if len({(s.name, s.version) for s in strategies}) != len(strategies):
         raise ValueError("候选策略的名称与版本组合必须唯一")
@@ -39,12 +40,13 @@ def _normalized_curve(curves, initial_cash, benchmark):
     return points
 
 
-def _evaluate(strategy, histories, benchmark, phase, traces):
+def _evaluate(strategy, histories, benchmark, phase, traces, index_history):
     curves = {}
     securities = {}
     orders = []
+    gate = market_gate(strategy, index_history)
     for symbol, warmup, window in histories:
-        account = _simulate(strategy, symbol, window, warmup=warmup)
+        account = _simulate(strategy, symbol, window, warmup=warmup, market_gate=gate)
         curves[symbol.canonical] = account["equity_curve"]
         securities[symbol.canonical] = {**account["metrics"], "pending": account["pending"]}
         if traces is not None:
@@ -65,9 +67,12 @@ def _evaluate(strategy, histories, benchmark, phase, traces):
     }, score
 
 
-def _phase(inputs, members, codes, strategies, benchmark, anchor, end, phase, traces):
+def _phase(inputs, members, codes, strategies, benchmark, anchor, end, phase, traces, index_history):
     index, source, index_digest = inputs.benchmark(benchmark, anchor, end)
+    # The shared anchor was checked by Inputs.benchmark. Include it only once.
+    index_history.extend(index[1:] if index_history else index)
     histories, evidence = [], {}
+    components = any(s.schema_version == 2 for s in strategies)
     for code in codes:
         if members[code].get("delisted_on", "9999-12-31") <= end:
             raise ValueError(f"{code} 评估区间涉及退市，缺少退出结算，不能移除样本后继续")
@@ -75,12 +80,14 @@ def _phase(inputs, members, codes, strategies, benchmark, anchor, end, phase, tr
             symbol, bars, evidence[code] = inputs.security(code, end)
         except ValueError as error:
             raise ValueError(f"{code} 评估数据不完整，请核实退市和停牌情况。{error}") from None
+        if components and (source == "synthetic") != (evidence[code]["source"] == "synthetic"):
+            raise ValueError("个股和指数不能混用合成数据与真实数据")
         split = len(bars) - (len(index) - 1)
         if split < 1 or bars[split - 1].day.isoformat() != anchor:
             raise ValueError("样本边界未与基准对齐")
         histories.append((symbol, bars[:split], bars[split:]))
     # Stable ties follow the canonical (name, version) order, independent of CLI ordering.
-    results, scores = zip(*(_evaluate(strategy, histories, index, phase, traces)
+    results, scores = zip(*(_evaluate(strategy, histories, index, phase, traces, index_history)
                             for strategy in strategies))
     best = min(range(len(strategies)), key=scores.__getitem__)
     return {
@@ -100,6 +107,11 @@ def validate(config: dict, strategies: list[dict], *, train_end: str, end: str,
     candidates = _candidates(strategies)
     if not isinstance(benchmark, str) or benchmark not in BENCHMARKS:
         raise ValueError("不支持的基准指数")
+    for candidate in candidates:
+        if candidate.market_index and candidate.market_index != benchmark:
+            raise ValueError("策略的市场指数必须与组合基准一致")
+        for member in plan["universe"]["members"]:
+            candidate.check_universe(member["symbol"], plan["as_of"])
     if not _day(plan["as_of"]) < _day(train_end) < _day(end):
         raise ValueError("必须满足选股日 < 样本内截止日 < 样本外结束日")
     inputs = Inputs(config, end, data)
@@ -115,16 +127,23 @@ def validate(config: dict, strategies: list[dict], *, train_end: str, end: str,
         if selection["unavailable"]:
             first = selection["unavailable"][0]
             raise ValueError(f"股票池存在不可评估成员，停止验证。{first['symbol']} {first['reason']}")
+        # Excluded members and their financial reports also affected the shortlist.
+        if any(s.schema_version == 2 for s in candidates):
+            sources = {meta[k] == "synthetic" for meta in selection["evidence"].values()
+                       for k in ("source", "report_source") if k in meta}
+            if len(sources) > 1:
+                raise ValueError("选股行情与财报不能混用合成数据与真实数据")
         codes = selection["selected"]
         if not codes:
             raise ValueError("没有入选股票，无法开展样本外验证")
+        index_history = []
         train, winner = _phase(inputs, members, codes, candidates, benchmark, plan["as_of"], train_end,
-                               "training", collected)
+                               "training", collected, index_history)
         train["winner"] = {"name": winner.name, "version": winner.version}
         train["frozen_sha256"] = fingerprint([METHOD, selection["run_sha256"], benchmark, train])
         # No holdout bar has participated in the ranking, parameter choice or training P&L.
         test, _ = _phase(inputs, members, codes, [winner], benchmark, train_end, end,
-                         "out_of_sample", collected)
+                         "out_of_sample", collected, index_history)
         if test["benchmark_source"] != train["benchmark_source"]:
             raise ValueError("基准来源发生变化")
         warnings = [
