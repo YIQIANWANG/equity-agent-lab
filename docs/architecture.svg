@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1680" height="1144" viewBox="0 0 1680 1144" role="img" aria-labelledby="title desc" lang="zh-CN">
   <title id="title">Equity Agent Lab · 系统架构</title>
-  <desc id="desc">Web 工作台管理研究会话、模型与任务。桌面端可经移交控制同一会话。FastAPI 按会话和任务绑定的模型调用 DSH，记录用量。追踪和报告可提炼为论点，产业链关系和事件关联指定论点版本。支持反查上下游、核对计划和讨论事件简报。策略管理按版本组合八类规则。单股回测、组合验证与前向模拟共用信号、风控和撮合逻辑。业务服务可直接执行 Python 计算，或接受 DSH 经 MCP 发起的只读调用。市场数据和基准指数按需读取。</desc>
+  <desc id="desc">Web 工作台管理研究会话、模型与任务。桌面端可经移交控制同一会话。FastAPI 按会话和任务绑定的模型调用 DSH，记录用量。追踪和报告可提炼为论点，产业链和事件关联指定论点版本。策略管理按版本组合八类规则。策略实验室预检并锁定参数，复用组合验证引擎，固定训练胜者后比较样本外成本和市场阶段。SQLite 保存实验配置与结果摘要。业务服务可直接执行 Python 计算，或接受 DSH 经 MCP 发起的只读调用。行情和基准按需读取。</desc>
   <defs>
     <style>
       text { font-family: "PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif; fill:#262932; font-size:21px; text-anchor:middle; }
@@ -44,7 +44,7 @@
       <text class="label" x="840" y="185">Web 工作台 · 主入口</text>
       <text class="sub" x="620" y="217">AI 对话、模型设置与服务状态</text>
       <path d="M840 198 v22" stroke="#adcbc5" stroke-width="1.5"/>
-      <text class="sub" x="1060" y="217">策略验证、个股追踪与事件日历</text>
+      <text class="sub" x="1060" y="217">策略实验室、个股追踪与事件日历</text>
     </g>
     <g id="schedule">
       <rect class="entry" x="1276" y="148" width="352" height="90" rx="13"/>
@@ -81,8 +81,8 @@
       <text class="sub right" x="1606" y="335">页面与研究工具共用</text>
       <g>
         <rect class="node" x="918" y="354" width="220" height="84" rx="10"/>
-        <text class="label" x="1028" y="388">策略管理</text>
-        <text class="sub" x="1028" y="420">组件复用与版本</text>
+        <text class="label" x="1028" y="388">策略管理与实验</text>
+        <text class="sub" x="1028" y="420">组件、预检与锁定</text>
       </g>
       <g>
         <rect class="node" x="1154" y="354" width="220" height="84" rx="10"/>
@@ -159,8 +159,8 @@
       <text class="sub right purple" x="1606" y="714">校验交易日、资料时点与缺口</text>
       <g>
         <rect class="node" x="918" y="734" width="220" height="96" rx="10"/>
-        <text class="label" x="1028" y="774">组合验证</text>
-        <text class="sub" x="1028" y="806">基准与样本外表现</text>
+        <text class="label" x="1028" y="774">样本外验证</text>
+        <text class="sub" x="1028" y="806">基准、成本与阶段</text>
       </g>
       <g>
         <rect class="node" x="1154" y="734" width="220" height="96" rx="10"/>
@@ -184,7 +184,7 @@
       <g>
         <rect class="node" x="70" y="983" width="220" height="100" rx="10"/>
         <text class="label" x="180" y="1025">SQLite</text>
-        <text class="sub" x="180" y="1057">研究版本与事件记录</text>
+        <text class="sub" x="180" y="1057">研究版本与实验摘要</text>
       </g>
       <g>
         <rect class="node" x="306" y="983" width="220" height="100" rx="10"/>

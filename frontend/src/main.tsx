@@ -2,7 +2,7 @@ import { createRoot } from 'react-dom/client'
 import { useEffect, useState } from 'react'
 import {
   ArrowLeftRight, Blocks, BookOpen, CalendarClock, CalendarDays, ChartLine, ChevronRight, CircleAlert, LayoutDashboard, MessageCircle,
-  MessageSquare, Network, NotebookPen, PanelLeft, Plus, RotateCw, Settings2, Star, WalletCards, X,
+  FlaskConical, MessageSquare, Network, NotebookPen, PanelLeft, Plus, RotateCw, Settings2, Star, WalletCards, X,
 } from 'lucide-react'
 import { ChatView, Mark } from './Chat'
 import { Dashboard, RecordDetail } from './Results'
@@ -15,6 +15,7 @@ import { Jobs } from './Jobs'
 import { Settings } from './Settings'
 import { Paper } from './Paper'
 import { Validation } from './Validation'
+import { Lab } from './Lab'
 import { Strategies } from './Strategies'
 import { useChat } from './useChat'
 import './style.css'
@@ -25,6 +26,7 @@ const pages = [
   { hash: 'chat', name: '研究对话', icon: MessageCircle },
   { hash: 'strategies', name: '策略管理', icon: Blocks },
   { hash: 'validation', name: '历史验证', icon: ChartLine },
+  { hash: 'lab', name: '策略实验室', icon: FlaskConical },
   { hash: 'paper', name: '模拟收益', icon: WalletCards },
   { hash: 'watch', name: '股票追踪', icon: Star },
   { hash: 'reports', name: '研究报告', icon: BookOpen },
@@ -47,7 +49,8 @@ function App() {
   const watchId = watch?.[1]
   const reportId = hash.match(/^reports\/([a-zA-Z0-9_-]{1,80})$/)?.[1]
   const section = hash.startsWith('chains/') ? 'chains' : hash.startsWith('theses/') ? 'theses'
-    : hash.startsWith('events/') ? 'events' : reportId ? 'reports' : watchId ? 'watch' : hash
+    : hash.startsWith('events/') ? 'events' : hash.startsWith('lab/') ? 'lab'
+    : reportId ? 'reports' : watchId ? 'watch' : hash
   const page = pages.find(view => view.hash === section) ?? pages[0]
   const inChat = !record && page.hash === 'chat'
   const approval = active && chat.rows.at(-1)?.type === 'approval'
@@ -137,6 +140,8 @@ function App() {
                   revision={watch?.[2] ? Number(watch[2]) : undefined} discuss={discuss} />
               : page.hash === 'paper' ? <Paper token={token} />
               : page.hash === 'validation' ? <Validation token={token} open={open} />
+              : page.hash === 'lab' ? <Lab key={token} token={token} route={hash}
+                  connected={connection === 'ready'} discuss={discuss} />
               : page.hash === 'strategies' ? <Strategies token={token} discuss={discuss} open={open} />
               : <Dashboard token={token} sessions={chat.sessions} open={open} go={go} discuss={discuss} />}
           </div>

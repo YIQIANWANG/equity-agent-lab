@@ -38,7 +38,7 @@ const percent = (value?: number) => value == null ? '—' : (value > 0 ? '+' : '
 const version = (v: Version) => v.name + ' v' + v.version
 const shortId = (id: string) => id.slice(0, 12)
 
-function useResource<T>(path: string, token: string, revision = 0) {
+export function useResource<T>(path: string, token: string, revision = 0) {
   const [data, setData] = useState<T>()
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
@@ -141,9 +141,10 @@ export function Dashboard({ token, sessions, open, go, discuss }: {
 export function ContextStrip({ context, token, open, turn }: {
   context: SessionContext; token: string; open: Open; turn?: ChatEvent
 }) {
-  if (context.kind === 'report' || context.kind === 'thesis' || context.kind === 'chain' || context.kind === 'brief') {
+  if (context.kind === 'report' || context.kind === 'thesis' || context.kind === 'chain'
+      || context.kind === 'brief' || context.kind === 'lab') {
     const [section, label] = { report: ['reports', '查看报告'], thesis: ['theses', '查看论点'],
-      chain: ['chains', '查看产业链'], brief: ['events/brief', '查看简报'] }[context.kind]
+      chain: ['chains', '查看产业链'], brief: ['events/brief', '查看简报'], lab: ['lab', '查看实验'] }[context.kind]
     return <div className="context-strip">
       <button onClick={() => { location.hash = section + '/' + encodeURIComponent(context.id) }}>
         <Files /><strong>{context.label}</strong><span>{label}</span><ArrowUpRight />

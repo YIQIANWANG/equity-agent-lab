@@ -1,5 +1,6 @@
 """Chronological holdout with a frozen stock list, strategy and equal initial sleeves."""
 
+from dataclasses import dataclass
 from decimal import Decimal, ROUND_HALF_UP, localcontext
 
 from ..backtest import METHOD, _simulate, parse_strategy
@@ -40,13 +41,34 @@ def _normalized_curve(curves, initial_cash, benchmark):
     return points
 
 
-def _evaluate(strategy, histories, benchmark, phase, traces, index_history):
+@dataclass
+class Prepared:
+    """Validated candidates and selection before either phase is evaluated."""
+    inputs: Inputs
+    members: dict
+    candidates: list
+    selection: dict
+    train_end: str
+    end: str
+    benchmark: str
+
+
+@dataclass
+class Window:
+    """Share identical in-memory observations across scenarios within one phase."""
+    histories: list
+    benchmark: list
+    index_history: list
+
+
+def evaluate(strategy, window, phase="out_of_sample", traces=None):
     curves = {}
     securities = {}
     orders = []
-    gate = market_gate(strategy, index_history)
-    for symbol, warmup, window in histories:
-        account = _simulate(strategy, symbol, window, warmup=warmup, market_gate=gate)
+    benchmark = window.benchmark
+    gate = market_gate(strategy, window.index_history)
+    for symbol, warmup, bars in window.histories:
+        account = _simulate(strategy, symbol, bars, warmup=warmup, market_gate=gate)
         curves[symbol.canonical] = account["equity_curve"]
         securities[symbol.canonical] = {**account["metrics"], "pending": account["pending"]}
         if traces is not None:
@@ -64,16 +86,17 @@ def _evaluate(strategy, histories, benchmark, phase, traces, index_history):
         "strategy": strategy.to_dict(), "securities": securities, "fills": fills,
         "warnings": [] if fills else ["本段没有成交，收益来自持有现金。"],
         **stats,
-    }, score
+    }, score, curves
 
 
-def _phase(inputs, members, codes, strategies, benchmark, anchor, end, phase, traces, index_history):
-    index, source, index_digest = inputs.benchmark(benchmark, anchor, end)
-    # The shared anchor was checked by Inputs.benchmark. Include it only once.
-    index_history.extend(index[1:] if index_history else index)
+def _window(prepared, anchor, end, strategies, prior=()):
+    inputs, members = prepared.inputs, prepared.members
+    index, source, index_digest = inputs.benchmark(prepared.benchmark, anchor, end)
+    # Inputs checks the shared anchor. Count it only once in the market filter.
+    index_history = prior + index[1:] if prior else index
     histories, evidence = [], {}
     components = any(s.schema_version == 2 for s in strategies)
-    for code in codes:
+    for code in prepared.selection["selected"]:
         if members[code].get("delisted_on", "9999-12-31") <= end:
             raise ValueError(f"{code} 评估区间涉及退市，缺少退出结算，不能移除样本后继续")
         try:
@@ -86,23 +109,14 @@ def _phase(inputs, members, codes, strategies, benchmark, anchor, end, phase, tr
         if split < 1 or bars[split - 1].day.isoformat() != anchor:
             raise ValueError("样本边界未与基准对齐")
         histories.append((symbol, bars[:split], bars[split:]))
-    # Stable ties follow the canonical (name, version) order, independent of CLI ordering.
-    results, scores = zip(*(_evaluate(strategy, histories, index, phase, traces, index_history)
-                            for strategy in strategies))
-    best = min(range(len(strategies)), key=scores.__getitem__)
     return {
         "anchor": anchor, "start": index[1]["date"], "end": end, "sessions": len(index) - 1,
-        "benchmark_source": source, "benchmark_sha256": index_digest,
-        "inputs": evidence, "results": list(results),
-    }, strategies[best]
+        "benchmark_source": source, "benchmark_sha256": index_digest, "inputs": evidence,
+    }, Window(histories, index, index_history)
 
 
-def validate(config: dict, strategies: list[dict], *, train_end: str, end: str,
-             benchmark: str = "000300.SH", data=None, traces=None) -> dict:
-    """Choose once on training returns. An empty traces list receives both phases on success."""
-    if traces is not None and (not isinstance(traces, list) or traces):
-        raise ValueError("traces 须传入空列表")
-    collected = [] if traces is not None else None
+def prepare(config, strategies, train_end, end, benchmark, data, *, reader=Inputs):
+    """Stop at the selection close. The calendar alone extends to the test end."""
     plan, factors, members = parse_plan(config)
     candidates = _candidates(strategies)
     if not isinstance(benchmark, str) or benchmark not in BENCHMARKS:
@@ -114,7 +128,7 @@ def validate(config: dict, strategies: list[dict], *, train_end: str, end: str,
             candidate.check_universe(member["symbol"], plan["as_of"])
     if not _day(plan["as_of"]) < _day(train_end) < _day(end):
         raise ValueError("必须满足选股日 < 样本内截止日 < 样本外结束日")
-    inputs = Inputs(config, end, data)
+    inputs = reader(config, end, data)
     if train_end not in inputs.dates:
         raise ValueError("样本内截止日必须为交易日")
     if any(not inputs.start <= d <= end for days in inputs.suspended.values() for d in days):
@@ -136,16 +150,31 @@ def validate(config: dict, strategies: list[dict], *, train_end: str, end: str,
         codes = selection["selected"]
         if not codes:
             raise ValueError("没有入选股票，无法开展样本外验证")
-        index_history = []
-        train, winner = _phase(inputs, members, codes, candidates, benchmark, plan["as_of"], train_end,
-                               "training", collected, index_history)
+    return Prepared(inputs, members, candidates, selection, train_end, end, benchmark)
+
+
+def holdout(prepared, traces=None):
+    """Freeze the winner before fetching its test window. Return the window for paired runs."""
+    selection, benchmark = prepared.selection, prepared.benchmark
+    with localcontext() as context:
+        context.prec = 40
+        context.rounding = ROUND_HALF_UP
+        train, training = _window(prepared, selection["as_of"], prepared.train_end, prepared.candidates)
+        train["results"] = []
+        scores = []
+        for strategy in prepared.candidates:
+            row, score, _ = evaluate(strategy, training, "training", traces)
+            train["results"].append(row)
+            scores.append(score)
+        # Candidates have already been sorted by (name, version) to break exact ties.
+        winner = prepared.candidates[min(range(len(scores)), key=scores.__getitem__)]
         train["winner"] = {"name": winner.name, "version": winner.version}
         train["frozen_sha256"] = fingerprint([METHOD, selection["run_sha256"], benchmark, train])
-        # No holdout bar has participated in the ranking, parameter choice or training P&L.
-        test, _ = _phase(inputs, members, codes, [winner], benchmark, train_end, end,
-                         "out_of_sample", collected, index_history)
+        test, window = _window(prepared, prepared.train_end, prepared.end, [winner], training.index_history)
         if test["benchmark_source"] != train["benchmark_source"]:
             raise ValueError("基准来源发生变化")
+        baseline, _, curves = evaluate(winner, window, traces=traces)
+        test["results"] = [baseline]
         warnings = [
             "固定名单，等额独立账户，样本外重置资金和持仓，只沿用历史指标窗口。",
             "采用普通日涨跌停和固定费率，未模拟特殊证券状态、排队和冲击容量。",
@@ -158,6 +187,17 @@ def validate(config: dict, strategies: list[dict], *, train_end: str, end: str,
             "warnings": warnings,
             "run_sha256": fingerprint(["holdout-v1", train["frozen_sha256"], test]),
         }
-        if traces is not None:
-            traces.extend(collected)
-        return result
+        return result, winner, window, curves
+
+
+def validate(config: dict, strategies: list[dict], *, train_end: str, end: str,
+             benchmark: str = "000300.SH", data=None, traces=None) -> dict:
+    """Choose once on training returns. An empty traces list receives both phases on success."""
+    if traces is not None and (not isinstance(traces, list) or traces):
+        raise ValueError("traces 须传入空列表")
+    collected = [] if traces is not None else None
+    prepared = prepare(config, strategies, train_end, end, benchmark, data)
+    result = holdout(prepared, collected)[0]
+    if traces is not None:
+        traces.extend(collected)
+    return result

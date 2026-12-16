@@ -81,7 +81,7 @@ class Chat:
                 raise Conflict("请刷新个股资料并确认当前追踪版本")
             if context["kind"] != "watch" and "rev" in context:
                 raise ValueError("该对象不接受额外版本号")
-        role = role or {"strategy": "strategy", "record": "strategy", "watch": "stock",
+        role = role or {"strategy": "strategy", "record": "strategy", "lab": "strategy", "watch": "stock",
                         "thesis": "stock", "chain": "stock", "brief": "stock"}.get((context or {}).get("kind"), "chat")
         key = self.choose(role, model_id)
         return self.describe(self.store.put("sessions", uuid4().hex, dict(title=title, context=context,

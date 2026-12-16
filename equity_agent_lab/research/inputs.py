@@ -6,6 +6,13 @@ from ..market.trading import trading_days
 from .performance import _positive
 
 
+def _check_daily(series):
+    for key in ("frequency", "interval", "granularity"):
+        value = series.get(key)
+        if key in series and (not isinstance(value, str) or value.lower() not in ("d", "1d", "day", "daily")):
+            raise ValueError("行情与基准都必须为日线")
+
+
 def _window(rows, first, last):
     if not isinstance(rows, list):
         raise ValueError("缺少日线列表")
@@ -72,6 +79,7 @@ class Inputs:
 
     def security(self, code, end):
         raw = self._history(code, end)
+        _check_daily(raw)
         if raw.get("symbol") != code:
             raise ValueError("股票池代码与日线证券不符")
         confirmed = [d for d in self.suspended.get(code, []) if self.start <= d <= end]
@@ -103,6 +111,7 @@ class Inputs:
                 or index.get("timezone") != "Asia/Shanghai"
                 or index.get("source") not in ("csindex", "synthetic")):
             raise ValueError("请提供匹配的基准指数、来源、币种和时区")
+        _check_daily(index)
         rows = _window(index.get("data"), start, end)
         if [r["date"] for r in rows] != [d for d in self.dates if start <= d <= end]:
             raise ValueError("基准日期与交易日历不完全一致")

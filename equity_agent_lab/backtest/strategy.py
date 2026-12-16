@@ -10,6 +10,12 @@ from typing import Optional
 from ..market.benchmark import BENCHMARKS
 from ..market.common import parse_symbol
 from .components import Execution, Factors, Market, Risk, Universe
+from .data import fingerprint
+
+
+def strategy_key(name, version):
+    """All competing edits targeting a version share its immutable identifier."""
+    return fingerprint(["strategy", name, version])
 
 
 @dataclass(frozen=True)
