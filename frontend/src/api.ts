@@ -1,6 +1,21 @@
 export type SessionContext = { kind: 'strategy' | 'record' | 'watch' | 'report'; id: string; label: string; rev?: number }
+export type ModelRole = 'chat' | 'stock' | 'strategy' | 'job'
+export type ModelOption = {
+  id: string; model: string; provider: string; mode: 'desktop' | 'dsh'
+  source: 'builtin' | 'file' | 'user'; input_rate: number | null; output_rate: number | null
+}
+export type ModelCatalog = {
+  models: ModelOption[]; defaults: Record<ModelRole, string | null>; rev: number
+  desktop: boolean; disabled: boolean
+}
+export type Usage = {
+  model: string; provider: string; role: ModelRole | 'test'
+  status: 'done' | 'error' | 'cancelled'; at: string; duration_ms: number
+  input_tokens: number | null; output_tokens: number | null; cost_usd: number | null; estimated: boolean
+}
 export type Session = {
   id: string; title: string; seq: number; active: string | null; context?: SessionContext | null
+  model_id?: string | null; role?: ModelRole
   owner: 'web' | 'desktop'; epoch: number
 }
 export type ChatEvent = {
@@ -11,6 +26,8 @@ export type ChatEvent = {
   links?: string[]
   text: string
   approval_id?: string
+  usage?: Usage
+  usage_error?: boolean
 }
 
 async function request(path: string, token: string, body?: object, signal?: AbortSignal) {

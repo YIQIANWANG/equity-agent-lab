@@ -1,6 +1,7 @@
 """A local scheduler. The workbench lifespan lock owns all jobs and DSH writers."""
 import asyncio
 from datetime import date, datetime, time
+from typing import Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -21,6 +22,7 @@ class Job(Input):
     window_days: int = Field(ge=2)
     plan: dict
     analyze: bool
+    model_id: Optional[str] = Field(default=None, pattern="^[0-9a-f]{32}$")
 
 
 class Revision(Input):
@@ -31,8 +33,13 @@ class Toggle(Revision):
     enabled: bool
 
 
+class ChangeModel(Revision):
+    model_id: str = Field(pattern="^[0-9a-f]{32}$")
+
+
 class Request(Input):
     request_id: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,80}$")
+    rev: Optional[int] = Field(default=None, gt=0)
 
 
 def clock():
@@ -75,13 +82,16 @@ class Scheduler:
             if datetime.fromisoformat(job["enabled_from"]) <= slot <= now:
                 self.launch(job, day=slot.date().isoformat())
 
-    def launch(self, job, *, day=None, request_id=None):
+    def launch(self, job, *, day=None, request_id=None, rev=None):
         key = fingerprint([job["id"], "manual", request_id] if request_id else
                           [job["id"], "scheduled", day])
         prior = self.store.find("runs", key)
         if prior:
             return prior
+        if rev is not None and rev != job["rev"]:
+            raise Conflict("任务已更新，请核对分析模型后再执行")
         row = self.store.put("runs", key, {
+            "model_id": job.get("model_id"),
             "job_id": job["id"], "day": day, "attempt": 1, "manual": bool(request_id),
             "requested_at": clock().isoformat(), "status": "running", "error": None,
             "result_id": None, "session_id": None, "failures": [],
@@ -111,6 +121,10 @@ class Scheduler:
     async def work(self, job, row):
         stage = "交易日历不可用"
         try:
+            if job["analyze"] and (row.get("model_id") or not self.chat.run):
+                stage = "本次任务未绑定可用模型，请停用任务并重新指定模型后发起新执行"
+                self.chat.catalog.resolve(row.get("model_id"))
+                stage = "交易日历不可用"
             if row["day"] is None:
                 # Manual retries refer to the same requested close, even on another day.
                 last = await asyncio.to_thread(runner.latest_close, datetime.fromisoformat(row["requested_at"]))
@@ -129,7 +143,8 @@ class Scheduler:
                 sid = row["session_id"]
                 if not sid:
                     ref = {"kind": "record", "id": row["result_id"]}
-                    sid = self.chat.create("定时选股 " + row["day"], ref)["id"]
+                    key = row.get("model_id")
+                    sid = self.chat.create("定时选股 " + row["day"], ref, model_id=key, role="job")["id"]
                     row = self.update(row, session_id=sid)
                 turn = fingerprint([row["id"], row["attempt"]])
                 self.chat.send(sid, turn, "仅根据关联选股记录分析入选原因、证据缺口与风险。"
@@ -160,8 +175,21 @@ def register(app, scheduler):
     async def create(body: Job):
         screening.check(body.plan, body.window_days)
         config = body.model_dump()
+        if body.analyze:
+            config["model_id"] = scheduler.chat.choose("job", body.model_id)
+        elif body.model_id:
+            raise ValueError("未启用后续分析，不能指定模型")
         key = fingerprint(["screen-v1", body.plan, body.window_days, body.at])
         return store.put("jobs", key, dict(config, enabled=False, enabled_from=None))
+
+    @app.post("/api/jobs/{key}/model")
+    async def change_model(key: str, body: ChangeModel):
+        job = store.get("jobs", key)
+        if not job["analyze"] or job["enabled"] or any(
+                r["job_id"] == key and r["status"] == "running" for r in store.all("runs")):
+            raise Conflict("仅可修改已停用的 AI 分析任务")
+        model_id = scheduler.chat.choose("job", body.model_id)
+        return store.put("jobs", key, dict(job, model_id=model_id), rev=body.rev)
 
     @app.post("/api/jobs/{key}/toggle")
     async def toggle(key: str, body: Toggle):
@@ -170,12 +198,14 @@ def register(app, scheduler):
             raise Conflict("任务已更新")
         if body.enabled == job["enabled"]:
             return job
+        if body.enabled and job["analyze"] and not scheduler.chat.run:
+            scheduler.chat.catalog.resolve(job.get("model_id"))
         return store.put("jobs", key, dict(job, enabled=body.enabled,
                          enabled_from=clock().isoformat() if body.enabled else None), rev=body.rev)
 
     @app.post("/api/jobs/{key}/run")
     async def run(key: str, body: Request):
-        return scheduler.launch(store.get("jobs", key), request_id=body.request_id)
+        return scheduler.launch(store.get("jobs", key), request_id=body.request_id, rev=body.rev)
 
     @app.get("/api/jobs/runs")
     async def runs():

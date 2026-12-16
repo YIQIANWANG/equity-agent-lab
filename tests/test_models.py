@@ -1,0 +1,172 @@
+"""Model selection, metering and probes against an isolated workbench."""
+import asyncio
+import json
+import os
+import runpy
+import tempfile
+import unittest
+from contextlib import ExitStack
+from pathlib import Path
+from unittest.mock import patch
+
+from lab_case import TestClient, create_app
+from equity_agent_lab.workbench import models, runtime, stock_research
+
+
+class Models(unittest.TestCase):
+    def setUp(self):
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        root = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+        data = root / "data"
+        data.mkdir()
+        self.desktop, self.file = data / "desktop-gpt.json", data / "models.json"
+        self.desktop.write_text(json.dumps(dict(id="gpt-fixture", contextWindow=4096, maxTokens=500)))
+        self.file.write_text(json.dumps([dict(provider="fixture", model="lab/stock",
+                                             input_rate=1, output_rate=2)]))
+        self.calls = []
+        stack.enter_context(patch.object(runtime, "run", self.respond))
+        self.app = create_app(root)
+        self.api = stack.enter_context(TestClient(self.app, base_url="http://127.0.0.1"))
+        self.api.headers["X-Lab-Token"] = self.api.get("/api/bootstrap").json()["token"]
+        self.store = self.app.state.store
+        self.catalog = self.api.get("/api/models").json()
+        self.desktop_id, self.stock_id = [m["id"] for m in self.catalog["models"]]
+
+    async def respond(self, prompt, resume, emit, approve, *, gpt=None, route=None, probe=False):
+        self.calls.append((resume, gpt, route, probe))
+        if probe:
+            self.assertFalse(await approve("anything"))
+            emit("delta", prompt.split()[-1])
+        else:
+            emit("session", "private-resume")
+            emit("delta", "private-answer")
+        if route:
+            emit("usage", dict(input_tokens=100, output_tokens=50, cost_usd=None))
+
+    def post(self, path, expected=200, **body):
+        response = self.api.post("/api/" + path, json=body)
+        self.assertEqual(response.status_code, expected, response.text)
+        return response.json()
+
+    def send(self, key, request="first", expected=200):
+        path = "sessions/" + key
+        self.post(path + "/turns", expected, request_id=request, message="private-question")
+        if expected == 200:
+            return json.loads(self.api.get("/api/" + path + "/events").text.splitlines()[-1])
+
+    def test_role_default_pins_resume_and_charges_each_request_once(self):
+        defaults = self.catalog["defaults"]
+        self.post("models/defaults", rev=0, defaults=dict(defaults, stock=self.stock_id))
+        old = self.post("sessions", title="研究", role="stock")["id"]
+        first = self.send(old)["usage"]
+        self.assertEqual((first["role"], first["cost_usd"], first["estimated"]), ("stock", .0002, True))
+        self.assertGreaterEqual(first["duration_ms"], 0)
+        self.send(old)
+        self.post("models/defaults", rev=1, defaults=defaults)
+        self.send(old, "second")
+        self.assertEqual([call[2][:2] for call in self.calls], [("fixture", "lab/stock")] * 2)
+        self.assertEqual([call[0] for call in self.calls], [None, "private-resume"])
+        new = self.post("sessions", title="新会话", role="stock")["id"]
+        usage = self.send(new)["usage"]
+        self.assertEqual(self.calls[-1], (None, dict(id="gpt-fixture", contextWindow=4096, maxTokens=500),
+                                          None, False))
+        self.assertIsNone(usage["input_tokens"])
+        self.assertIsNone(usage["cost_usd"])
+        history = self.api.get("/api/usage")
+        self.assertEqual(len(history.json()["items"]), 3)
+        self.assertNotIn("private-", history.text + str(self.store.all("usage")))
+
+    def test_model_permissions_revision_and_removed_or_legacy_sessions(self):
+        body = dict(rev=0, model="gpt-extra", contextWindow=4096, maxTokens=300)
+        for extra in [dict(apiKey="private-value"), dict(url="private-host"), dict(input_rate=1),
+                      dict(maxTokens=5000), dict(model="../other")]:
+            self.assertNotIn("private-", str(self.post("models/add", 422, **{**body, **extra})))
+        self.post("models/add", **body)
+        self.post("models/add", 409, **dict(body, model="gpt-stale"))
+        loaded = models.Catalog(self.store)
+        added = next(m for m in loaded.routes.values() if m.source == "user")
+        self.assertEqual(loaded.rev, 1)
+        old = self.post("sessions", title="会话", model_id=added.id)["id"]
+        self.post("models/remove", 400, rev=1, id=self.desktop_id)
+        self.post("models/remove", rev=1, id=added.id)
+        self.send(old, expected=409)
+        self.store.put("sessions", "legacy", dict(title="M14", resume="private-history"))
+        self.send("legacy", expected=409)
+        self.assertEqual(self.calls, [])
+        self.assertEqual(self.store.all("turns"), [])
+
+    def test_promoted_user_model_preserves_prices_and_uses_new_limits(self):
+        self.post("models/add", rev=0, model="gpt-extra", contextWindow=4096, maxTokens=500,
+                  input_rate=3, output_rate=4)
+        self.desktop.write_text(json.dumps(dict(id="gpt-extra", contextWindow=8000, maxTokens=800)))
+        catalog = models.Catalog(self.store)
+        promoted = next(r for r in catalog.routes.values() if r.source == "builtin")
+        self.assertEqual((promoted.spec.maxTokens, promoted.spec.output_rate), (800, 4))
+        self.assertNotIn(catalog.defaults["chat"], catalog.routes)
+
+    def test_sensitive_or_ambiguous_configuration_fails_closed(self):
+        for row in (dict(model="sk-forbidden"), dict(model="lab", token="private-value"),
+                    dict(model="lab", url="private-url"), dict(model="lab", output_rate=1)):
+            self.file.write_text(json.dumps([dict(provider="fixture", **row)]))
+            with self.assertRaisesRegex(ValueError, "^本机模型清单无效，请核对字段、重复项和费率$"):
+                models.Catalog(self.store)
+        with patch.dict(os.environ, {"EAL_DSH_ENABLED": "0"}, clear=True):
+            closed = models.Catalog(self.store, local=True)
+            self.assertTrue(closed.disabled)
+            self.assertEqual(closed.routes, {})
+        self.file.unlink()
+        self.file.symlink_to(self.desktop)
+        with self.assertRaisesRegex(ValueError, "模型清单无效"):
+            models.Catalog(self.store)
+
+    def test_no_silent_file_default_and_private_home_only_in_backend(self):
+        self.desktop.unlink()
+        self.assertEqual(set(models.Catalog(self.store).defaults.values()), {None})
+        home = str(self.file.parent / "private-home")
+        Path(home).mkdir()
+        with patch.dict(os.environ, dict(EAL_DSH_ENABLED="1", EAL_DSH_HOME=home,
+                                        EAL_DSH_PROVIDER="fixture", EAL_DSH_MODEL="lab/stock"), clear=True):
+            catalog = models.Catalog(self.store, local=True)
+        self.assertEqual(len(catalog.routes), 1)
+        self.assertNotIn(home, str(catalog.public()))
+        self.assertEqual(catalog.resolve(catalog.defaults["strategy"]).spec.input_rate, 1)
+
+    def test_health_and_probes_are_explicit_and_redacted(self):
+        with patch.object(stock_research, "_quote", return_value={"status": "partial"}) as quote:
+            state = self.api.get("/api/health").json()
+            self.assertTrue(state["backend"] and state["scheduler"])
+            self.assertIsNone(state["market"])
+            self.assertFalse(state["models"] or self.calls or quote.called)
+            self.post("health/market", 422, symbol="other")
+            self.assertTrue(self.post("health/market")["partial"])
+            quote.assert_called_once_with("600519.SH")
+        with patch.object(stock_research, "_quote", side_effect=ValueError("private-host")):
+            self.assertFalse(self.post("health/market")["ok"])
+        self.post("models/test", 422, id=self.stock_id, prompt="untrusted")
+        self.assertTrue(self.post("models/test", id=self.stock_id)["ok"])
+        self.assertEqual((self.calls[0][0], self.calls[0][3]), (None, True))
+        self.assertEqual(self.store.all("sessions"), [])
+        with patch.object(runtime, "run", side_effect=ValueError("private-provider-error")):
+            self.assertFalse(self.post("models/test", id=self.desktop_id)["ok"])
+        self.assertNotIn("private-", self.api.get("/api/health").text)
+        self.assertEqual([(r["role"], r["status"]) for r in self.store.all("usage")],
+                         [("test", "error"), ("test", "done")])
+
+    def test_cancelled_turn_releases_route_and_records_unknown_usage(self):
+        async def slow(*args, **kwargs):
+            await asyncio.Event().wait()
+
+        with patch.object(runtime, "run", slow):
+            path = "sessions/" + self.post("sessions", title="中止")["id"]
+            self.post(path + "/turns", request_id="request", message="暂停")
+            self.post(path + "/cancel", turn="request")
+            self.api.get("/api/" + path + "/events")
+        row, = self.store.all("usage")
+        self.assertEqual((row["status"], row["cost_usd"]), ("cancelled", None))
+        self.assertFalse(self.api.get("/api/health").json()["models"])
+
+    def test_streams_cannot_block_application_shutdown_indefinitely(self):
+        with patch("equity_agent_lab.workbench.app.create_app", return_value=self.app), patch("uvicorn.run") as run:
+            runpy.run_module("equity_agent_lab.workbench.__main__", run_name="__main__")
+        self.assertEqual(run.call_args.kwargs["timeout_graceful_shutdown"], 2)

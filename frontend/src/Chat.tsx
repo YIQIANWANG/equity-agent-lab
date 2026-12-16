@@ -7,6 +7,7 @@ import {
 import { useChat } from './useChat'
 import { ContextStrip } from './Results'
 import { ArchiveDialog } from './Reports'
+import type { ModelRole, ChatEvent } from './api'
 
 const starters = [
   { icon: ChartCandlestick, label: '个股分析', text: '分析贵州茅台，结合行情、走势、财报、公告和新闻，解释估值与主要风险。请注明来源、时点和证据缺口。' },
@@ -50,6 +51,19 @@ export function Motif() {
 }
 
 type Chat = ReturnType<typeof useChat>
+
+function TurnUsage({ event }: { event: ChatEvent }) {
+  const u = event.usage
+  if (event.usage_error) return <small className="turn-usage">用量暂未记录</small>
+  if (!u) return null
+  const cost = u.cost_usd == null ? '费用未知' : (u.estimated ? '估算 ' : '') +
+    '$' + (u.cost_usd > 0 && u.cost_usd < 0.000001 ? '<0.000001' : Number(u.cost_usd.toFixed(6)))
+  return <small className="turn-usage">
+    <span>{u.model} · {(u.duration_ms / 1000).toFixed(1)} 秒</span>
+    <span>输入 {u.input_tokens ?? '—'} / 输出 {u.output_tokens ?? '—'} Token</span>
+    <span>{cost}</span>
+  </small>
+}
 
 const toolLabels = new Map([
   ['mcp__equity-lab__strategies', '查询策略版本'],
@@ -154,10 +168,11 @@ function Transcript({ chat }: { chat: Chat }) {
         if (type === 'done') {
           const last = chat.rows[i - 1]
           if (last?.type === 'delta' && last.turn === turn && last.text.trim()) {
-            return <button key={key} className="archive-answer"
-              onClick={() => setArchive({ turn, answer: last.text })}><Archive />归档回答</button>
+            return <div className="turn-summary" key={key}><TurnUsage event={event} />
+              <button className="archive-answer" onClick={() => setArchive({ turn, answer: last.text })}>
+                <Archive />归档回答</button></div>
           }
-          return <div key={key} className="notice"><Check />{text || '已完成'}</div>
+          return <div key={key} className="notice"><Check />{text || '已完成'}<TurnUsage event={event} /></div>
         }
         if (type === 'delta') return <div className="response" key={key}>{researchAnswer(text, sources.get(turn))}</div>
         if (type === 'evidence') {
@@ -185,7 +200,8 @@ function Transcript({ chat }: { chat: Chat }) {
         }
         const Icon = type === 'tool' ? Wrench : type === 'decision' ? ShieldCheck
           : type === 'error' ? CircleAlert : Square
-        return <div key={key} className={'notice ' + type}><Icon />{type === 'tool' ? toolLabels.get(text) ?? text : text}</div>
+        return <div key={key} className={'notice ' + type}><Icon />
+          {type === 'tool' ? toolLabels.get(text) ?? text : text}<TurnUsage event={event} /></div>
       })}
       {chat.active && latest?.type !== 'approval' && latest?.type !== 'delta' &&
         <div role="status" className="notice"><LoaderCircle className="spin" />处理中…</div>}
@@ -200,6 +216,7 @@ export function ChatView({ chat, open }: { chat: Chat; open: (id: string) => voi
   const { active, busy, connection, session, observing } = chat
   const input = useRef<HTMLTextAreaElement>(null)
   const empty = !chat.rows.length && !active
+  const locked = !!active || busy || observing || connection !== 'ready'
   useEffect(() => {
     const field = input.current!
     field.style.height = 'auto'
@@ -219,6 +236,9 @@ export function ChatView({ chat, open }: { chat: Chat; open: (id: string) => voi
               ? <button onClick={chat.connect}><RotateCw />重新连接</button>
               : <button aria-label="关闭提示" onClick={chat.dismissError}><X /></button>}
           </div>}
+          {chat.catalog && !chat.model && <p className="model-hint">
+            {session ? '此会话没有可用的模型绑定。请选择模型开启新会话。' : '请选择模型，或前往'}
+            <a href="#settings">模型与服务</a></p>}
           <form className="composer" onSubmit={event => { event.preventDefault(); void chat.send() }}>
             <textarea ref={input} aria-label="消息" rows={1} value={chat.draft} readOnly={busy} disabled={observing}
               placeholder={observing ? '工作台接手后可继续提问…'
@@ -230,13 +250,28 @@ export function ChatView({ chat, open }: { chat: Chat; open: (id: string) => voi
                 if (!active) void chat.send()
               }} />
             <div className="composer-bottom">
-              <span className="agent"><Mark />{chat.model ?? '研究助手'}</span>
+              <div className="agent"><Mark />
+                <select aria-label="研究角色" disabled={locked} value={chat.role}
+                  onChange={e => chat.switchModel('', e.target.value as ModelRole)}>
+                  <option value="chat">通用</option><option value="stock">股票分析</option>
+                  <option value="strategy">策略研究</option>
+                  {chat.role === 'job' && <option value="job" disabled>定时任务</option>}
+                </select>
+                <select aria-label="对话模型" value={chat.model?.id ?? ''}
+                  disabled={locked || !chat.catalog?.models.length}
+                  onChange={e => chat.switchModel(e.target.value)}>
+                  {!chat.model && <option value="" disabled>选择模型</option>}
+                  {chat.catalog?.models.map(m => <option key={m.id} value={m.id}>
+                    {m.model} · {m.mode === 'desktop' ? '桌面 GPT' : m.provider}
+                  </option>)}
+                </select>
+              </div>
               <span className="hint">Shift + Enter 换行</span>
               {active
                 ? <button type="button" className="send stop" aria-label="停止生成" title="停止生成"
                     onClick={() => chat.control()} disabled={busy || observing}><Square fill="currentColor" /></button>
                 : <button type="submit" className="send" aria-label="发送" title="发送"
-                    disabled={busy || observing || !chat.draft.trim() || connection !== 'ready'}><ArrowUp /></button>}
+                    disabled={busy || observing || !chat.model || !chat.draft.trim() || connection !== 'ready'}><ArrowUp /></button>}
             </div>
           </form>
           {empty && !session?.context && !observing && <div className="starters">

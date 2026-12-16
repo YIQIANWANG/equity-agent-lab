@@ -2,13 +2,14 @@ import { createRoot } from 'react-dom/client'
 import { useEffect, useState } from 'react'
 import {
   ArrowLeftRight, Blocks, BookOpen, CalendarClock, ChartLine, ChevronRight, CircleAlert, LayoutDashboard, MessageCircle,
-  MessageSquare, PanelLeft, Plus, RotateCw, Star, WalletCards, X,
+  MessageSquare, PanelLeft, Plus, RotateCw, Settings2, Star, WalletCards, X,
 } from 'lucide-react'
 import { ChatView, Mark } from './Chat'
 import { Dashboard, RecordDetail } from './Results'
 import { Watch } from './Watch'
 import { Reports } from './Reports'
 import { Jobs } from './Jobs'
+import { Settings } from './Settings'
 import { Paper } from './Paper'
 import { Validation } from './Validation'
 import { Strategies } from './Strategies'
@@ -25,6 +26,7 @@ const pages = [
   { hash: 'watch', name: '股票追踪', icon: Star },
   { hash: 'reports', name: '研究报告', icon: BookOpen },
   { hash: 'jobs', name: '定时任务', icon: CalendarClock },
+  { hash: 'settings', name: '模型与服务', icon: Settings2 },
 ]
 const statuses = { loading: '连接中', ready: '本地服务已连接', reconnecting: '重新连接中', offline: '连接已断开' }
 const narrow = '(max-width: 760px)'
@@ -99,7 +101,8 @@ function App() {
         <strong>{record ? '成果详情' : page.name}</strong>
         {session && inChat && <><ChevronRight className="separator" /><span className="title">{session.title}</span></>}
         {!inChat && approval && <button className="pending" onClick={() => go('chat')}>待审批</button>}
-        <div role="status" className={'connection ' + connection}><i />{statuses[connection]}</div>
+        <button title="查看模型与服务状态" className={'connection ' + connection} onClick={() => go('settings')}>
+          <i />{statuses[connection]}</button>
       </header>
       {inChat && session && chat.desktop && <div className="column handoff">
         <span role="status">{chat.observing ? '桌面端控制 · 工作台只读' : '工作台控制'}</span>
@@ -115,7 +118,9 @@ function App() {
         <div className="page-scroll" key={hash}>
           <div className="page">
             {record ? <RecordDetail token={token} id={record} discuss={discuss} />
-              : page.hash === 'jobs' ? <Jobs token={token} open={open} choose={choose} />
+              : page.hash === 'settings' && chat.catalog ? <Settings token={token} catalog={chat.catalog}
+                connected={connection === 'ready'} refresh={chat.refreshModels} />
+              : page.hash === 'jobs' && chat.catalog ? <Jobs token={token} open={open} choose={choose} catalog={chat.catalog} />
               : page.hash === 'reports' ? <Reports token={token} id={reportId} discuss={discuss} />
               : page.hash === 'watch' ? <Watch token={token} id={watchId}
                   revision={watch?.[2] ? Number(watch[2]) : undefined} discuss={discuss} />

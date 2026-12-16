@@ -96,6 +96,24 @@ i { flex: none; background: #159376; width: 7px; height: 7px; border-radius: 50%
 .composer-bottom { display: flex; align-items: center; gap: 14px; margin-top: 8px; }
 .agent { display: inline-flex; align-items: center; gap: 7px; margin-left: 4px; color: #455e60; font-size: 13px; font-weight: 500; }
 .agent .mark { width: 19px; height: 19px; }
+.agent { min-width: 0; }
+.agent select, .job-model select {
+  font: inherit; color: inherit; background: #f3f7f7; padding: 6px; border: 1px solid var(--line);
+  border-radius: 7px; cursor: pointer; max-width: 100%;
+}
+.agent select:last-child { max-width: 240px; min-width: 0; text-overflow: ellipsis; }
+.agent select:first-of-type { flex: none; }
+.agent select:disabled { cursor: default; }
+.turn-summary, .turn-usage { display: flex; align-items: center; gap: 6px 13px; flex-wrap: wrap; white-space: normal; }
+.turn-usage { color: #576f74; font-size: 12px; font-variant-numeric: tabular-nums; }
+.turn-summary { justify-content: space-between; }
+.model-hint { margin-bottom: 10px; font-size: 13px; color: var(--muted); }
+.model-hint a { color: var(--teal); }
+.job-model { font-size: 13px; display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin: 10px 0; }
+@media (max-width: 1000px) {
+  .composer .hint { display: none; }
+  .composer-bottom .send { margin-left: auto; }
+}
 .hint { font-size: 12px; color: var(--muted); margin-left: auto; }
 .send { flex: none; background: var(--teal); color: #fff; width: 38px; height: 38px; border-radius: 50%; }
 .send:disabled { background: #b1c7c4; opacity: 1; }

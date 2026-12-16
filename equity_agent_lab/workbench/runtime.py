@@ -70,8 +70,9 @@ def _receipt(message, symbol):
     return None
 
 
-def _launch(gpt=None):
-    if not gpt and os.environ.get("EAL_DSH_ENABLED") != "1":
+def _launch(gpt=None, route=None):
+    enabled = os.environ.get("EAL_DSH_ENABLED")
+    if enabled not in (None, "1") or (not gpt and not route and enabled != "1"):
         raise RuntimeError("未开启工作台 DSH 运行时")
     if os.environ.get("EAL_DSH_PATCH"):
         raise RuntimeError("请清除自定义补丁，使用项目研究预设")
@@ -79,6 +80,8 @@ def _launch(gpt=None):
         home = Path.home() / ".equity-lab-dsh"
         home.mkdir(mode=0o700, exist_ok=True)
         provider, model = "openai", gpt["id"]
+    elif route:
+        provider, model, home = route
     else:
         home = Path(os.environ.get("EAL_DSH_HOME", ""))
         provider = os.environ.get("EAL_DSH_PROVIDER", "").strip()
@@ -97,14 +100,51 @@ def _launch(gpt=None):
     return args, env, params
 
 
-async def _monitor(reader, ready):
+async def _monitor(reader, ready, probe=False):
     # Drain diagnostics without relaying sensitive configuration or tool arguments.
+    marker = b"EAL_PROBE_READY_V1" if probe else b"EAL_POLICY_READY_V1"
     while True:
         line = await reader.readline()
         if not line:
             return
-        if b"EAL_POLICY_READY_V1" in line:
+        if line.strip() == marker:
             ready.set()
+
+
+def _count(value):
+    return type(value) is int and 0 <= value <= 2**53 - 1
+
+
+def _attempt_tokens(data):
+    """DSH reports uncached input, cache buckets, and output including reasoning."""
+    sample = data.get("usage")
+    if sample is None:
+        # Failed attempts may have no top-level usage. Stream samples are
+        # cumulative, so only the final packed usage chunk counts.
+        stream = data.get("stream")
+        if not isinstance(stream, list):
+            return None
+        for row in reversed(stream):
+            chunk = row.get("chunk") if isinstance(row, dict) and row.get("type") == "chunk" else None
+            if isinstance(chunk, dict) and chunk.get("type") == "usage":
+                sample = chunk.get("usage")
+                break
+    if not isinstance(sample, dict):
+        return None
+    source, output = sample.get("inputTokens"), sample.get("outputTokens")
+    if not _count(source) or not _count(output):
+        return None
+    if "reasoningTokens" in sample and (not _count(sample["reasoningTokens"])
+                                       or sample["reasoningTokens"] > output):
+        return None
+    cache = [sample[k] for k in ("cacheReadTokens", "cacheWriteTokens") if k in sample]
+    if not all(map(_count, cache)):
+        return None
+    known = source + sum(cache) + output
+    total = sample.get("totalTokens", known if len(cache) == 2 else None)
+    if not _count(total) or total < known or (len(cache) == 2 and total != known):
+        return None
+    return total - output, output
 
 
 class _Client:
@@ -114,6 +154,41 @@ class _Client:
         self.sequence = 0
         self.completed = False
         self.calls = {}
+        self.attempts = {}
+        self.retry = 0
+        self.usage_seq = -1
+        self.last_usage = None
+
+    def _usage(self, kind, data, seq):
+        # One client per user prompt. Replayed events cannot bill a retry twice.
+        if _count(seq):
+            if seq <= self.usage_seq:
+                return
+            self.usage_seq = seq
+        if kind == "step/start":
+            self.retry = 0
+        elif kind == "llm/retry-started":
+            self.retry += 1
+        if kind != "turn/end":
+            turn, step = data.get("turn"), data.get("step")
+            if _count(turn) and _count(step):
+                settled = kind in ("assistant/message", "assistant/attempt")
+                self.attempts[turn, step, self.retry] = _attempt_tokens(data) if settled else None
+            else:
+                self.attempts[None] = None
+
+        # Never present a subtotal as the full cost of an unfinished turn.
+        counts = self.attempts.values()
+        prompt = output = None
+        if self.attempts and None not in counts:
+            prompt, output = map(sum, zip(*counts))
+            if not _count(prompt + output):
+                prompt = output = None
+        # The SDK TokenUsage type does not include a billed amount.
+        snapshot = dict(input_tokens=prompt, output_tokens=output, cost_usd=None)
+        if snapshot != self.last_usage:
+            self.last_usage = snapshot
+            self.emit("usage", snapshot.copy())
 
     async def send(self, **frame):
         line = json.dumps(dict(jsonrpc="2.0", **frame)).encode() + b"\n"
@@ -138,6 +213,8 @@ class _Client:
             return
         event = params["event"]
         kind, data = event["type"], event["data"]
+        if kind in ("step/start", "llm/retry-started", "assistant/message", "assistant/attempt", "turn/end"):
+            self._usage(kind, data, event.get("seq"))
         if kind == "tool/call":
             # Preserve the boundary between answers even for a redacted tool.
             name, key = data["name"], data.get("callId")
@@ -222,31 +299,38 @@ class _Client:
             raise ValueError
 
 
-async def run(prompt: str, resume: Optional[str], emit, approve, *, timeout=900, gpt=None) -> None:
+async def run(prompt: str, resume: Optional[str], emit, approve, *, timeout=900, gpt=None, route=None,
+              probe=False) -> None:
     """Run a single user prompt, keeping DSH session history in its own home."""
     if not prompt.strip() or (resume is not None and not _NAME.fullmatch(resume)):
         raise ValueError("无效的 DSH 输入或会话编号")
+    if probe and (resume is not None or not re.fullmatch(r"不要调用工具。请仅回复 EAL_[0-9a-f]{8}", prompt)):
+        raise ValueError("连通测试只允许新会话中的固定请求")
     from .preset import build_patch
-    args, env, params = _launch(gpt) if gpt else _launch()
+    args, env, params = _launch(gpt, route) if gpt or route else _launch()
     root = ROOT / "tmp"
     if root.is_symlink():
         raise ValueError("临时目录不能是软链接")
     root.mkdir(mode=0o700, exist_ok=True)
     with TemporaryDirectory(dir=root, prefix="dsh-") as temp:
+        if probe:
+            workspace = Path(temp) / "empty"
+            workspace.mkdir()
+            params["cwd"] = str(workspace)
         patch = Path(temp) / "research.patch.yml"
-        patch.write_text(build_patch(ROOT, gpt=gpt), encoding="utf-8")
+        patch.write_text(build_patch(ROOT, gpt=gpt, probe=probe), encoding="utf-8")
         env["TMPDIR"] = temp
-        await _execute(args + ["--patch", str(patch)], env, params, prompt, resume, emit, approve, timeout)
+        await _execute(args + ["--patch", str(patch)], env, params, prompt, resume, emit, approve, timeout, probe)
 
 
-async def _execute(args, env, params, prompt, resume, emit, approve, timeout):
+async def _execute(args, env, params, prompt, resume, emit, approve, timeout, probe=False):
     try:
         process = await asyncio.create_subprocess_exec(
-            *args, env=env, start_new_session=True, limit=8 * 1024 * 1024,
+            *args, env=env, cwd=params["cwd"] if probe else None, start_new_session=True, limit=8 * 1024 * 1024,
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE)
         ready = asyncio.Event()
-        monitor = asyncio.create_task(_monitor(process.stderr, ready))
+        monitor = asyncio.create_task(_monitor(process.stderr, ready, probe))
         try:
             client = _Client(process, resume or "session-" + uuid4().hex, emit, approve)
             await asyncio.wait_for(client.turn(params, prompt, resume, ready), timeout)

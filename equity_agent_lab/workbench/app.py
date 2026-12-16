@@ -4,7 +4,6 @@ import os
 import re
 import secrets
 from contextlib import asynccontextmanager
-from functools import partial
 from pathlib import Path
 from typing import Annotated, Optional, Literal
 
@@ -17,7 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from ..periodic import list_records, read_record, run_job
 from ..periodic.history import is_synthetic
 from .chat import Chat
-from . import desktop, jobs, paper, reports, stock_research, validation, watch
+from . import desktop, jobs, models, paper, reports, stock_research, validation, watch
 from .store import Conflict, Store
 from .context import related
 from .strategies import strategies, create_strategy
@@ -39,6 +38,8 @@ class Reference(Input):
 class Session(Input):
     title: str = Field(min_length=1, max_length=100)
     context: Optional[Reference] = None
+    model_id: Optional[Key] = None
+    role: Optional[Literal["chat", "stock", "strategy"]] = None
 
 
 class Epoch(Input):
@@ -75,17 +76,9 @@ def error(status, message):
 def create_app(root=ROOT, run=None, *, bridge=None):
     if bridge is None:
         bridge = os.environ.get("EAL_DESKTOP_ENABLED") == "1" and Path(root) == ROOT
-    model = None
-    if run is None:
-        from .runtime import run
-        if Path(root) == ROOT and "EAL_DSH_ENABLED" not in os.environ:
-            from .preset import desktop_gpt
-            gpt = desktop_gpt(ROOT)
-            if gpt:
-                run = partial(run, gpt=gpt)
-                model = gpt["id"]
     store = Store(root)
-    chat = Chat(store, run)
+    catalog = models.Catalog(store, local=Path(root) == ROOT)
+    chat = Chat(store, run, catalog)
     scheduler = jobs.Scheduler(store, chat)
     token = secrets.token_hex(32)
 
@@ -140,7 +133,7 @@ def create_app(root=ROOT, run=None, *, bridge=None):
 
     @app.get("/api/bootstrap")
     async def bootstrap():
-        return {"token": token, "desktop": bridge, "model": model}
+        return {"token": token, "desktop": bridge, "model": catalog.pin}
 
     @app.get("/api/sessions")
     async def sessions():
@@ -148,7 +141,8 @@ def create_app(root=ROOT, run=None, *, bridge=None):
 
     @app.post("/api/sessions")
     async def create(body: Session):
-        return chat.create(body.title, body.context.model_dump(exclude_none=True) if body.context else None)
+        return chat.create(body.title, body.context.model_dump(exclude_none=True) if body.context else None,
+                           model_id=body.model_id, role=body.role)
 
     @app.post("/api/sessions/{key}/turns")
     async def send(key: Key, body: Turn):
@@ -197,7 +191,7 @@ def create_app(root=ROOT, run=None, *, bridge=None):
         return StreamingResponse(chat.session(key).lines(after), media_type="application/x-ndjson")
 
     @app.get("/api/strategies")
-    def catalog():
+    def strategy_catalog():
         return strategies(store)
 
     @app.post("/api/strategies")
@@ -239,6 +233,7 @@ def create_app(root=ROOT, run=None, *, bridge=None):
     reports.register(app, store, chat)
     app.state.scheduler = scheduler
     jobs.register(app, scheduler)
+    models.register(app, chat, scheduler)
     dist = ROOT / "frontend/dist"
     if (dist / "index.html").is_file():
         app.mount("/", StaticFiles(directory=dist, html=True))

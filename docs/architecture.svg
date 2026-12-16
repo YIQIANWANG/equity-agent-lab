@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1680" height="1144" viewBox="0 0 1680 1144" role="img" aria-labelledby="title desc" lang="zh-CN">
   <title id="title">Equity Agent Lab · 系统架构</title>
-  <desc id="desc">Web 工作台是主入口。可选桌面端经移交控制同一会话。FastAPI 的业务服务可直接执行 Python 计算，或接受 DSH 研究预设经 MCP 发起的只读调用。原始市场数据按需查询，研究成果按授权保存。</desc>
+  <desc id="desc">Web 工作台管理研究会话、模型与任务。桌面端可经移交控制同一会话。FastAPI 按会话和任务绑定的模型调用 DSH，记录用量。业务服务可直接执行 Python 计算，或接受 DSH 经 MCP 发起的只读调用。原始市场数据按需查询，研究成果按授权保存。</desc>
   <defs>
     <style>
       text { font-family: "PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif; fill:#262932; font-size:21px; text-anchor:middle; }
@@ -42,7 +42,7 @@
     <g id="workbench">
       <rect class="entry" x="428" y="148" width="824" height="90" rx="13"/>
       <text class="label" x="840" y="185">Web 工作台 · 主入口</text>
-      <text class="sub" x="620" y="217">AI 对话与工具进度</text>
+      <text class="sub" x="620" y="217">AI 对话、模型设置与服务状态</text>
       <path d="M840 198 v22" stroke="#adcbc5" stroke-width="1.5"/>
       <text class="sub" x="1060" y="217">策略管理、历史验证与个股追踪</text>
     </g>
@@ -58,7 +58,7 @@
     <g id="sessions">
       <rect class="api" x="52" y="294" width="728" height="162" rx="16"/>
       <text class="group" x="74" y="336">FastAPI 会话服务</text>
-      <text class="sub right" x="758" y="335">同一会话仅一端可写</text>
+      <text class="sub right" x="758" y="335">每个会话绑定一个模型</text>
       <g>
         <rect class="node" x="70" y="354" width="220" height="84" rx="10"/>
         <text class="label" x="180" y="388">会话控制</text>
@@ -71,8 +71,8 @@
       </g>
       <g>
         <rect class="node" x="542" y="354" width="220" height="84" rx="10"/>
-        <text class="label" x="652" y="388">对话管理</text>
-        <text class="sub" x="652" y="420">流式回复与停止</text>
+        <text class="label" x="652" y="388">模型与用量</text>
+        <text class="sub" x="652" y="420">角色默认值与费用</text>
       </g>
     </g>
     <g id="business">
@@ -92,7 +92,7 @@
       <g>
         <rect class="node" x="1390" y="354" width="220" height="84" rx="10"/>
         <text class="label" x="1500" y="388">任务调度</text>
-        <text class="sub" x="1500" y="420">执行、去重与重试</text>
+        <text class="sub" x="1500" y="420">模型绑定与重试</text>
       </g>
     </g>
   </g>
@@ -101,7 +101,7 @@
     <text class="section" x="52" y="502"><tspan>03</tspan>　研究与计算</text>
     <g id="research-runtime">
       <rect class="core" x="52" y="524" width="728" height="326" rx="16"/>
-      <text class="group" x="74" y="566">DSH SDK 研究预设</text>
+      <text class="group" x="74" y="566">DSH SDK 运行时</text>
       <text class="sub right purple" x="758" y="565">桌面 GPT 或独立配置的模型</text>
       <g>
         <rect class="node" x="70" y="588" width="220" height="86" rx="10"/>
@@ -116,7 +116,7 @@
       <g>
         <rect class="node" x="542" y="588" width="220" height="86" rx="10"/>
         <text class="label" x="652" y="623">权限 Hook</text>
-        <text class="sub" x="652" y="655">校验工具与参数</text>
+        <text class="sub" x="652" y="655">隔离研究与连接测试</text>
       </g>
       <text class="caption" x="74" y="714">MCP · 7 项只读工具自动运行</text>
       <text class="sub right purple" x="758" y="714">另含策略、记录查询与两项样本验证</text>
@@ -184,7 +184,7 @@
       <g>
         <rect class="node" x="70" y="983" width="220" height="100" rx="10"/>
         <text class="label" x="180" y="1025">SQLite</text>
-        <text class="sub" x="180" y="1057">业务状态与索引</text>
+        <text class="sub" x="180" y="1057">业务、偏好与用量</text>
       </g>
       <g>
         <rect class="node" x="306" y="983" width="220" height="100" rx="10"/>
@@ -194,7 +194,7 @@
       <g>
         <rect class="node" x="542" y="983" width="220" height="100" rx="10"/>
         <text class="label" x="652" y="1025">DSH 会话</text>
-        <text class="sub" x="652" y="1057">由 DSH 管理与恢复</text>
+        <text class="sub" x="652" y="1057">按绑定模型恢复</text>
       </g>
     </g>
     <g id="market">

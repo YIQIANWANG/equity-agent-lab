@@ -1,0 +1,67 @@
+.model-settings { overflow-wrap: anywhere; }
+.model-settings p { color: #5f7478; font-size: 13px; line-height: 1.65; margin: 8px 0 0; }
+.model-settings .problem { margin: 0 0 16px; }
+.settings-notice { display: flex; align-items: center; gap: 8px; font-size: 13px; margin-bottom: 16px; color: var(--teal); }
+.model-settings .good { color: var(--teal); }
+.model-settings .caution { color: #8a5606; }
+.model-settings .bad { color: #a1372c; }
+.settings-actions, .service-controls { display: flex; gap: 9px; align-items: center; flex-wrap: wrap; }
+.model-settings .settings-actions h2 { margin-right: auto; }
+.settings-actions button:not(.icon) { padding: 8px 13px; }
+.settings-actions button:disabled, .role-models button:disabled { opacity: .55; }
+.settings-columns {
+  display: grid; grid-template-columns: minmax(0,1.8fr) minmax(258px,1fr);
+  align-items: start; gap: 20px; margin: 20px 0;
+}
+.settings-columns > :only-child { grid-column: 1/-1; }
+.service-grid { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 12px; margin-top: 16px; }
+.service-grid > div { background: #f2f8f6; border-radius: 12px; padding: 14px 16px; }
+.service-grid span { display: flex; align-items: center; gap: 8px; color: #496961; font-size: 13px; }
+.service-grid b { display: block; margin-top: 7px; font-size: 17px; font-weight: 600; color: var(--muted); }
+.service-controls { justify-content: space-between; margin-top: 14px; font-size: 13px; }
+.service-controls p { margin: 0; }
+.service-commands summary { cursor: pointer; color: var(--teal); }
+.service-commands[open] { width: 100%; }
+.service-commands[open] p { margin: 10px 0; }
+.service-commands code { flex: 1 1 220px; padding: 10px; border-radius: 8px; background: #f5f8f7; user-select: all; }
+.model-settings label { display: grid; min-width: 0; gap: 7px; font-size: 13px; color: #425d61; }
+.model-settings :is(input,select) {
+  min-width: 0; max-width: 100%; padding: 9px 10px; color: var(--ink);
+  border-radius: 8px; border: 1px solid #cfddda; background: white; font: inherit;
+}
+.model-settings :is(input,select):focus-visible { outline: 2px solid #60ae9d; outline-offset: 2px; }
+.model-row {
+  padding-top: 16px; margin-top: 16px; border-top: 1px solid var(--line);
+  display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 7px 12px; align-items: start;
+}
+.model-row strong { font-size: 15px; font-weight: 600; }
+.model-row p { margin: 4px 0 0; }
+.model-row .settings-actions { gap: 5px; }
+.model-row .model-check { margin: 0; grid-column: 1/-1; font-size: 12px; }
+.model-row .icon { color: #9a5149; }
+.add-model { margin-top: 14px; border-radius: 12px; background: #f3f8f6; padding: 16px; }
+.add-model fieldset { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); min-width: 0; border: 0; margin: 0; padding: 0; gap: 13px; }
+.add-model label:first-child { grid-column: 1/-1; }
+.add-model .settings-actions { justify-content: flex-end; margin-top: 14px; }
+.add-model .problem { margin: 12px 0; }
+.role-models label { margin-top: 14px; }
+.role-models button { width: 100%; margin-top: 18px; }
+.settings-totals { display: flex; gap: 8px 26px; flex-wrap: wrap; color: #5c7476; font-size: 13px; margin: 16px 0; }
+.settings-totals b { font-size: 15px; font-weight: 600; color: var(--ink); margin-left: 6px; }
+.usage-scroll { overflow: auto; max-height: 340px; }
+.usage-scroll table { width: 100%; border-spacing: 0; white-space: nowrap; text-align: right; font-size: 13px; }
+.usage-scroll :is(td,th) { border-bottom: 1px solid var(--line); padding: 11px 10px; }
+.usage-scroll :is(td,th):nth-child(-n+4) { text-align: left; }
+.usage-scroll th { position: sticky; top: 0; background: #f4f8f7; color: #4b6567; font-weight: 550; }
+@media (max-width: 980px) {
+  .settings-columns { grid-template-columns: minmax(0,1fr); gap: 14px; margin: 14px 0; }
+  .service-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
+@media (max-width: 560px) {
+  .service-grid > div { padding: 12px; }
+  .service-grid { gap: 8px; }
+  .service-grid b { font-size: 15px; }
+  .model-row { grid-template-columns: minmax(0,1fr); }
+  .model-row .settings-actions { grid-row: 3; }
+  .settings-actions button:not(.icon) { padding: 8px 10px; }
+}

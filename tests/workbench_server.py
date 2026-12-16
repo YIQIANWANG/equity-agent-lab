@@ -1,5 +1,6 @@
 """For local browser tests only. The factory requires an isolated empty directory."""
 import asyncio
+import json
 from datetime import date
 import tempfile
 from pathlib import Path
@@ -15,6 +16,10 @@ from equity_agent_lab.periodic import run_job
 
 async def fixture_run(message, resume, emit, approve):
     emit("session", "offline-test")
+    emit("usage", dict(input_tokens=100, output_tokens=50, cost_usd=None))
+    if message.startswith("不要调用工具。请仅回复 EAL_"):
+        emit("delta", message.split("仅回复 ")[1])
+        return
     emit("delta", "正在核对样本")
     await asyncio.sleep(.2)
     report = "https://static.cninfo.com.cn/fixture/report.pdf"
@@ -74,7 +79,14 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as root, paper_fixture(), \
             patch("equity_agent_lab.periodic.runner.latest_close", return_value=date(2025, 1, 9)), \
             patch("equity_agent_lab.workbench.screening.compute", side_effect=scheduled_screen), \
-            patch("equity_agent_lab.market.get_quote", side_effect=sample_quote):
+            patch("equity_agent_lab.market.get_quote", side_effect=sample_quote), \
+            patch("equity_agent_lab.workbench.stock_research._quote", return_value={"status": "partial"}):
+        models = Path(root) / "data"
+        models.mkdir(exist_ok=True)
+        (models / "desktop-gpt.json").write_text(json.dumps(
+            dict(id="gpt-fixture", contextWindow=8192, maxTokens=512)))
+        (models / "models.json").write_text(json.dumps([
+            dict(provider="lab", model="offline", input_rate=1, output_rate=2)]))
         run_job(Path("examples/jobs/holdout.json"), directory=Path(root) / "results")
         uvicorn.run(create_app(root, fixture_run, bridge=True), host="127.0.0.1", port=18765,
                     proxy_headers=False, access_log=False)

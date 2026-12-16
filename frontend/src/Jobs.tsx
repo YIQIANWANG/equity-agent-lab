@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { ArrowUpRight, CalendarClock, Clock3, MessageCircle, Pause, Play, Plus, RefreshCw } from 'lucide-react'
-import { api } from './api'
+import { api, type ModelCatalog } from './api'
 import './jobs.css'
 
 type Job = {
   id: string; name: string; rev: number; at: string; plan: object
   window_days: number; analyze: boolean; enabled: boolean
+  model_id?: string | null
 }
 const states = { running: '执行中', succeeded: '已成功', failed: '已失败', skipped: '已跳过' }
 type Run = {
+  model_id?: string | null
   id: string; job_id: string; rev: number; day: string | null; attempt: number; status: keyof typeof states
   manual: boolean; requested_at: string; failures: { attempt: number; at: string; error: string }[]
   result_id: string | null; session_id: string | null; error: string | null; updated: string
@@ -18,13 +20,31 @@ const shanghai = (date: string) => new Date(date).toLocaleString('zh-CN', { time
 const message = (e: unknown) => e instanceof Error && !(e instanceof TypeError)
   ? e.message : '连接中断，请先核对任务和执行记录。'
 
-function JobForm({ token, done, cancel }: {
+function ModelField({ catalog, value, change, disabled }: {
+  catalog: ModelCatalog; value: string; change: (value: string) => void; disabled?: boolean
+}) {
+  const valid = catalog.models.some(m => m.id === value)
+  return <div className="job-model">分析模型
+    <select aria-label="任务分析模型" value={valid ? value : ''} required disabled={disabled}
+      onChange={event => change(event.target.value)}>
+      {!valid && <option value="" disabled>请选择可用模型</option>}
+      {catalog.models.map(m => <option value={m.id} key={m.id}>
+        {m.model} · {m.mode === 'desktop' ? '桌面 GPT' : m.provider}
+      </option>)}
+    </select>
+  </div>
+}
+
+function JobForm({ token, done, cancel, catalog }: {
+  catalog: ModelCatalog
   token: string; done: (job: Job) => void; cancel: () => void
 }) {
   const [plan, edit] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, fail] = useState('')
   const [loaded, setLoaded] = useState(false)
+  const [analyze, enable] = useState(false)
+  const [model, choose] = useState(catalog.defaults.job ?? '')
   useEffect(() => {
     let stale = false
     api<object>('validation/plan', token).then(data => {
@@ -49,7 +69,7 @@ function JobForm({ token, done, cancel }: {
     try {
       done(await api<Job>('jobs', token, {
         name, plan: parsed, at: fields.get('at'), window_days: Number(fields.get('days')),
-        analyze: fields.has('analyze'),
+        analyze, model_id: analyze ? model : undefined,
       }))
     } catch (e) {
       fail(message(e))
@@ -71,7 +91,8 @@ function JobForm({ token, done, cancel }: {
           执行时会按收盘日和回看自然日数更新计划的起止日期。</p>
       </div>
       <div className="job-analysis">
-        <label><input type="checkbox" name="analyze" />启用后续分析</label>
+        <label><input type="checkbox" name="analyze" checked={analyze} onChange={e => enable(e.target.checked)} />启用后续分析</label>
+        {analyze && <ModelField catalog={catalog} value={model} change={choose} />}
         <p>勾选后，每次选股成功都会把结果编号交给 DSH，发起研究对话并调用模型。</p>
       </div>
       {error && <p role="alert" className="problem">{error}</p>}
@@ -84,18 +105,22 @@ function JobForm({ token, done, cancel }: {
   </form>
 }
 
-function Execution({ run, open, choose, retry, busy }: Links & {
-  run: Run; retry: () => void; busy: boolean
+function Execution({ run, open, choose, retry, busy, catalog, analyze }: Links & {
+  run: Run; retry: () => void; busy: boolean; catalog: ModelCatalog; analyze: boolean
 }) {
+  const model = catalog.models.find(m => m.id === run.model_id)
   return <article className="job-run">
     <div className="job-actions">
       <strong className={'job-status ' + run.status}>{states[run.status]}</strong>
       <b>{run.day ?? '交易日待核实'}</b>
       <span>第 {run.attempt} 次尝试</span>
-      {run.status === 'failed' && <button className="quiet" disabled={busy} onClick={retry}><RefreshCw />重试</button>}
+      {run.status === 'failed' && <button className="quiet" disabled={busy || (analyze && !model)} onClick={retry}><RefreshCw />重试</button>}
       {run.result_id && <button className="quiet" onClick={() => open(run.result_id!)}>打开结果<ArrowUpRight /></button>}
       {run.session_id && <button className="quiet" onClick={() => choose(run.session_id!)}><MessageCircle />打开会话</button>}
     </div>
+    {analyze && <p>{model
+      ? '本次分析与重试使用 ' + model.model + ' · ' + (model.mode === 'desktop' ? '桌面 GPT' : model.provider)
+      : '原模型不可用，请为任务指定模型后发起新执行。'}</p>}
     {run.error && <p className="job-reason">{run.error}</p>}
     <details>
       <summary>{run.manual ? '手动执行' : '定时执行'}详情 · {shanghai(run.updated)} 更新</summary>
@@ -108,7 +133,7 @@ function Execution({ run, open, choose, retry, busy }: Links & {
   </article>
 }
 
-export function Jobs({ token, open, choose }: Links & { token: string }) {
+export function Jobs({ token, open, choose, catalog }: Links & { token: string; catalog: ModelCatalog }) {
   const [jobs, setJobs] = useState<Job[]>()
   const [runs, setRuns] = useState<Run[]>([])
   const [id, select] = useState('')
@@ -122,6 +147,18 @@ export function Jobs({ token, open, choose }: Links & { token: string }) {
   const history = runs.filter(r => r.job_id === current?.id)
     .sort((a, b) => b.updated.localeCompare(a.updated))
   const running = history.some(r => r.status === 'running')
+  const missing = current?.analyze && !catalog.models.some(m => m.id === current.model_id)
+
+  async function setModel(job: Job, model_id: string) {
+    if (busy || !window.confirm('将后续分析切到所选模型？已有执行记录及其重试保持原模型。')) return
+    setBusy(true)
+    fail('')
+    try {
+      await api('jobs/' + job.id + '/model', token, {rev: job.rev, model_id})
+      await refresh()
+    } catch (e) { fail(message(e)) }
+    finally { setBusy(false) }
+  }
 
   const refresh = useCallback(async () => {
     const request = ++sequence.current
@@ -156,7 +193,7 @@ export function Jobs({ token, open, choose }: Links & { token: string }) {
       if (action === 'run') {
         const request_id = pending.current.get(job.id) ?? crypto.randomUUID()
         pending.current.set(job.id, request_id)
-        await api('jobs/' + encodeURIComponent(job.id) + '/run', token, { request_id })
+        await api('jobs/' + encodeURIComponent(job.id) + '/run', token, { request_id, rev: job.rev })
         pending.current.delete(job.id)
       } else if (action === 'retry' && run) {
         await api('jobs/runs/' + encodeURIComponent(run.id) + '/retry', token, { rev: run.rev })
@@ -182,7 +219,7 @@ export function Jobs({ token, open, choose }: Links & { token: string }) {
       <p>按上海时间在工作日 15:30 后执行，休市日跳过。请保持本地服务运行，浏览器和桌面端可以关闭。</p>
     </div>
     {readError && <p className="problem" role="alert">{readError}<button onClick={refresh}>刷新</button></p>}
-    {creating ? <JobForm token={token} cancel={() => create(false)} done={job => {
+    {creating ? <JobForm token={token} catalog={catalog} cancel={() => create(false)} done={job => {
       setJobs(list => [job, ...(list || []).filter(j => j.id !== job.id)])
       select(job.id)
       create(false)
@@ -210,14 +247,17 @@ export function Jobs({ token, open, choose }: Links & { token: string }) {
               <span>回看 <b>{current.window_days} 天</b></span>
               <span>后续分析 <b>{current.analyze ? '开启' : '关闭'}</b></span>
             </div>
+            {current.analyze && <ModelField catalog={catalog} disabled={busy || running || current.enabled}
+              value={current.model_id ?? ''} change={id => void setModel(current, id)} />}
+            {missing && <p className="problem">请在任务停用且空闲时选择可用模型。</p>}
             <details><summary>查看选股计划</summary><pre>{JSON.stringify(current.plan, null, 2)}</pre></details>
             <p>启用后会自动保存选股结果。手动执行使用最近已完成收盘的交易日，也会保存结果。
               {current.analyze && '选股成功后会自动调用 DSH 分析。'}</p>
             <div className="job-actions">
-              <button className="quiet" disabled={busy} onClick={() => act(current, 'toggle')}>
+              <button className="quiet" disabled={busy || (missing && !current.enabled)} onClick={() => act(current, 'toggle')}>
                 {current.enabled ? <><Pause />停用任务</> : <><CalendarClock />启用任务</>}
               </button>
-              <button className="action primary" disabled={busy || running}
+              <button className="action primary" disabled={busy || running || missing}
                 onClick={() => act(current, 'run')}><Play />立即执行</button>
             </div>
             {error && <p className="problem" role="alert">{error}</p>}
@@ -226,6 +266,7 @@ export function Jobs({ token, open, choose }: Links & { token: string }) {
             <div className="panel-title"><h2>执行记录</h2><button onClick={refresh}><RefreshCw />刷新记录</button></div>
             {!history.length && <p>还没有执行记录。</p>}
             {history.map(run => <Execution key={run.id} run={run} open={open} choose={choose}
+              catalog={catalog} analyze={current.analyze}
               busy={busy || running} retry={() => act(current, 'retry', run)} />)}
           </div>
         </div>

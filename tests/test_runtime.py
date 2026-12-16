@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
-from equity_agent_lab.workbench.runtime import run
+from equity_agent_lab.workbench.runtime import _Client, run
 
 
 STUB = r'''
@@ -18,8 +18,13 @@ home = Path(os.environ["DSH_HOME"])
 assert home == Path.home() == Path(__file__).parent
 assert "SECRET_TOKEN" not in os.environ
 assert sys.argv[1:4] == ["--profile", "sdk-preset", "--patch"]
-assert "equity-lab" in Path(sys.argv[4]).read_text()
 mode = (home / "mode").read_text()
+overlay = Path(sys.argv[4]).read_text()
+if mode == "wrong-policy":
+    assert "equity-probe" in overlay and "mcp-server-equity-lab" not in overlay
+    assert not list(Path.cwd().iterdir())
+else:
+    assert "equity-lab" in overlay
 if mode != "no-policy":
     print("EAL_POLICY_READY_V1", file=sys.stderr, flush=True)
 (home / "pid").write_text(str(os.getpid()))
@@ -63,6 +68,8 @@ if mode in ("resume", "missing"):
         sys.exit()
     reply(restore)
 prompt = read("session/prompt")
+if mode in ("wrong-policy", "no-policy"):
+    (home / "sent").touch()
 sid = prompt["params"]["sessionId"]
 assert sid == "existing-session" if mode == "resume" else sid.startswith("session-")
 assert prompt["params"]["contentBlocks"] == [{"type":"text", "text":"/permission test"}]
@@ -149,11 +156,32 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(kind, "session")
             self.assertRegex(sid, "^session-[0-9a-f]{32}$" if mode == "new" else "^existing-session$")
             self.assertEqual(self.events[1:], [("tool", "mcp__equity-lab__records"),
-                                               ("tool", "其他工具"), ("delta", "甲"),
+                                               ("tool", "其他工具"),
+                                               ("usage", dict(input_tokens=None, output_tokens=None, cost_usd=None)),
+                                               ("delta", "甲"),
                                                ("delta", "乙"), ("delta", "丙")])
             self.assertEqual([args.args for args in self.approve.await_args_list],
                              [("查看本地研究记录列表（只读）",),
                               ("复算离线合成历史样本（不联网、不保存）",)])
+
+    async def test_probe_rejects_custom_prompts_and_resumes_before_launch(self):
+        prompt = "不要调用工具。请仅回复 EAL_abc12345"
+        with patch("asyncio.create_subprocess_exec") as launch:
+            for message, resume in ((prompt + "\n", None), ("研究私人公司", None),
+                                    (prompt, "session-abc")):
+                with self.assertRaises(ValueError):
+                    await run(message, resume, None, None, probe=True)
+            launch.assert_not_called()
+
+    async def test_probe_does_not_accept_research_hook_as_ready(self):
+        (self.home / "mode").write_text("wrong-policy")
+        with self.assertRaises(RuntimeError):
+            await run("不要调用工具。请仅回复 EAL_abc12345", None, lambda *args: self.events.append(args),
+                      self.approve, timeout=3, probe=True)
+        self.assertEqual(self.events, [])
+        self.assertFalse((self.home / "sent").exists())
+        self.approve.assert_not_awaited()
+        self.assert_reaped()
 
     async def test_protocol_and_turn_failures_are_not_success_or_raw_errors(self):
         for mode in ("invalid", "eof", "mismatch", "identity", "missing",
@@ -188,11 +216,77 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_missing_policy_stops_prompt(self):
         with self.assertRaises(RuntimeError):
-            await self.invoke("no-policy", timeout=1)
+            await self.invoke("no-policy", timeout=3)
         self.assertEqual(self.events, [])
+        self.assertFalse((self.home / "sent").exists())
         self.assert_reaped()
 
     async def test_timeout_reaps_process(self):
         with self.assertRaises(RuntimeError):
-            await self.invoke("hang", timeout=1)
+            await self.invoke("hang", timeout=3)
         self.assert_reaped()
+
+
+class UsageTests(unittest.TestCase):
+    def setUp(self):
+        self.events = []
+        self.client = _Client(None, "active", lambda *row: self.events.append(row), None)
+
+    def event(self, seq, kind, step=1, owner="active", **extra):
+        if kind == "assistant/message":
+            extra["message"] = {"content": []}
+        data = dict(turn=1, step=step, **extra)
+        self.client.event(dict(sessionId=owner, event=dict(seq=seq, type=kind, data=data)))
+
+    def check(self, prompt=None, output=None):
+        self.assertEqual(self.events[-1], ("usage", dict(input_tokens=prompt,
+                                                        output_tokens=output, cost_usd=None)))
+
+    def test_usage_caches_retry_replay_and_multiple_steps(self):
+        self.event(1, "step/start")
+        self.check()
+        stream = [
+            dict(type="chunk", chunk=dict(type="usage", usage=dict(inputTokens=0, outputTokens=1, totalTokens=1))),
+            dict(type="chunk", chunk=dict(type="usage", usage=dict(inputTokens=3, outputTokens=1, totalTokens=6))),
+        ]
+        self.event(2, "assistant/attempt", stream=stream)
+        self.check(5, 1)
+        self.event(3, "llm/retry-started")
+        self.event(4, "assistant/message", stream=stream, usage=dict(
+            inputTokens=2, cacheReadTokens=2, cacheWriteTokens=3, reasoningTokens=1,
+            outputTokens=2, cost=0, raw="private"))
+        self.check(12, 3)
+        self.event(3, "llm/retry-started")
+        self.event(2, "assistant/attempt", stream=stream)
+        self.event(13, "assistant/message", owner="foreign", usage=dict(inputTokens=9, outputTokens=3))
+        self.check(12, 3)
+        self.event(5, "step/start", step=2)
+        self.check()
+        self.event(6, "assistant/message", step=2, stream=stream)
+        self.check(17, 4)
+        self.event(7, "assistant/message", step=2, stream=stream)
+        self.event(8, "turn/end", reason={"kind": "completed"})
+        self.check(17, 4)
+        self.assertNotIn("private", repr(self.events))
+
+    def test_no_partial_total_when_any_attempt_lacks_usage(self):
+        self.event(1, "assistant/attempt", stream=1)
+        self.event(2, "llm/retry-started")
+        self.event(3, "assistant/message", usage=dict(inputTokens=4, outputTokens=5, totalTokens=9))
+        self.event(4, "turn/end", reason={"kind": "completed"})
+        self.check()
+
+    def test_inconsistent_or_unsupported_counts_are_unknown(self):
+        for seq, sample in enumerate([
+                {}, "private", dict(inputTokens=2, outputTokens=2), dict(totalTokens=3),
+                dict(inputTokens=True, outputTokens=2, totalTokens=3),
+                dict(inputTokens=2, outputTokens=2, reasoningTokens=3, totalTokens=4),
+                dict(inputTokens=2, outputTokens=2, cacheReadTokens=2, totalTokens=4),
+                dict(inputTokens=2, outputTokens=2, cacheReadTokens=0, cacheWriteTokens=0, totalTokens=5),
+                dict(inputTokens=2, outputTokens=2, totalTokens=2**53),
+                dict(inputTokens=2, outputTokens=-1, totalTokens=1)]):
+            with self.subTest(sample=sample):
+                self.event(seq, "assistant/message", usage=sample)
+                self.check()
+        self.event(100, "assistant/message", usage=dict(inputTokens=0, outputTokens=0, totalTokens=0))
+        self.check(0, 0)

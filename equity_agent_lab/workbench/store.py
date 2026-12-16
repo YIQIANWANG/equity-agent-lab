@@ -38,9 +38,10 @@ class Store:
             raise ValueError("找不到记录")
         return record
 
-    def all(self, kind):
+    def all(self, kind, *, limit=-1):
         with closing(sqlite3.connect(self.path)) as conn:
-            rows = conn.execute("SELECT body FROM records WHERE kind=? ORDER BY updated DESC,id", (kind,))
+            rows = conn.execute("SELECT body FROM records WHERE kind=? ORDER BY updated DESC,id LIMIT ?",
+                                (kind, limit))
             return [json.loads(row[0]) for row in rows]
 
     def put(self, kind, key, body, rev=0):

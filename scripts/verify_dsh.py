@@ -37,10 +37,20 @@ export function apply(ctx) {
     listModels: async () => [{id:"fixture", name:"fixture"}],
     resolveModel: async (provider, id) => ({provider, id, name:id}),
     prepareCall: async (provider, id) => ({
-      model: {provider, id, name:id}, stream: () => fixture.stream(id),
+      model: {provider, id, name:id}, stream: request => fixture.stream(id, request),
     }),
-    async *stream(id) {
+    async *stream(id, request) {
       if (++calls > 2) throw new Error("Unexpected step");
+      if (id === "probe") {
+        const [user] = request.messages;
+        if (calls !== 1 || request.messages.length !== 1 || user.role !== "user"
+            || user.content.length !== 1 || user.content[0].type !== "text"
+            || user.content[0].text !== "不要调用工具。请仅回复 EAL_a1b2c3d4"
+            || request.tools?.length || request.system || request.toolHistory?.tools?.length
+            || request.toolHistory?.updates?.length || process.cwd() === process.env.HOME) {
+          throw new Error("Probe isolation failed");
+        }
+      }
       if (id === "research" && calls === 1) {
         for (const [index, [name, args]] of REQUESTS.entries()) {
           const callId = "verify-" + index, raw = JSON.stringify(args);
@@ -48,14 +58,17 @@ export function apply(ctx) {
           yield {type:"tool-call-delta", index, name, id:callId, argumentsDelta:raw};
           yield {type:"block-end", index, block:{type:"tool-call", name, id:callId, arguments:raw}};
         }
+        yield {type:"usage", usage:{inputTokens:1, outputTokens:2, totalTokens:3}};
+        yield {type:"usage", usage:{inputTokens:3, cacheReadTokens:5, outputTokens:4, totalTokens:12}};
         yield {type:"finish", reason:{kind:"tool-calls"}};
         return;
       }
-      const text = "离线固定回复。";
+      const text = id === "probe" ? "EAL_a1b2c3d4" : "离线固定回复。";
       yield {type:"block-start", index:0, blockType:"text"};
       yield {type:"text-delta", index:0, text:text.slice(0,2)};
       yield {type:"text-delta", index:0, text:text.slice(2)};
       yield {type:"block-end", index:0, block:{type:"text", text}};
+      yield {type:"usage", usage:{inputTokens:7, outputTokens:8, totalTokens:15, reasoningTokens:2}};
       yield {type:"finish", reason:{kind:"stop"}};
     },
   };
@@ -102,7 +115,7 @@ for line in sys.stdin:
 """
 
 
-async def turn(resume=None, *, requests=()):
+async def turn(resume=None, *, requests=(), probe=False):
     events, decisions, calls, results = [], [], {}, set()
     original = runtime._Client.event
     expected = {"verify-" + str(i): request for i, request in enumerate(requests)}
@@ -135,12 +148,19 @@ async def turn(resume=None, *, requests=()):
         decisions.append(scope)
         return False
 
-    os.environ["EAL_DSH_MODEL"] = "research" if requests else "fixture"
+    os.environ["EAL_DSH_MODEL"] = "probe" if probe else "research" if requests else "fixture"
+    message = "不要调用工具。请仅回复 EAL_a1b2c3d4" if probe else "离线协议验证"
+    reply = ["EA", "L_a1b2c3d4"] if probe else ["离线", "固定回复。"]
     with patch.object(runtime._Client, "event", observe):
-        await runtime.run("离线协议验证", resume, lambda *event: events.append(event), reject, timeout=30)
+        await runtime.run(message, resume, lambda *event: events.append(event), reject, timeout=30, probe=probe)
     sessions = [text for kind, text in events if kind == "session"]
+    # Each turn has its own meter, including when the same session is resumed.
+    usage = [item for kind, item in events if kind == "usage" and item["input_tokens"] is not None]
+    expected_usage = [(8, 4), (15, 12)] if requests else [(7, 8)]
+    if usage != [dict(input_tokens=i, output_tokens=o, cost_usd=None) for i, o in expected_usage]:
+        raise RuntimeError("DSH 单轮用量不匹配")
     if (len(sessions) != 1 or not sessions[0] or resume and sessions[0] != resume
-            or [text for kind, text in events if kind == "delta"] != ["离线", "固定回复。"]
+            or [text for kind, text in events if kind == "delta"] != reply
             or decisions or expected != calls or results != set(expected)):
         raise RuntimeError("DSH 会话、分块或只读工具调用不符合预期")
     return sessions[0]
@@ -235,6 +255,9 @@ async def verify(root, binary):
             link.parent.mkdir(exist_ok=True)
             link.symlink_to((ROOT / ".dsh/skills" / name).resolve(), target_is_directory=True)
         await turn(requests=requests)
+        (root / "AGENTS.md").write_text("此内容不得进入连通测试。", encoding="utf-8")
+        await turn(probe=True)
+        print("模型连通测试仅发送固定短句，未包含上下文、工具或 Skill。")
         print(f"已执行 {2 + len(extensions)} 项 Skill 和 {len(CASES)} 个只读 MCP 替身，无需审批。")
 
 
@@ -259,7 +282,7 @@ def main():
             raise SystemExit("离线 DSH 验证未通过，请核对沙箱和 DSH SDK 版本") from None
         finally:
             os.chdir(previous)
-    print("通过。已禁用全部网络，验证 GPT 凭据隔离、DSH 分块回复和跨进程续聊。")
+    print("通过。已禁用全部网络，验证 GPT 凭据隔离、DSH 分块回复、用量累计和跨进程续聊。")
 
 
 if __name__ == "__main__":

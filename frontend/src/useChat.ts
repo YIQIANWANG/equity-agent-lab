@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { api, events, sessionPath, type ChatEvent, type Session } from './api'
+import { api, events, sessionPath, type ChatEvent, type Session, type ModelCatalog, type ModelRole } from './api'
 
 const terminal = new Set(['done', 'cancelled', 'error'])
 type Connection = 'loading' | 'ready' | 'reconnecting' | 'offline'
@@ -21,7 +21,9 @@ function title() {
 export function useChat() {
   const [token, setToken] = useState('')
   const [desktop, setDesktop] = useState(false)
-  const [model, setModel] = useState<string | null>(null)
+  const [catalog, setCatalog] = useState<ModelCatalog>()
+  const [role, setRole] = useState<ModelRole>('chat')
+  const [override, setOverride] = useState('')
   const [sessions, setSessions] = useState<Session[]>([])
   const [current, setCurrent] = useState('')
   const [rows, setRows] = useState<ChatEvent[]>([])
@@ -40,6 +42,8 @@ export function useChat() {
   const cursor = useRef(0)
   const pending = useRef<{ id: string; message: string; request_id: string } | null>(null)
   const session = sessions.find(item => item.id === current)
+  const selected = session ? session.model_id : override || catalog?.defaults[role]
+  const model = catalog?.models.find(m => m.id === selected)
   const active = session?.active
   const observing = !!current && session?.owner !== 'web'
 
@@ -47,10 +51,27 @@ export function useChat() {
     controller.current?.abort()
     cursor.current = 0
     setRows([])
+    setOverride('')
+    setRole('chat')
     if (!id) newConversation.current = true
     setError('')
     setCurrent(id)
     refresh(n => n + 1)
+  }
+
+  async function refreshModels() {
+    setCatalog(await api<ModelCatalog>('models', token))
+  }
+
+  function switchModel(id: string, nextRole = session?.role ?? role) {
+    if (busy || observing || active) return
+    if (session) {
+      if (!window.confirm('切换将新建会话，保留输入草稿，不发送原会话历史或关联资料。继续吗？')) return
+      select('')
+      if (draft) setDrafts(prev => ({ ...prev, '': draft }))
+    }
+    setRole(nextRole === 'job' ? 'chat' : nextRole)
+    setOverride(id)
   }
 
   async function connect() {
@@ -58,10 +79,12 @@ export function useChat() {
     setError('')
     try {
       const auth = await api<{token: string; desktop: boolean; model?: string}>('bootstrap', '')
-      const list = await api<Session[]>('sessions', auth.token)
+      const [list, options] = await Promise.all([
+        api<Session[]>('sessions', auth.token), api<ModelCatalog>('models', auth.token),
+      ])
       setToken(auth.token)
       setDesktop(auth.desktop)
-      setModel(auth.model ?? null)
+      setCatalog(options)
       setSessions(list)
       if (auth.token !== token) {
         controller.current?.abort()
@@ -183,12 +206,12 @@ export function useChat() {
 
   function send() {
     const message = draft.trim()
-    if (!message || active || observing || connection !== 'ready') return
+    if (!model || !message || active || observing || connection !== 'ready') return
     return act(async () => {
       let id = current
       let epoch = session?.epoch
       if (!id) {
-        const created = await api<Session>('sessions', token, { title: title() })
+        const created = await api<Session>('sessions', token, { title: title(), model_id: model.id, role })
         id = created.id
         epoch = created.epoch
         setSessions(list => [created, ...list])
@@ -243,5 +266,6 @@ export function useChat() {
   }
 
   return { token, discuss, sessions, session, rows, draft, setDraft, select, send, control, connect,
-    model, desktop, observing, handoff, active, busy, connection, error, dismissError: () => setError('') }
+    catalog, model, role: session?.role ?? role, switchModel, refreshModels,
+    desktop, observing, handoff, active, busy, connection, error, dismissError: () => setError('') }
 }

@@ -79,44 +79,62 @@ def desktop_gpt(root: Path):
     return data
 
 
-def build_patch(root: Path, *, gpt=None) -> str:
-    root = Path(root).resolve()
+def _research_plugins(root: Path):
     skills = root / ".agents/skills"
-    hook = root / "integrations/dsh/research-policy.mjs"
-    if not hook.is_file() or any(not (skills / name / "SKILL.md").is_file()
-                                 for name in ("strategy-research", "stock-analysis")):
-        raise ValueError("项目研究策略或 Skill 缺失")
+    if any(not (skills / name / "SKILL.md").is_file() for name in ("strategy-research", "stock-analysis")):
+        raise ValueError("项目 Skill 缺失")
     investing = linked_skills(root)
     roots = [str(skills)]
     if investing:
         roots.append(str(root / ".dsh/skills"))
-    plugins = [
+    return {"investing": investing}, [
         {"id": "persona", "name": "@deepseek-ai/dsh-persona", "config": {"prefix": _RULES}},
         {"id": "time-context", "name": "@deepseek-ai/dsh-time-context"},
         {"id": "skill-filesystem", "name": "@deepseek-ai/dsh-skill-filesystem",
          "config": {"includeDefaultRoots": False, "customSkillDirs": roots, "watch": False}},
         {"id": "tool-skill", "name": "@deepseek-ai/dsh-tool-skill"},
     ]
+
+
+def build_patch(root: Path, *, gpt=None, probe=False) -> str:
+    root = Path(root).resolve()
+    hook = root / "integrations/dsh/research-policy.mjs"
+    if not hook.is_file():
+        raise ValueError("项目研究策略缺失")
     disabled = ("preset-standard", "preset-chat", "preset-minimal", "preset-ptc", "preset-cordis",
                 "tool-agent-team", "skill-office", "upstream-skills", "mcp-resources", "hmr",
                 "creation-recommendations", "plugin-recommendations")
+    if probe:
+        # Keep the SDK adapter and credential boundary, with no research context.
+        disabled += ("mcp-manager", "agent-instructions", "working-directory-context", "schedule",
+                     "file-reference-local", "deliverable-file-references", "skill-filesystem",
+                     "tool-skill", "session-title-llm", "llm-retry")
+        preset_id, policy, plugins = "equity-probe", {"probe": True}, []
+    else:
+        preset_id = "equity-research"
+        policy, plugins = _research_plugins(root)
+    inserted = [
+        {"id": "equity-research-policy", "name": hook.as_uri(), "inject": ["tools", "skills"],
+         "config": policy},
+        {"id": "preset-" + preset_id, "name": "@deepseek-ai/dsh-agent-preset",
+         "config": {"id": preset_id, "order": 1, "plugins": plugins}},
+    ]
     rows = [{"id": key, "disabled": True} for key in disabled]
+    if probe:
+        rows.append({"id": "system-prompt", "config": {"includeHarnessIdentity": False,
+                     "includeRuntimeContext": False, "personaPrefix": "", "personaSuffix": ""}})
+    else:
+        inserted.append({"id": "mcp-server-equity-lab", "name": "@deepseek-ai/dsh-mcp-manager/server",
+                         "config": {"serverName": "equity-lab", "transport": "stdio",
+                                    "command": str(root / ".venv/bin/python"), "cwd": str(root),
+                                    "args": ["-B", "-m", "equity_agent_lab.workbench.mcp"]}})
     rows.extend([
-        {"id": "sandbox-policy", "config": {"mode": "read-only", "workspaceRoot": str(root)}},
+        {"id": "sandbox-policy", "config": {"mode": "read-only", **({} if probe else {"workspaceRoot": str(root)})}},
         {"id": "approval", "config": {"policy": "ask"}},
         {"id": "permission", "config": {"defaultPreset": "read-only", "presets": {
             "read-only": {"sandbox": "read-only", "approval": "ask"}}}},
-        {"id": "agent-preset-registry", "config": {"default": "equity-research"}},
-        {"insert": [
-            {"id": "equity-research-policy", "name": hook.as_uri(), "inject": ["tools", "skills"],
-             "config": {"investing": investing}},
-            {"id": "preset-equity-research", "name": "@deepseek-ai/dsh-agent-preset",
-             "config": {"id": "equity-research", "order": 1, "plugins": plugins}},
-            {"id": "mcp-server-equity-lab", "name": "@deepseek-ai/dsh-mcp-manager/server",
-             "config": {"serverName": "equity-lab", "transport": "stdio",
-                        "command": str(root / ".venv/bin/python"), "cwd": str(root),
-                        "args": ["-B", "-m", "equity_agent_lab.workbench.mcp"]}},
-        ]},
+        {"id": "agent-preset-registry", "config": {"default": preset_id}},
+        {"insert": inserted},
     ])
     if gpt:
         # No Desktop profile, endpoint, account plugins or credentials in the overlay.

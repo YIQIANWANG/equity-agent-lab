@@ -55,7 +55,33 @@ function readOnly(name, args, skills) {
     && strategy && date(args.start) && date(args.end) && args.start < args.end;
 }
 
-export function apply(ctx, {investing = []} = {}) {
+function probeOnly(ctx) {
+  ctx.on("agent/created", async ({ agent }) => {
+    const skills = await ctx.skills.list({scope: agent, cwd: process.cwd()});
+    if (ctx.tools.getAll(agent).length || skills.length) throw new Error("连通测试不允许工具或 Skill。");
+  });
+  ctx.on("tools/pre-execute", async () => denied, true);
+  // Check the final envelope before the provider adapter sees it. Even a new
+  // SDK prompt plugin must not silently attach a system message or tools.
+  let sent = false;
+  ctx.on("llm/stream", (request, next) => {
+    const user = request.messages?.[0], block = user?.content?.[0];
+    if (sent || request.system || request.purpose || request.tools?.length
+        || request.toolHistory?.tools?.length || request.toolHistory?.updates?.length
+        || request.messages?.length !== 1 || user?.role !== "user" || user.source?.kind !== "user"
+        || user.content?.length !== 1 || block?.type !== "text" || typeof block.text !== "string"
+        || Object.keys(block).length !== 2
+        || !/^不要调用工具。请仅回复 EAL_[0-9a-f]{8}$/.test(block.text)) {
+      throw new Error("连通测试请求与模板不符。");
+    }
+    sent = true;
+    return next();
+  }, true);
+  process.stderr.write("EAL_PROBE_READY_V1\n");
+}
+
+export function apply(ctx, {investing = [], probe = false} = {}) {
+  if (probe) return probeOnly(ctx);
   if (!Array.isArray(investing) || !investing.every(name => optionalSkills.has(name))) {
     throw new Error("工作台投资 Skill 清单无效。");
   }

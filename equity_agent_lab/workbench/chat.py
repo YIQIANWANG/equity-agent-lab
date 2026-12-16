@@ -2,11 +2,14 @@
 import asyncio
 import hashlib
 import secrets
+import time
+import sqlite3
 from dataclasses import dataclass, field
 from uuid import uuid4
 
 from .store import Conflict
 from .context import prompt, resolve
+from .models import Catalog, record
 
 
 @dataclass
@@ -45,8 +48,9 @@ class Stream:
 
 
 class Chat:
-    def __init__(self, store, run):
+    def __init__(self, store, run, catalog=None):
         self.store, self.run = store, run
+        self.catalog = catalog or Catalog(store)
         self.streams = {}
 
     def session(self, key):
@@ -58,11 +62,18 @@ class Chat:
     def describe(self, row):
         stream = self.streams.get(row["id"])
         return dict(id=row["id"], title=row["title"], context=row.get("context"),
+                    model_id=row.get("model_id"), role=row.get("role", "chat"),
                     owner=row.get("owner", "web"), epoch=row.get("epoch", 1),
                     active=stream.active if stream else None,
                     seq=len(stream.events) if stream else 0)
 
-    def create(self, title, context=None):
+    def choose(self, role, model_id=None):
+        key = self.catalog.defaults[role] if model_id is None else model_id
+        if key is None and (self.run or role != "job"):
+            return None
+        return self.catalog.resolve(key).id
+
+    def create(self, title, context=None, *, model_id=None, role=None):
         if context:
             label, data = resolve(self.store, context["kind"], context["id"])
             context = dict(context, label=label)
@@ -70,7 +81,11 @@ class Chat:
                 raise Conflict("请刷新个股资料并确认当前追踪版本")
             if context["kind"] != "watch" and "rev" in context:
                 raise ValueError("该对象不接受额外版本号")
-        return self.describe(self.store.put("sessions", uuid4().hex, {"title": title, "context": context}))
+        role = role or {"strategy": "strategy", "record": "strategy", "watch": "stock"}.get(
+            (context or {}).get("kind"), "chat")
+        key = self.choose(role, model_id)
+        return self.describe(self.store.put("sessions", uuid4().hex, dict(title=title, context=context,
+                                                                          role=role, model_id=key)))
 
     def check(self, key, owner, epoch):
         row = self.store.get("sessions", key)
@@ -97,31 +112,43 @@ class Chat:
             return {"id": request}
         if stream.active:
             raise Conflict("该会话已有任务在执行")
+        route = self.catalog.resolve(row.get("model_id")) if row.get("model_id") or not self.run else None
+        run = self.run or route.runner()
         content = prompt(self.store, row.get("context"), message)
         self.store.put("turns", token, {"digest": digest})
         stream.active = request
         stream.emit("user", message)
+        started, usage = time.monotonic(), {}
 
         def emit(kind, text):
             if kind == "session":
                 row = self.store.get("sessions", key)
                 self.store.put("sessions", key, dict(row, resume=text), row["rev"])
+            elif kind == "usage":
+                usage.clear()
+                usage.update(text)
             elif kind in ("delta", "tool"):
                 stream.emit(kind, text)
             elif kind == "evidence":
                 stream.emit(kind, text["symbol"], rows=text["rows"], links=text.get("links", []))
 
         async def execute():
-            await self.run(content, row.get("resume"), emit, stream.approve)
+            await run(content, row.get("resume"), emit, stream.approve)
 
         def finished(task):
-            if task.cancelled():
-                stream.emit("cancelled", "已停止")
-            elif task.exception() is not None:
-                stream.emit("error", "DSH 运行失败，请检查服务端模型配置、连接和审批超时")
-            else:
-                stream.emit("done", "已完成")
-            stream.active = stream.task = None
+            status = "cancelled" if task.cancelled() else "error" if task.exception() else "done"
+            message = {"done": "已完成", "cancelled": "已停止",
+                       "error": "DSH 运行失败，请检查服务端模型配置、连接和审批超时"}[status]
+            extra = {}
+            try:
+                if route:
+                    extra["usage"] = record(self.catalog, route, row.get("role", "chat"),
+                                            started, status, usage, token)
+            except (ValueError, sqlite3.Error):
+                extra["usage_error"] = True
+            finally:
+                stream.emit(status, message, **extra)
+                stream.active = stream.task = None
 
         stream.task = asyncio.create_task(execute())
         stream.task.add_done_callback(finished)

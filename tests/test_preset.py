@@ -122,6 +122,28 @@ class PresetTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory, self.assertRaises(ValueError):
             build_patch(Path(directory))
 
+    def test_connectivity_probe_skips_project_and_personal_content(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "integrations").symlink_to(ROOT / "integrations", target_is_directory=True)
+            gpt = dict(id="gpt-example", contextWindow=4096, maxTokens=1024)
+            with patch("equity_agent_lab.workbench.preset.linked_skills", side_effect=AssertionError), \
+                    patch.object(Path, "home", return_value=root):
+                overlay = build_patch(root, gpt=gpt, probe=True)
+            self.assertNotIn("mcp-server-equity-lab", overlay)
+            self.assertNotIn("investing-", overlay)
+            rows = json.loads(overlay)
+            main = {row["id"]: row for row in rows if "id" in row}
+            for name in ("agent-instructions", "skill-filesystem", "tool-skill", "mcp-manager", "credentials"):
+                self.assertTrue(main[name]["disabled"])
+            self.assertFalse(main["system-prompt"]["config"]["includeRuntimeContext"])
+            self.assertEqual(main["agent-preset-registry"]["config"]["default"], "equity-probe")
+            inserted = {item["id"]: item for row in rows for item in row.get("insert", [])}
+            self.assertEqual(inserted["preset-equity-probe"]["config"]["plugins"], [])
+            self.assertTrue(inserted["equity-research-policy"]["config"]["probe"])
+            self.assertEqual(set(inserted), {"preset-equity-probe", "equity-research-policy",
+                                              "equity-gpt-credentials"})
+
     @unittest.skipUnless(shutil.which("node"), "需要本地 Node 运行原生 Hook 测试")
     def test_native_hooks_gate_tools_and_reject_inventory_drift(self):
         script = """
@@ -198,10 +220,30 @@ assert.equal(await gate("skill", {name:"other"}), "deny");
 assert.equal(await gate("skill", {name:"stock-analysis",path:"outside"}), "deny");
 assert.equal(await gate("mcp__equity-lab__sample", {mode:"online",strategy_id:"a".repeat(64)}), "deny");
 assert.equal(await gate("mcp__equity-lab__sample", {mode:"single",strategy_id:"../other"}), "deny");
+
+apply(ctx, {probe:true});
+await assert.rejects(created());
+tools.length = 0;
+await assert.rejects(created());
+skills.length = 0;
+await created();
+assert.equal(await gate("skill", {name:"stock-analysis"}), "deny");
+assert.equal(await gate(prefix+"records", {}), "deny");
+const block = {type:"text", text:"不要调用工具。请仅回复 EAL_1234abcd"};
+const message = {role:"user", source:{kind:"user"}, content:[block]};
+const attempt = (overrides = {}) => handlers.get("llm/stream")(
+  {messages:[message], ...overrides}, () => "ok");
+for (const invalid of [{tools:[{}]}, {toolHistory:{updates:[{}]}}, {system:"private"},
+  {messages:[message,message]}, {messages:[{...message, content:[{...block, text:"private"}]}]},
+  {messages:[{...message, content:[{...block, file:"private"}]}]}]) {
+  assert.throws(() => attempt(invalid));
+}
+assert.equal(attempt(), "ok");
+assert.throws(() => attempt());
 """
         completed = subprocess.run([shutil.which("node"), "--input-type=module", "-"],
                                    input=script, text=True, capture_output=True, cwd=ROOT,
                                    env={"PATH": os.defpath}, timeout=10)
         self.assertEqual(completed.returncode, 0, completed.stderr)
         self.assertEqual(completed.stdout, "")
-        self.assertEqual(completed.stderr.splitlines(), ["EAL_POLICY_READY_V1"] * 2)
+        self.assertEqual(completed.stderr.splitlines(), ["EAL_POLICY_READY_V1"] * 2 + ["EAL_PROBE_READY_V1"])
