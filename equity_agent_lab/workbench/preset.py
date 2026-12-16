@@ -1,5 +1,6 @@
 """Render the local workbench's sdk-preset overlay for DSH 0.3.0-rc.2."""
 import json
+import re
 from pathlib import Path
 
 
@@ -12,7 +13,26 @@ _RULES = """你是 Equity Agent Lab 的只读研究助手。用简体中文回�
 不转发原始数据、工具响应、密钥或审批内容。"""
 
 
-def build_patch(root: Path) -> str:
+def desktop_gpt(root: Path):
+    """Optional local pin. Only public model ID and numeric limits are accepted."""
+    path = root / "data/desktop-gpt.json"
+    if not path.exists():
+        return None
+    if path.is_symlink() or not path.is_file() or path.stat().st_size > 1024:
+        raise ValueError("桌面 GPT 绑定文件无效")
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except ValueError:
+        raise ValueError("桌面 GPT 绑定格式无效") from None
+    if (not isinstance(data, dict) or set(data) != {"id", "contextWindow", "maxTokens"}
+            or not isinstance(data["id"], str) or not re.fullmatch(r"gpt-[a-z0-9._-]{1,60}", data["id"])
+            or any(type(data[k]) is not int for k in ("contextWindow", "maxTokens"))
+            or not 0 < data["maxTokens"] <= data["contextWindow"] <= 10000000):
+        raise ValueError("只允许配置 GPT 模型编号和上下文、输出上限")
+    return data
+
+
+def build_patch(root: Path, *, gpt=None) -> str:
     root = Path(root).resolve()
     skills = root / ".agents/skills"
     hook = root / "integrations/dsh/research-policy.mjs"
@@ -46,4 +66,18 @@ def build_patch(root: Path) -> str:
                         "args": ["-B", "-m", "equity_agent_lab.workbench.mcp"]}},
         ]},
     ])
+    if gpt:
+        # No Desktop profile, endpoint, account plugins or credentials in the overlay.
+        provider = root / "integrations/dsh/desktop-gpt.mjs"
+        if not provider.is_file():
+            raise ValueError("缺少桌面 GPT 只读凭据插件")
+        model = {**gpt, "name": gpt["id"], "input": ["text", "image"]}
+        rows.extend([
+            {"id": "credentials", "disabled": True},
+            {"insert": [{"id": "equity-gpt-credentials", "name": provider.as_uri(),
+                         "config": {"path": str(Path.home() / ".dsh/.credentials.yaml")}}]},
+            {"id": "llm-pi-ai", "config": {"providers": {
+                "openai": {"apiKeyEnv": "OPENAI_API_KEY", "models": [model]},
+            }}},
+        ])
     return json.dumps(rows, ensure_ascii=False, indent=2) + "\n"

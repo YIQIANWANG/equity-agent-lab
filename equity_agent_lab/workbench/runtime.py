@@ -22,14 +22,19 @@ _READ_ONLY = {
 }
 
 
-def _launch():
-    if os.environ.get("EAL_DSH_ENABLED") != "1":
+def _launch(gpt=None):
+    if not gpt and os.environ.get("EAL_DSH_ENABLED") != "1":
         raise RuntimeError("未开启工作台 DSH 运行时")
     if os.environ.get("EAL_DSH_PATCH"):
         raise RuntimeError("请清除自定义补丁，使用项目研究预设")
-    home = Path(os.environ.get("EAL_DSH_HOME", ""))
-    provider = os.environ.get("EAL_DSH_PROVIDER", "").strip()
-    model = os.environ.get("EAL_DSH_MODEL", "").strip()
+    if gpt:
+        home = Path.home() / ".equity-lab-dsh"
+        home.mkdir(mode=0o700, exist_ok=True)
+        provider, model = "openai", gpt["id"]
+    else:
+        home = Path(os.environ.get("EAL_DSH_HOME", ""))
+        provider = os.environ.get("EAL_DSH_PROVIDER", "").strip()
+        model = os.environ.get("EAL_DSH_MODEL", "").strip()
     if not (home.is_absolute() and home.is_dir() and provider and model):
         raise RuntimeError("需指定专用 DSH 目录、提供方和模型")
     args = [os.environ.get("EAL_DSH_BIN", "dsh"), "--profile", "sdk-preset"]
@@ -142,19 +147,19 @@ class _Client:
             raise ValueError
 
 
-async def run(prompt: str, resume: Optional[str], emit, approve, *, timeout=900) -> None:
+async def run(prompt: str, resume: Optional[str], emit, approve, *, timeout=900, gpt=None) -> None:
     """Run a single user prompt, keeping DSH session history in its own home."""
     if not prompt.strip() or (resume is not None and not _NAME.fullmatch(resume)):
         raise ValueError("无效的 DSH 输入或会话编号")
     from .preset import build_patch
-    args, env, params = _launch()
+    args, env, params = _launch(gpt) if gpt else _launch()
     root = ROOT / "tmp"
     if root.is_symlink():
         raise ValueError("临时目录不能是软链接")
     root.mkdir(mode=0o700, exist_ok=True)
     with TemporaryDirectory(dir=root, prefix="dsh-") as temp:
         patch = Path(temp) / "research.patch.yml"
-        patch.write_text(build_patch(ROOT), encoding="utf-8")
+        patch.write_text(build_patch(ROOT, gpt=gpt), encoding="utf-8")
         env["TMPDIR"] = temp
         await _execute(args + ["--patch", str(patch)], env, params, prompt, resume, emit, approve, timeout)
 

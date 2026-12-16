@@ -22,7 +22,7 @@ python3 -m venv .venv
 
 打开 [本机工作台](http://127.0.0.1:8765)。仅在可信的单用户计算机上使用。服务只监听回环地址，拒绝跨站请求。同机进程可访问控制服务，不能将端口公开或反向代理给其他用户。服务一次启动一个进程。业务状态保存在 `data/lab.sqlite3`，已有研究文件从 `results/` 读取。两者均不提交。临时文件放在 `tmp/`，可在相关进程退出后清理。
 
-聊天需要另行配置独立 DSH。启动前设置 `EAL_DSH_ENABLED=1`、`EAL_DSH_HOME`（专用外部目录）、`EAL_DSH_PROVIDER` 和 `EAL_DSH_MODEL`，在该独立环境中配置对应凭据。默认使用 PATH 中的 `dsh`。工作台按 SDK 的事件粒度传送文本块，非逐 token 承诺。不要发送原始行情序列、公告原文或凭据。DSH 自身维护会话记录。
+聊天支持下文的桌面 GPT 绑定和独立 DSH 配置。默认使用 PATH 中的 `dsh`。工作台按 SDK 的事件粒度传送文本块，非逐 token 承诺。不要发送原始行情序列、公告原文或凭据。DSH 自身维护会话记录。
 
 MCP 入口为 `.venv/bin/python -m equity_agent_lab.workbench.mcp`，通过本机 HTTP 调用同一服务。可选的 `--desktop` 开放会话控制，普通研究工具不能直接批准自己的请求。详见[逐阶段验收](docs/acceptance.md)。审批桥和专用预设的原生工具 Hook 共同限制权限。
 
@@ -63,6 +63,12 @@ MCP 入口为 `.venv/bin/python -m equity_agent_lab.workbench.mcp`，通过本�
 此入口不注册系统任务，不能代替服务进程的启动管理。不要再用 M5 的 `schedule enable` 为同一选股计划重复调度。
 
 #### DSH 运行时和可选桌面扩展
+
+**复用 DSH Desktop 已配置的 GPT** 适用于 `openai` 官方路由、使用 DSH 本地命名引用 `OPENAI_API_KEY` 的场景。请先确认桌面端该路由可用。项目内被忽略的 `data/desktop-gpt.json` 仅保存所选模型的 `id`、`contextWindow`、`maxTokens` 三项公开参数，后两项是正整数。此文件存在且未设置 `EAL_DSH_ENABLED` 时，正常启动工作台即可使用所选 GPT。输入框旁显示绑定的模型 ID。
+
+每次请求由 [只读适配器](integrations/dsh/desktop-gpt.mjs) 在 DSH 进程内按[凭据引用规则](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/llm/llm-pi-ai/README.zh.md)解析这一项。它拒绝写回、其他引用和账户记录。工作台使用 `~/.equity-lab-dsh` 管理会话，不加载桌面端的插件和历史。模型调用按该 API 账户计费。该方式不适用于自定义网关或 ChatGPT 订阅登录。
+
+绑定会固定模型 ID，桌面端换默认模型后需更新绑定并重启。临时禁用可在启动前设 `EAL_DSH_ENABLED=0`，移走绑定文件并重启可解除绑定。显式设为 `1` 则使用下述独立配置，配置不完整时不会自动切换到另一个模型。
 
 工作台按本机 DSH 0.3.0-rc.2 的 `sdk-preset` 协议接入。使用独立目录和明确指定的路由，默认不发模型请求。若已在专用目录配置 DSH 提供方凭据，在启动服务的同一终端设置以下变量。示例中的两个 ID 请填入该目录已经配置的值。
 

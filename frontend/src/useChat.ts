@@ -21,6 +21,7 @@ function title() {
 export function useChat() {
   const [token, setToken] = useState('')
   const [desktop, setDesktop] = useState(false)
+  const [model, setModel] = useState<string | null>(null)
   const [sessions, setSessions] = useState<Session[]>([])
   const [current, setCurrent] = useState('')
   const [rows, setRows] = useState<ChatEvent[]>([])
@@ -56,10 +57,11 @@ export function useChat() {
     setConnection('loading')
     setError('')
     try {
-      const auth = await api<{token: string; desktop: boolean}>('bootstrap', '')
+      const auth = await api<{token: string; desktop: boolean; model?: string}>('bootstrap', '')
       const list = await api<Session[]>('sessions', auth.token)
       setToken(auth.token)
       setDesktop(auth.desktop)
+      setModel(auth.model ?? null)
       setSessions(list)
       if (auth.token !== token) {
         controller.current?.abort()
@@ -241,5 +243,5 @@ export function useChat() {
   }
 
   return { token, discuss, sessions, session, rows, draft, setDraft, select, send, control, connect,
-    desktop, observing, handoff, active, busy, connection, error, dismissError: () => setError('') }
+    model, desktop, observing, handoff, active, busy, connection, error, dismissError: () => setError('') }
 }

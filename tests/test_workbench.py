@@ -28,6 +28,24 @@ async def fake(message, resume, emit, approve):
 
 
 class Workbench(unittest.TestCase):
+    def test_desktop_gpt_requires_opt_in_and_respects_disable(self):
+        import os
+        from unittest.mock import patch
+        from equity_agent_lab.workbench import app
+        model = dict(id="gpt-example", contextWindow=8000, maxTokens=500)
+        with tempfile.TemporaryDirectory() as tmp, patch.object(app, "ROOT", Path(tmp)), \
+                patch.dict(os.environ, {}, clear=True):
+            root = Path(tmp)
+            (root / "data").mkdir()
+            (root / "data/desktop-gpt.json").write_text(json.dumps(model))
+            for disabled in (False, True):
+                if disabled:
+                    os.environ["EAL_DSH_ENABLED"] = "0"
+                with TestClient(create_app(root), base_url="http://127.0.0.1") as client:
+                    auth = client.get("/api/bootstrap").json()
+                    self.assertEqual(auth["model"], None if disabled else "gpt-example")
+                    self.assertEqual(set(auth), {"model", "token", "desktop"})
+
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)

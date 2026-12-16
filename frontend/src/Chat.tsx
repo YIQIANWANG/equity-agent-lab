@@ -140,7 +140,7 @@ export function ChatView({ chat, open }: { chat: Chat; open: (id: string) => voi
                 if (!active) void chat.send()
               }} />
             <div className="composer-bottom">
-              <span className="agent"><Mark />研究助手</span>
+              <span className="agent"><Mark />{chat.model ?? '研究助手'}</span>
               <span className="hint">Shift + Enter 换行</span>
               {active
                 ? <button type="button" className="send stop" aria-label="停止生成" title="停止生成"

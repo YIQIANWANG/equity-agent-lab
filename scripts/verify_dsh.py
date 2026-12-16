@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from equity_agent_lab.workbench import runtime
+from equity_agent_lab.workbench import preset, runtime
 
 
 SANDBOX = ["/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)(deny network*)"]
@@ -81,6 +81,49 @@ async def turn(resume=None, *, approval=False):
     return sessions[0]
 
 
+async def check_gpt_reference(root, binary, env):
+    """Use only fake refs, the sandboxed SDK and an empty disposable profile."""
+    private = root / ".dsh"
+    private.mkdir(mode=0o700)
+    store = private / ".credentials.yaml"
+    original = "version: 1\nrefs:\n  OPENAI_API_KEY: offline-example\n  OTHER_KEY: hidden-example\n"
+    store.write_text(original)
+    store.chmod(0o600)
+    observer = root / "verify-reference.mjs"
+    observer.write_text(r"""
+export const inject = ["credentials"]
+export async function apply(ctx) {
+  const c = ctx.credentials
+  const info = await c.describe("OPENAI_API_KEY")
+  if (!info.configured || info.writable || info.masked ||
+      (await c.resolve("OPENAI_API_KEY"))?.value !== "offline-example" ||
+      await c.resolve("OTHER_KEY") || (await c.listRecords()).length) throw Error("scope")
+  try { await c.set("OPENAI_API_KEY", "wrong") } catch {
+    process.stderr.write("EAL_READ_ONLY_REF_OK\n")
+    return
+  }
+  throw Error("unexpected write")
+}
+""", encoding="utf-8")
+    gpt = dict(id="gpt-example", contextWindow=8192, maxTokens=500)
+    # Both HOME and the generated credential path must point inside the test workspace.
+    if Path.home() != root:
+        raise RuntimeError("未隔离测试用户目录")
+    rows = json.loads(preset.build_patch(root, gpt=gpt))
+    rows.append({"insert": [{"id": "verify-reference", "name": observer.as_uri(),
+                             "inject": ["credentials"]}]})
+    overlay = root / "scope.yml"
+    overlay.write_text(json.dumps(rows), encoding="utf-8")
+    frames = [{"id": 1, "method": "initialize", "params": {"cwd": str(root),
+               "provider": "openai", "model": gpt["id"], "approvalRequests": True}},
+              {"id": 2, "method": "shutdown", "params": {}}]
+    probe = subprocess.run([*SANDBOX, binary, "--profile", "sdk-preset", "--patch", str(overlay)],
+                           env=env, text=True, timeout=30, capture_output=True,
+                           input="".join(json.dumps(dict(r, jsonrpc="2.0")) + "\n" for r in frames))
+    if probe.returncode or "EAL_READ_ONLY_REF_OK" not in probe.stderr or store.read_text() != original:
+        raise RuntimeError("桌面 GPT 凭据隔离测试失败")
+
+
 async def verify(root, binary):
     # Only the four project resources used by the real launcher are visible
     # through the test checkout. No existing home, .env or profile is copied.
@@ -112,6 +155,7 @@ async def verify(root, binary):
                                capture_output=True, timeout=10)
         if probe.returncode:
             raise RuntimeError("无法确认网络已禁用，停止验证")
+        await check_gpt_reference(root, binary, dict(env, DSH_HOME=str(home), DSH_PRIMARY_RUNTIME=""))
         session = await turn()
         await turn(session)
         await turn(approval=True)
@@ -135,7 +179,7 @@ def main():
             raise SystemExit("离线 DSH 验证未通过，请核对沙箱和 DSH SDK 版本") from None
         finally:
             os.chdir(previous)
-    print("通过。已禁用全部网络，验证 DSH 分块回复、跨进程续聊和 MCP 审批拒绝。")
+    print("通过。已禁用全部网络，验证 GPT 凭据隔离、DSH 分块回复、跨进程续聊和 MCP 审批拒绝。")
 
 
 if __name__ == "__main__":

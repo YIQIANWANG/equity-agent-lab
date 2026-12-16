@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from equity_agent_lab.workbench.preset import build_patch
+from equity_agent_lab.workbench.preset import build_patch, desktop_gpt
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -16,6 +16,29 @@ HOOK = ROOT / "integrations/dsh/research-policy.mjs"
 
 
 class PresetTests(unittest.TestCase):
+    def test_local_gpt_pin_allows_no_credentials_urls_or_other_providers(self):
+        spec = {"id": "gpt-example", "contextWindow": 8000, "maxTokens": 500}
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / "data/desktop-gpt.json"
+            path.parent.mkdir()
+            self.assertIsNone(desktop_gpt(root))
+            for change in ({"id": "other"}, {"apiKey": "private"}, {"contextWindow": True},
+                           {"maxTokens": 9000}, {"baseURL": "https://invalid.example"}):
+                path.write_text(json.dumps({**spec, **change}))
+                with self.assertRaises(ValueError):
+                    desktop_gpt(root)
+            path.write_text(json.dumps(spec))
+            with patch.object(Path, "home", return_value=root):
+                rows = json.loads(build_patch(ROOT, gpt=desktop_gpt(root)))
+            host = {r["id"]: r for r in rows if "id" in r}
+            self.assertTrue(host["credentials"]["disabled"])
+            providers = host["llm-pi-ai"]["config"]["providers"]
+            self.assertEqual(list(providers), ["openai"])
+            self.assertEqual(providers["openai"]["models"][0]["id"], spec["id"])
+            self.assertNotIn("baseURL", providers["openai"])
+            self.assertNotIn("desktop-gpt.mjs", build_patch(ROOT))
+
     def test_only_project_skills_and_non_desktop_stdio_are_composed(self):
         with patch.dict(os.environ, {"EAL_DSH_PATCH": "/untrusted", "API_KEY": "not-a-real-key"}):
             rendered = build_patch(ROOT)

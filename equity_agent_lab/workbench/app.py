@@ -4,6 +4,7 @@ import os
 import re
 import secrets
 from contextlib import asynccontextmanager
+from functools import partial
 from pathlib import Path
 from typing import Annotated, Optional, Literal
 
@@ -74,8 +75,15 @@ def error(status, message):
 def create_app(root=ROOT, run=None, *, bridge=None):
     if bridge is None:
         bridge = os.environ.get("EAL_DESKTOP_ENABLED") == "1" and Path(root) == ROOT
+    model = None
     if run is None:
         from .runtime import run
+        if Path(root) == ROOT and "EAL_DSH_ENABLED" not in os.environ:
+            from .preset import desktop_gpt
+            gpt = desktop_gpt(ROOT)
+            if gpt:
+                run = partial(run, gpt=gpt)
+                model = gpt["id"]
     store = Store(root)
     chat = Chat(store, run)
     scheduler = jobs.Scheduler(store, chat)
@@ -132,7 +140,7 @@ def create_app(root=ROOT, run=None, *, bridge=None):
 
     @app.get("/api/bootstrap")
     async def bootstrap():
-        return {"token": token, "desktop": bridge}
+        return {"token": token, "desktop": bridge, "model": model}
 
     @app.get("/api/sessions")
     async def sessions():
