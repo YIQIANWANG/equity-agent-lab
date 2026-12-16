@@ -68,6 +68,13 @@ def related(store, key):
 
 
 def resolve(store, kind, key):
+    if kind == "thesis":
+        from .theses import get_thesis
+        row = get_thesis(store, key)
+        # A discussion stays on this version even if its source is edited or deleted.
+        return f'{row["title"]} · 论点 v{row["version"]}', {
+            k: row[k] for k in ("title", "version", "updated", "hypothesis", "support", "opposition",
+                                "support_gap", "opposition_gap", "invalid_if", "review_on", "origin")}
     if kind == "report":
         from .reports import get_report
         row = get_report(store, key)

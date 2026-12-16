@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { BookOpen, GitCompareArrows, MessageCircle, X } from 'lucide-react'
+import { BookOpen, GitCompareArrows, MessageCircle, NotebookPen, X } from 'lucide-react'
 import { api, type SessionContext } from './api'
 import './reports.css'
 
@@ -215,6 +215,9 @@ export function Reports({ token, id, discuss }: {
             <select aria-label="报告版本" value={current.id} onChange={e => detail(e.target.value)}>
               {versions.map(r => <option key={r.id} value={r.id}>v{r.version}</option>)}
             </select>
+            <button className="quiet" onClick={() => { location.hash = 'theses/new/report/' + current.id + '/' + current.version }}>
+              <NotebookPen />提炼论点
+            </button>
             <button className="action primary" onClick={() => discuss('report', current.id)}>
               <MessageCircle />讨论此报告
             </button>

@@ -45,9 +45,14 @@ class Store:
             return [json.loads(row[0]) for row in rows]
 
     def put(self, kind, key, body, rev=0):
-        record = dict(body, id=key, rev=rev + 1, updated=now())
-        payload = json.dumps(record, ensure_ascii=False, allow_nan=False)
+        """A body factory may validate related records under the same write lock."""
         with closing(sqlite3.connect(self.path)) as conn, conn:
+            if callable(body):
+                conn.execute("BEGIN IMMEDIATE")
+            stamp = now()
+            values = body(stamp) if callable(body) else body
+            record = dict(values, id=key, rev=rev + 1, updated=stamp)
+            payload = json.dumps(record, ensure_ascii=False, allow_nan=False)
             if rev:
                 result = conn.execute("""UPDATE records SET rev=rev+1,updated=?,body=?
                     WHERE kind=? AND id=? AND rev=?""", (record["updated"], payload, kind, key, rev))

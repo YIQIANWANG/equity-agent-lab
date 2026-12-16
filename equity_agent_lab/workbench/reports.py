@@ -59,17 +59,22 @@ def get_report(store, key):
     return _public(store.get("reports", key))
 
 
-def _archive(store, chat, request):
-    if not request.authorized:
-        raise ValueError("请明确授权归档所选结论")
-    market._day(request.evidence_date)
-    for value in (request.turn, request.title, request.source, request.excerpt):
+def check_research_text(*values):
+    """Keep credentials, code and recognizable raw series out of saved conclusions."""
+    for value in values:
         text = unicodedata.normalize("NFKC", value)
         table = re.sub(r"""[*`"']""", "", text)
         if (not text.strip() or _SECRET.search(text) or _RAW.search(text) or _RAW.search(table)
                 or len(_DATED_VALUE.findall(table)) >= 2
                 or any(unicodedata.category(c) in ("Cc", "Cf") and c not in "\n\r" for c in text)):
             raise ValueError("仅允许结论和证据定位，请移除凭据、代码及原始数据")
+
+
+def _archive(store, chat, request):
+    if not request.authorized:
+        raise ValueError("请明确授权归档所选结论")
+    market._day(request.evidence_date)
+    check_research_text(request.turn, request.title, request.source, request.excerpt)
     session = store.get("sessions", request.session_id)
     context = session.get("context")
     if context:
