@@ -1,13 +1,13 @@
 {
   "title": "Equity Agent Lab · 系统架构",
   "subtitle": "沪深 A 股　 ·　 策略研究　 ·　 个股分析",
-  "description": "Web 工作台管理研究会话、模型与任务。桌面端可经移交控制同一会话。FastAPI 按会话和任务绑定的模型调用 DSH，记录用量。追踪和报告可提炼为论点，产业链和事件关联指定论点版本。投研评审用四个隔离的 DSH 会话独立审阅该版证据，程序核对来源与冲突，第五个会话汇总风险，由用户确认。评审不调用工具。判断复盘按原论点版本与复核日对照实际结果、沪深 300 与前向模拟，分别记录判断、执行偏差和未成交原因。策略管理按版本组合八类规则。策略实验室预检并锁定参数，复用组合验证引擎，固定训练胜者后比较样本外成本和市场阶段。研究候选池按股票、策略观察池按股票和策略版本记录依据，支持按时点回看与关联回测、实验及前向模拟。SQLite 保存入池变更、实验摘要、评审决定和复盘记录。业务服务可直接执行 Python 计算，或接受研究对话经 MCP 发起的只读调用。行情和基准按需读取。",
+  "description": "Web 工作台管理研究会话、模型与任务。投研首页按上海时间汇总 SQLite 记录和本地成果，分列历史验证与前向模拟。核对材料并授权后才发起一次隔离的 DSH 解读，引用可回到原记录。桌面端可经移交控制同一会话。FastAPI 按会话和任务绑定的模型调用 DSH，记录用量。追踪和报告可提炼为论点，产业链和事件关联指定论点版本。投研评审用四个隔离的 DSH 会话独立审阅该版证据，程序核对来源与冲突，第五个会话汇总风险，由用户确认。评审不调用工具。判断复盘按原论点版本与复核日对照实际结果、沪深 300 与前向模拟，分别记录判断、执行偏差和未成交原因。策略管理按版本组合八类规则。策略实验室预检并锁定参数，复用组合验证引擎，固定训练胜者后比较样本外成本和市场阶段。研究候选池按股票、策略观察池按股票和策略版本记录依据，支持按时点回看与关联回测、实验及前向模拟。SQLite 保存入池变更、实验摘要、评审决定和复盘记录。业务服务可直接执行 Python 计算，或接受研究对话经 MCP 发起的只读调用。行情和基准按需读取。",
   "layers": [
     {
       "id": "entry-points", "name": "使用入口", "style": "entry", "y": 148, "height": 90,
       "nodes": [
         {"id": "desktop", "x": 52, "width": 352, "name": "DSH Desktop · 可选", "notes": ["通过控制插件接手会话"]},
-        {"id": "workbench", "x": 428, "width": 824, "name": "Web 工作台 · 主入口", "notes": ["AI 对话、模型设置与服务状态", "策略实验室、投研评审与判断复盘"]},
+        {"id": "workbench", "x": 428, "width": 824, "name": "Web 工作台 · 主入口", "notes": ["AI 投研首页、研究对话与模型设置", "策略实验室、投研评审与判断复盘"]},
         {"id": "schedule", "x": 1276, "width": 352, "name": "定时任务", "notes": ["收盘后选股，可选 AI 分析"]}
       ]
     },
@@ -15,7 +15,7 @@
       "id": "services", "name": "应用服务", "style": "api", "y": 294, "height": 162,
       "nodes": [
         {
-          "id": "sessions", "x": 52, "width": 728, "name": "FastAPI 会话服务", "note": "每个会话绑定一个模型",
+          "id": "sessions", "x": 52, "width": 728, "name": "FastAPI 会话服务", "note": "会话绑定模型，首页解读单独授权",
           "rows": [
             {"top": 60, "height": 84, "cards": [
               ["会话控制", "移交与收回"],
@@ -25,7 +25,7 @@
           ]
         },
         {
-          "id": "business", "x": 900, "width": 728, "name": "FastAPI 业务服务", "note": "页面、工具与任务调度共用",
+          "id": "business", "x": 900, "width": 728, "name": "FastAPI 业务服务", "note": "首页按时点汇总，保留来源和版本",
           "rows": [
             {"top": 60, "height": 84, "cards": [
               ["策略管理与实验", "组件、预检与锁定"],
@@ -47,7 +47,7 @@
               ["6 项个人 Skill", "investing-* 独立选用"],
               ["权限 Hook", "评审隔离与指纹校验"]
             ]},
-            {"top": 210, "height": 96, "name": "研究对话 · 7 项只读 MCP 工具", "note": "投研评审不加载工具或 Skill", "cards": [
+            {"top": 210, "height": 96, "name": "研究对话 · 7 项只读 MCP 工具", "note": "评审与首页解读不加载工具或 Skill", "cards": [
               ["证券名称查询", "stock_lookup"],
               ["个股综合研究", "stock_research"],
               ["单股历史回测", "stock_backtest"]
@@ -75,7 +75,7 @@
       "id": "data", "name": "数据与留存", "style": "data", "y": 920, "height": 182,
       "nodes": [
         {
-          "id": "retention", "x": 52, "width": 728, "name": "本地记录", "note": "按用户授权与任务配置保存",
+          "id": "retention", "x": 52, "width": 728, "name": "本地记录", "note": "首页只读本机记录和已保存成果",
           "rows": [
             {"top": 63, "height": 100, "cards": [
               ["SQLite", "实验、评审与复盘记录"],
@@ -99,8 +99,8 @@
   ],
   "edges": [
     {"from": "desktop", "to": "sessions", "name": "桌面控制", "x": 228},
-    {"from": "workbench", "to": "sessions", "name": "聊天与会话", "x": 620},
-    {"from": "workbench", "to": "business", "name": "业务页面", "x": 1060},
+    {"from": "workbench", "to": "sessions", "name": "对话与解读", "x": 620},
+    {"from": "workbench", "to": "business", "name": "首页与业务页面", "x": 1060},
     {"from": "schedule", "to": "business", "name": "定时执行", "x": 1452},
     {"from": "business", "to": "sessions", "name": "可选分析", "y": 356, "label": [840, 342]},
     {"from": "sessions", "to": "research-runtime", "name": "提交研究", "x": 363, "label": [346, 497], "right": true},

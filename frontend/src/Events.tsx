@@ -282,7 +282,37 @@ function Agenda({ data, target, readOnly, inspect, preview }: {
   </div>
 }
 
+function EventDetail({ data, id }: { data: Calendar; id: string }) {
+  const item = data.items.find(e => e.id === id)
+  const thesis = data.theses.find(t => t.id === item?.thesis_id)
+  if (!item || !thesis) return <p role="alert">找不到事件或原论点，请核对编号。</p>
+  const linked = data.items.find(e => e.thesis_id === thesis.id &&
+    (item.kind === 'catalyst' ? e.catalyst_id === item.id : e.id === item.catalyst_id))
+  return <>
+    <div className="page-heading"><h1>事件详情</h1>
+      <a href={'#events/' + thesis.id}>返回事件日历</a>
+    </div>
+    <section className="panel event-stack">
+      <div className="event-bar"><h2>{title(thesis)}</h2>
+        <a href={'#theses/' + thesis.id}>查看原论点<ArrowUpRight /></a>
+      </div>
+      <p>{thesis.hypothesis}</p>
+      <small>失效条件 · {thesis.invalid_if}　复核日 · {thesis.review_on}</small>
+      <article className="event-note">
+        <div className="event-bar"><span className={'event-tag ' + item.kind}>{labels[item.kind]}</span>
+          {item.kind === 'catalyst' ? '计划日' : '证据可得日'} {item.date}
+        </div>
+        <EntryText item={item} />
+      </article>
+      {linked ? <a href={'#events/item/' + linked.id}>
+        {item.kind === 'catalyst' ? '核对结果' : '对应计划'} · {linked.date} · {linked.text}<ArrowUpRight />
+      </a> : item.kind === 'catalyst' && <small>尚未核对，请在事件日历中记录核对结果。</small>}
+    </section>
+  </>
+}
+
 export function Events({ token, route, discuss }: Props) {
+  const eventId = route.match(/^events\/item\/([0-9a-f]{64})$/)?.[1]
   const detail = route.match(/^events\/brief\/([0-9a-f]{64})$/)?.[1]
   const target = route.match(/^events\/([0-9a-f]{64})$/)?.[1]
   const [cutoff, setCutoff] = useState('')
@@ -314,6 +344,11 @@ export function Events({ token, route, discuss }: Props) {
     return () => { stale = true }
   }, [cutoff, token, attempt])
 
+  if (eventId) return <div className="events">
+    {error ? <p className="problem" role="alert">{error}
+      <button onClick={() => reload()}>重新读取</button></p>
+      : data ? <EventDetail data={data} id={eventId} /> : <p role="status">正在读取事件…</p>}
+  </div>
   if (!target && !detail && route !== 'events') return <p role="alert">事件地址无效。</p>
   const report = data?.reports.find(r => r.id === detail)
   const thesis = data?.theses.find(t => t.id === (report?.thesis_id ?? id))

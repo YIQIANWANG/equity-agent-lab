@@ -9,7 +9,7 @@ export type ModelCatalog = {
   desktop: boolean; disabled: boolean
 }
 export type Usage = {
-  model: string; provider: string; role: ModelRole | 'test' | 'review'
+  model: string; provider: string; role: ModelRole | 'test' | 'review' | 'dashboard'
   status: 'done' | 'error' | 'cancelled'; at: string; duration_ms: number
   input_tokens: number | null; output_tokens: number | null; cost_usd: number | null; estimated: boolean
 }

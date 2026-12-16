@@ -16,7 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from ..periodic import list_records, read_record, run_job
 from ..periodic.history import is_synthetic
 from .chat import Chat
-from . import (chains, desktop, events, jobs, lab, models, paper, pools, reports, retrospectives, reviews,
+from . import (chains, dashboard, desktop, events, jobs, lab, models, paper, pools, reports, retrospectives, reviews,
                stock_research, theses, validation, watch)
 from .store import Conflict, Store
 from .context import related
@@ -231,6 +231,7 @@ def create_app(root=ROOT, run=None, *, bridge=None):
     def advance(key: Key, body: Input):
         return paper.advance(store, key)
 
+    dashboard.register(app, chat)
     validation.register(app, store)
     lab.register(app, store)
     stock_research.register(app, store)

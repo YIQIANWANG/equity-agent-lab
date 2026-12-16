@@ -297,6 +297,8 @@ def register(app, chat, scheduler):
             raise ValueError("请在本机配置中维护该模型")
         if app.state.reviews.uses_model(body.id):
             raise Conflict("该模型正在执行投研评审")
+        if app.state.dashboard_ai.uses_model(body.id):
+            raise Conflict("该模型正在解读投研首页")
         if body.id in catalog.defaults.values() or body.id in catalog.testing:
             raise Conflict("请先更换默认模型或等待测试结束")
         if any(j.get("model_id") == body.id for j in catalog.store.all("jobs")):

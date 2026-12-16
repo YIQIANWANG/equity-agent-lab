@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1680" height="1144" viewBox="0 0 1680 1144" role="img" aria-labelledby="title desc" lang="zh-CN">
   <title id="title">Equity Agent Lab · 系统架构</title>
-  <desc id="desc">Web 工作台管理研究会话、模型与任务。桌面端可经移交控制同一会话。FastAPI 按会话和任务绑定的模型调用 DSH，记录用量。追踪和报告可提炼为论点，产业链和事件关联指定论点版本。投研评审用四个隔离的 DSH 会话独立审阅该版证据，程序核对来源与冲突，第五个会话汇总风险，由用户确认。评审不调用工具。判断复盘按原论点版本与复核日对照实际结果、沪深 300 与前向模拟，分别记录判断、执行偏差和未成交原因。策略管理按版本组合八类规则。策略实验室预检并锁定参数，复用组合验证引擎，固定训练胜者后比较样本外成本和市场阶段。研究候选池按股票、策略观察池按股票和策略版本记录依据，支持按时点回看与关联回测、实验及前向模拟。SQLite 保存入池变更、实验摘要、评审决定和复盘记录。业务服务可直接执行 Python 计算，或接受研究对话经 MCP 发起的只读调用。行情和基准按需读取。</desc>
+  <desc id="desc">Web 工作台管理研究会话、模型与任务。投研首页按上海时间汇总 SQLite 记录和本地成果，分列历史验证与前向模拟。核对材料并授权后才发起一次隔离的 DSH 解读，引用可回到原记录。桌面端可经移交控制同一会话。FastAPI 按会话和任务绑定的模型调用 DSH，记录用量。追踪和报告可提炼为论点，产业链和事件关联指定论点版本。投研评审用四个隔离的 DSH 会话独立审阅该版证据，程序核对来源与冲突，第五个会话汇总风险，由用户确认。评审不调用工具。判断复盘按原论点版本与复核日对照实际结果、沪深 300 与前向模拟，分别记录判断、执行偏差和未成交原因。策略管理按版本组合八类规则。策略实验室预检并锁定参数，复用组合验证引擎，固定训练胜者后比较样本外成本和市场阶段。研究候选池按股票、策略观察池按股票和策略版本记录依据，支持按时点回看与关联回测、实验及前向模拟。SQLite 保存入池变更、实验摘要、评审决定和复盘记录。业务服务可直接执行 Python 计算，或接受研究对话经 MCP 发起的只读调用。行情和基准按需读取。</desc>
   <defs>
     <style>
       text { font-family: "PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif; fill:#262932; font-size:21px; text-anchor:middle; }
@@ -42,7 +42,7 @@
     <g id="workbench">
       <rect class="entry" x="428" y="148" width="824" height="90" rx="13"/>
       <text class="label" x="840" y="185">Web 工作台 · 主入口</text>
-      <text class="sub" x="620" y="217">AI 对话、模型设置与服务状态</text>
+      <text class="sub" x="620" y="217">AI 投研首页、研究对话与模型设置</text>
       <path d="M840 198 v22" stroke="#adcbc5" stroke-width="1.5"/>
       <text class="sub" x="1060" y="217">策略实验室、投研评审与判断复盘</text>
     </g>
@@ -58,7 +58,7 @@
     <g id="sessions">
       <rect class="api" x="52" y="294" width="728" height="162" rx="16"/>
       <text class="group" x="74" y="336">FastAPI 会话服务</text>
-      <text class="sub right" x="758" y="335">每个会话绑定一个模型</text>
+      <text class="sub right" x="758" y="335">会话绑定模型，首页解读单独授权</text>
       <g>
         <rect class="node" x="70" y="354" width="220" height="84" rx="10"/>
         <text class="label" x="180" y="388">会话控制</text>
@@ -78,7 +78,7 @@
     <g id="business">
       <rect class="api" x="900" y="294" width="728" height="162" rx="16"/>
       <text class="group" x="922" y="336">FastAPI 业务服务</text>
-      <text class="sub right" x="1606" y="335">页面、工具与任务调度共用</text>
+      <text class="sub right" x="1606" y="335">首页按时点汇总，保留来源和版本</text>
       <g>
         <rect class="node" x="918" y="354" width="220" height="84" rx="10"/>
         <text class="label" x="1028" y="388">策略管理与实验</text>
@@ -119,7 +119,7 @@
         <text class="sub" x="652" y="655">评审隔离与指纹校验</text>
       </g>
       <text class="caption" x="74" y="714">研究对话 · 7 项只读 MCP 工具</text>
-      <text class="sub right purple" x="758" y="714">投研评审不加载工具或 Skill</text>
+      <text class="sub right purple" x="758" y="714">评审与首页解读不加载工具或 Skill</text>
       <g>
         <rect class="node" x="70" y="734" width="220" height="96" rx="10"/>
         <text class="label" x="180" y="774">证券名称查询</text>
@@ -180,7 +180,7 @@
     <g id="retention">
       <rect class="data" x="52" y="920" width="728" height="182" rx="16"/>
       <text class="group" x="74" y="962">本地记录</text>
-      <text class="sub right" x="758" y="961">按用户授权与任务配置保存</text>
+      <text class="sub right" x="758" y="961">首页只读本机记录和已保存成果</text>
       <g>
         <rect class="node" x="70" y="983" width="220" height="100" rx="10"/>
         <text class="label" x="180" y="1025">SQLite</text>
@@ -221,8 +221,8 @@
 
   <g id="connections">
     <path class="arrow" d="M228 239 V293"><title>桌面控制</title></path>
-    <path class="arrow" d="M620 239 V293"><title>聊天与会话</title></path>
-    <path class="arrow" d="M1060 239 V293"><title>业务页面</title></path>
+    <path class="arrow" d="M620 239 V293"><title>对话与解读</title></path>
+    <path class="arrow" d="M1060 239 V293"><title>首页与业务页面</title></path>
     <path class="arrow" d="M1452 239 V293"><title>定时执行</title></path>
     <path class="arrow" d="M900 356 H781"><title>可选分析</title></path>
     <text class="route" x="840" y="342">可选分析</text>

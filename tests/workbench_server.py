@@ -18,6 +18,11 @@ from equity_agent_lab.periodic import run_job
 async def fixture_run(message, resume, emit, approve):
     emit("session", "offline-test")
     emit("usage", dict(input_tokens=100, output_tokens=50, cost_usd=None))
+    if message.startswith("投研评审：首页解读"):
+        assert resume is None
+        emit("delta", json.dumps({"insights": [
+            {"ref": "S1", "insight": "首条材料需要复核", "question": "还需要哪些原件？"}]}))
+        return
     if message.startswith("投研评审："):
         assert resume is None
         await asyncio.sleep(.1)

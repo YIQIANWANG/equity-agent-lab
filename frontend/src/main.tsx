@@ -5,7 +5,8 @@ import {
   FlaskConical, History, ListChecks, MessageSquare, Network, NotebookPen, PanelLeft, Plus, RotateCw, Settings2, Star, Users, WalletCards, X,
 } from 'lucide-react'
 import { ChatView, Mark } from './Chat'
-import { Dashboard, RecordDetail } from './Results'
+import { Dashboard } from './Dashboard'
+import { RecordDetail } from './Results'
 import { Watch } from './Watch'
 import { Reports } from './Reports'
 import { Theses } from './Theses'
@@ -158,7 +159,8 @@ function App() {
               : page.hash === 'lab' ? <Lab key={token} token={token} route={hash}
                   connected={connection === 'ready'} discuss={discuss} />
               : page.hash === 'strategies' ? <Strategies token={token} discuss={discuss} open={open} />
-              : <Dashboard token={token} sessions={chat.sessions} open={open} go={go} discuss={discuss} />}
+              : <Dashboard key={token} token={token} sessions={chat.sessions.length} catalog={chat.catalog}
+                  connected={connection === 'ready'} discuss={discuss} />}
           </div>
         </div>}
     </main>

@@ -12,6 +12,7 @@ type Health = {
 }
 type Props = { token: string; catalog: ModelCatalog; connected: boolean; refresh: () => Promise<void> }
 const roles = { chat: '通用对话', stock: '股票分析', strategy: '策略研究', job: '定时任务' }
+const usageRoles = { ...roles, test: '连接测试', review: '投研评审', dashboard: '首页解读' }
 const states = { done: '完成', error: '失败', cancelled: '已取消' }
 const commands = { status: '查看状态', start: '后台启动', stop: '停止服务', restart: '重启服务', enable: '开启登录自启', disable: '关闭登录自启', configure: '重设启动配置' }
 const sources = { builtin: '启动配置', file: '本地文件', user: '工作台添加' }
@@ -173,7 +174,7 @@ function UsagePanel({ items }: { items: Usage[] }) {
       <div className="usage-scroll"><table>
         <thead><tr>{['时间（上海）', '用途', '模型 / 提供方', '结果', '耗时', '输入', '输出', '费用（美元）'].map(s => <th key={s}>{s}</th>)}</tr></thead>
         <tbody>{items.map((row, i) => <tr key={i}>
-          <td>{stamp(row.at)}</td><td>{row.role === 'test' ? '连接测试' : row.role === 'review' ? '投研评审' : roles[row.role]}</td>
+          <td>{stamp(row.at)}</td><td>{usageRoles[row.role]}</td>
           <td>{row.model} · {row.provider}</td>
           <td>{states[row.status]}</td><td>{row.duration_ms} ms</td>
           <td>{count(row.input_tokens)}</td><td>{count(row.output_tokens)}</td>
