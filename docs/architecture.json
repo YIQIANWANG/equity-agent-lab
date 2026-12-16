@@ -1,0 +1,113 @@
+{
+  "title": "Equity Agent Lab · 系统架构",
+  "subtitle": "沪深 A 股　 ·　 策略研究　 ·　 个股分析",
+  "description": "Web 工作台是主入口。可选桌面端经移交控制同一会话。FastAPI 的业务服务可直接执行 Python 计算，或接受 DSH 研究预设经 MCP 发起的只读调用。原始市场数据按需查询，研究成果按授权保存。",
+  "layers": [
+    {
+      "id": "entry-points", "name": "使用入口", "style": "entry", "y": 148, "height": 90,
+      "nodes": [
+        {"id": "desktop", "x": 52, "width": 352, "name": "DSH Desktop · 可选", "notes": ["通过控制插件接手会话"]},
+        {"id": "workbench", "x": 428, "width": 824, "name": "Web 工作台 · 主入口", "notes": ["AI 对话与工具进度", "策略管理、历史验证与个股追踪"]},
+        {"id": "schedule", "x": 1276, "width": 352, "name": "定时任务", "notes": ["收盘后选股，可选 AI 分析"]}
+      ]
+    },
+    {
+      "id": "services", "name": "应用服务", "style": "api", "y": 294, "height": 162,
+      "nodes": [
+        {
+          "id": "sessions", "x": 52, "width": 728, "name": "FastAPI 会话服务", "note": "同一会话仅一端可写",
+          "rows": [
+            {"top": 60, "height": 84, "cards": [
+              ["会话控制", "移交与收回"],
+              ["研究上下文", "对象与版本"],
+              ["对话管理", "流式回复与停止"]
+            ]}
+          ]
+        },
+        {
+          "id": "business", "x": 900, "width": 728, "name": "FastAPI 业务服务", "note": "页面与研究工具共用",
+          "rows": [
+            {"top": 60, "height": 84, "cards": [
+              ["策略管理", "版本与验证结果"],
+              ["个股研究", "追踪与报告归档"],
+              ["任务调度", "执行、去重与重试"]
+            ]}
+          ]
+        }
+      ]
+    },
+    {
+      "id": "research-and-computation", "name": "研究与计算", "style": "core", "y": 524, "height": 326,
+      "nodes": [
+        {
+          "id": "research-runtime", "x": 52, "width": 728, "name": "DSH SDK 研究预设", "note": "桌面 GPT 或独立配置的模型",
+          "rows": [
+            {"top": 64, "height": 86, "cards": [
+              ["2 项项目 Skill", "策略研究、股票分析"],
+              ["6 项个人 Skill", "investing-* 独立选用"],
+              ["权限 Hook", "校验工具与参数"]
+            ]},
+            {"top": 210, "height": 96, "name": "MCP · 7 项只读工具自动运行", "note": "另含策略、记录查询与两项样本验证", "cards": [
+              ["证券名称查询", "stock_lookup"],
+              ["个股综合研究", "stock_research"],
+              ["单股历史回测", "stock_backtest"]
+            ]}
+          ]
+        },
+        {
+          "id": "python", "x": 900, "width": 728, "name": "Python 计算引擎", "note": "独立运行，无需模型",
+          "rows": [
+            {"top": 64, "height": 86, "cards": [
+              ["指标与因子", "均线、动量与回撤"],
+              ["策略与选股", "信号、筛选与排序"],
+              ["回测与模拟", "交易规则与费用"]
+            ]},
+            {"top": 210, "height": 96, "name": "研究与验证", "note": "校验交易日、资料时点与缺口", "cards": [
+              ["组合验证", "基准与样本外表现"],
+              ["财务与估值", "年报与估值假设"],
+              ["披露分析", "公告事件与证据缺口"]
+            ]}
+          ]
+        }
+      ]
+    },
+    {
+      "id": "data", "name": "数据与留存", "style": "data", "y": 920, "height": 182,
+      "nodes": [
+        {
+          "id": "retention", "x": 52, "width": 728, "name": "本地记录", "note": "按用户授权与任务配置保存",
+          "rows": [
+            {"top": 63, "height": 100, "cards": [
+              ["SQLite", "业务状态与索引"],
+              ["研究成果", "显式保存至 results/"],
+              ["DSH 会话", "由 DSH 管理与恢复"]
+            ]}
+          ]
+        },
+        {
+          "id": "market", "x": 900, "width": 728, "name": "M1 与公开数据源", "note": "原始数据仅在内存中处理",
+          "rows": [
+            {"top": 63, "height": 100, "cards": [
+              ["行情与交易日历", "快照、日线与指数"],
+              ["公开财报", "报告期与披露日"],
+              ["公告与新闻", "事件线索与原件定位"]
+            ]}
+          ]
+        }
+      ]
+    }
+  ],
+  "edges": [
+    {"from": "desktop", "to": "sessions", "name": "桌面控制", "x": 228},
+    {"from": "workbench", "to": "sessions", "name": "聊天与会话", "x": 620},
+    {"from": "workbench", "to": "business", "name": "业务页面", "x": 1060},
+    {"from": "schedule", "to": "business", "name": "定时执行", "x": 1452},
+    {"from": "business", "to": "sessions", "name": "可选分析", "y": 356, "label": [840, 342]},
+    {"from": "sessions", "to": "research-runtime", "name": "提交研究", "x": 363, "label": [346, 497], "right": true},
+    {"from": "research-runtime", "to": "sessions", "name": "回复事件", "x": 575, "label": [638, 497]},
+    {"from": "business", "to": "python", "name": "直接计算", "x": 1264, "label": [1330, 497]},
+    {"from": "research-runtime", "to": "business", "name": "只读调用", "via": [781, 840, 418], "label": [840, 613]},
+    {"from": "research-runtime", "to": "retention", "name": "会话持久化", "x": 652, "label": [636, 892], "right": true},
+    {"from": "python", "to": "market", "name": "按需取数", "x": 1264, "label": [1330, 892]}
+  ]
+}

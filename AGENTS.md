@@ -30,4 +30,4 @@
 
 保持 Agent 编排、数据访问、确定性计算和结果保存相互独立。新增数据源时用合成样本验证异常路径，默认测试不得请求模型或公网。提交前在仓库根目录运行 `mkdir -p tmp && TMPDIR="$PWD/tmp" python3 -B -m unittest discover -s tests -v`。变更命令或能力时同步 README 中的状态和示例。
 
-架构发生变化时，同步更新 README 的“整体架构”、`docs/architecture.svg` 源图和由其导出的 `docs/architecture.png` 预览。
+架构发生变化时，同步更新 README 的“整体架构”和 `docs/architecture.json`。运行 `python3 -B scripts/render_architecture.py` 生成 SVG 与 PNG，使用 `--check` 核对一致性。不要手改生成文件。

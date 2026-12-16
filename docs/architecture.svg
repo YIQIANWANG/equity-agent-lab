@@ -33,7 +33,7 @@
   </g>
 
   <g id="entry-points">
-    <text class="section" x="52" y="127"><tspan>01</tspan>　使用入口</text>
+    <text class="section" x="52" y="126"><tspan>01</tspan>　使用入口</text>
     <g id="desktop">
       <rect class="entry" x="52" y="148" width="352" height="90" rx="13"/>
       <text class="label" x="228" y="185">DSH Desktop · 可选</text>
@@ -54,55 +54,55 @@
   </g>
 
   <g id="services">
-    <text class="section" x="52" y="274"><tspan>02</tspan>　应用服务</text>
+    <text class="section" x="52" y="272"><tspan>02</tspan>　应用服务</text>
     <g id="sessions">
       <rect class="api" x="52" y="294" width="728" height="162" rx="16"/>
-      <text class="group" x="74" y="334">FastAPI 会话服务</text>
-      <text class="sub right" x="758" y="333">同一会话仅一端可写</text>
+      <text class="group" x="74" y="336">FastAPI 会话服务</text>
+      <text class="sub right" x="758" y="335">同一会话仅一端可写</text>
       <g>
         <rect class="node" x="70" y="354" width="220" height="84" rx="10"/>
-        <text class="label" x="180" y="389">会话控制</text>
-        <text class="sub" x="180" y="419">移交与收回</text>
+        <text class="label" x="180" y="388">会话控制</text>
+        <text class="sub" x="180" y="420">移交与收回</text>
       </g>
       <g>
         <rect class="node" x="306" y="354" width="220" height="84" rx="10"/>
-        <text class="label" x="416" y="389">研究上下文</text>
-        <text class="sub" x="416" y="419">对象与版本</text>
+        <text class="label" x="416" y="388">研究上下文</text>
+        <text class="sub" x="416" y="420">对象与版本</text>
       </g>
       <g>
         <rect class="node" x="542" y="354" width="220" height="84" rx="10"/>
-        <text class="label" x="652" y="389">对话管理</text>
-        <text class="sub" x="652" y="419">流式回复与停止</text>
+        <text class="label" x="652" y="388">对话管理</text>
+        <text class="sub" x="652" y="420">流式回复与停止</text>
       </g>
     </g>
     <g id="business">
       <rect class="api" x="900" y="294" width="728" height="162" rx="16"/>
-      <text class="group" x="922" y="334">FastAPI 业务服务</text>
-      <text class="sub right" x="1606" y="333">页面与研究工具共用</text>
+      <text class="group" x="922" y="336">FastAPI 业务服务</text>
+      <text class="sub right" x="1606" y="335">页面与研究工具共用</text>
       <g>
         <rect class="node" x="918" y="354" width="220" height="84" rx="10"/>
-        <text class="label" x="1028" y="389">策略管理</text>
-        <text class="sub" x="1028" y="419">版本与验证结果</text>
+        <text class="label" x="1028" y="388">策略管理</text>
+        <text class="sub" x="1028" y="420">版本与验证结果</text>
       </g>
       <g>
         <rect class="node" x="1154" y="354" width="220" height="84" rx="10"/>
-        <text class="label" x="1264" y="389">个股研究</text>
-        <text class="sub" x="1264" y="419">追踪与报告归档</text>
+        <text class="label" x="1264" y="388">个股研究</text>
+        <text class="sub" x="1264" y="420">追踪与报告归档</text>
       </g>
       <g>
         <rect class="node" x="1390" y="354" width="220" height="84" rx="10"/>
-        <text class="label" x="1500" y="389">任务调度</text>
-        <text class="sub" x="1500" y="419">执行、去重与重试</text>
+        <text class="label" x="1500" y="388">任务调度</text>
+        <text class="sub" x="1500" y="420">执行、去重与重试</text>
       </g>
     </g>
   </g>
 
   <g id="research-and-computation">
-    <text class="section" x="52" y="500"><tspan>03</tspan>　研究与计算</text>
+    <text class="section" x="52" y="502"><tspan>03</tspan>　研究与计算</text>
     <g id="research-runtime">
       <rect class="core" x="52" y="524" width="728" height="326" rx="16"/>
       <text class="group" x="74" y="566">DSH SDK 研究预设</text>
-      <text class="sub right purple" x="758" y="565">复用已绑定的 GPT</text>
+      <text class="sub right purple" x="758" y="565">桌面 GPT 或独立配置的模型</text>
       <g>
         <rect class="node" x="70" y="588" width="220" height="86" rx="10"/>
         <text class="label" x="180" y="623">2 项项目 Skill</text>
@@ -122,18 +122,18 @@
       <text class="sub right purple" x="758" y="714">另含策略、记录查询与两项样本验证</text>
       <g>
         <rect class="node" x="70" y="734" width="220" height="96" rx="10"/>
-        <text class="label" x="180" y="775">证券名称查询</text>
-        <text class="sub" x="180" y="808">stock_lookup</text>
+        <text class="label" x="180" y="774">证券名称查询</text>
+        <text class="sub" x="180" y="806">stock_lookup</text>
       </g>
       <g>
         <rect class="node" x="306" y="734" width="220" height="96" rx="10"/>
-        <text class="label" x="416" y="775">个股综合研究</text>
-        <text class="sub" x="416" y="808">stock_research</text>
+        <text class="label" x="416" y="774">个股综合研究</text>
+        <text class="sub" x="416" y="806">stock_research</text>
       </g>
       <g>
         <rect class="node" x="542" y="734" width="220" height="96" rx="10"/>
-        <text class="label" x="652" y="775">单股历史回测</text>
-        <text class="sub" x="652" y="808">stock_backtest</text>
+        <text class="label" x="652" y="774">单股历史回测</text>
+        <text class="sub" x="652" y="806">stock_backtest</text>
       </g>
     </g>
     <g id="python">
@@ -159,85 +159,85 @@
       <text class="sub right purple" x="1606" y="714">校验交易日、资料时点与缺口</text>
       <g>
         <rect class="node" x="918" y="734" width="220" height="96" rx="10"/>
-        <text class="label" x="1028" y="775">组合验证</text>
-        <text class="sub" x="1028" y="808">基准与样本外表现</text>
+        <text class="label" x="1028" y="774">组合验证</text>
+        <text class="sub" x="1028" y="806">基准与样本外表现</text>
       </g>
       <g>
         <rect class="node" x="1154" y="734" width="220" height="96" rx="10"/>
-        <text class="label" x="1264" y="775">财务与估值</text>
-        <text class="sub" x="1264" y="808">年报与估值假设</text>
+        <text class="label" x="1264" y="774">财务与估值</text>
+        <text class="sub" x="1264" y="806">年报与估值假设</text>
       </g>
       <g>
         <rect class="node" x="1390" y="734" width="220" height="96" rx="10"/>
-        <text class="label" x="1500" y="775">披露分析</text>
-        <text class="sub" x="1500" y="808">公告事件与证据缺口</text>
+        <text class="label" x="1500" y="774">披露分析</text>
+        <text class="sub" x="1500" y="806">公告事件与证据缺口</text>
       </g>
     </g>
   </g>
 
   <g id="data">
-    <text class="section" x="52" y="895"><tspan>04</tspan>　数据与留存</text>
+    <text class="section" x="52" y="898"><tspan>04</tspan>　数据与留存</text>
     <g id="retention">
       <rect class="data" x="52" y="920" width="728" height="182" rx="16"/>
-      <text class="group" x="74" y="963">本地记录</text>
-      <text class="sub right" x="758" y="962">按用户授权与任务配置保存</text>
+      <text class="group" x="74" y="962">本地记录</text>
+      <text class="sub right" x="758" y="961">按用户授权与任务配置保存</text>
       <g>
         <rect class="node" x="70" y="983" width="220" height="100" rx="10"/>
-        <text class="label" x="180" y="1024">SQLite</text>
-        <text class="sub" x="180" y="1058">业务状态与索引</text>
+        <text class="label" x="180" y="1025">SQLite</text>
+        <text class="sub" x="180" y="1057">业务状态与索引</text>
       </g>
       <g>
         <rect class="node" x="306" y="983" width="220" height="100" rx="10"/>
-        <text class="label" x="416" y="1024">研究成果</text>
-        <text class="sub" x="416" y="1058">显式保存至 results/</text>
+        <text class="label" x="416" y="1025">研究成果</text>
+        <text class="sub" x="416" y="1057">显式保存至 results/</text>
       </g>
       <g>
         <rect class="node" x="542" y="983" width="220" height="100" rx="10"/>
-        <text class="label" x="652" y="1024">DSH 会话</text>
-        <text class="sub" x="652" y="1058">由 DSH 管理与恢复</text>
+        <text class="label" x="652" y="1025">DSH 会话</text>
+        <text class="sub" x="652" y="1057">由 DSH 管理与恢复</text>
       </g>
     </g>
     <g id="market">
       <rect class="data" x="900" y="920" width="728" height="182" rx="16"/>
-      <text class="group" x="922" y="963">M1 与公开数据源</text>
-      <text class="sub right" x="1606" y="962">原始数据仅在内存中处理</text>
+      <text class="group" x="922" y="962">M1 与公开数据源</text>
+      <text class="sub right" x="1606" y="961">原始数据仅在内存中处理</text>
       <g>
         <rect class="node" x="918" y="983" width="220" height="100" rx="10"/>
-        <text class="label" x="1028" y="1024">行情与交易日历</text>
-        <text class="sub" x="1028" y="1058">快照、日线与指数</text>
+        <text class="label" x="1028" y="1025">行情与交易日历</text>
+        <text class="sub" x="1028" y="1057">快照、日线与指数</text>
       </g>
       <g>
         <rect class="node" x="1154" y="983" width="220" height="100" rx="10"/>
-        <text class="label" x="1264" y="1024">公开财报</text>
-        <text class="sub" x="1264" y="1058">报告期与披露日</text>
+        <text class="label" x="1264" y="1025">公开财报</text>
+        <text class="sub" x="1264" y="1057">报告期与披露日</text>
       </g>
       <g>
         <rect class="node" x="1390" y="983" width="220" height="100" rx="10"/>
-        <text class="label" x="1500" y="1024">公告与新闻</text>
-        <text class="sub" x="1500" y="1058">事件线索与原件定位</text>
+        <text class="label" x="1500" y="1025">公告与新闻</text>
+        <text class="sub" x="1500" y="1057">事件线索与原件定位</text>
       </g>
     </g>
   </g>
 
   <g id="connections">
-    <path class="arrow" d="M228 239 V293"/>
-    <path class="arrow" d="M620 239 V293"/>
-    <path class="arrow" d="M1060 239 V293"/>
-    <path class="arrow" d="M1452 239 V293"/>
-    <path class="arrow" d="M900 356 H781"/>
+    <path class="arrow" d="M228 239 V293"><title>桌面控制</title></path>
+    <path class="arrow" d="M620 239 V293"><title>聊天与会话</title></path>
+    <path class="arrow" d="M1060 239 V293"><title>业务页面</title></path>
+    <path class="arrow" d="M1452 239 V293"><title>定时执行</title></path>
+    <path class="arrow" d="M900 356 H781"><title>可选分析</title></path>
     <text class="route" x="840" y="342">可选分析</text>
-    <path class="arrow" d="M363 456 V523"/>
+    <path class="arrow" d="M363 457 V523"><title>提交研究</title></path>
     <text class="route right" x="346" y="497">提交研究</text>
-    <path class="arrow" d="M575 523 V457"/>
+    <path class="arrow" d="M575 523 V457"><title>回复事件</title></path>
     <text class="route" x="638" y="497">回复事件</text>
-    <path class="arrow" d="M1264 456 V523"/>
+    <path class="arrow" d="M1264 457 V523"><title>直接计算</title></path>
     <text class="route" x="1330" y="497">直接计算</text>
-    <path class="arrow" d="M781 781 H840 V418 H899"/>
+    <path class="arrow" d="M781 781 H840 V418 H899"><title>只读调用</title></path>
     <rect x="790" y="590" width="100" height="32" fill="#fbfaf7"/>
     <text class="route" x="840" y="613">只读调用</text>
-    <path class="arrow" d="M652 851 V919"/>
+    <path class="arrow" d="M652 851 V919"><title>会话持久化</title></path>
     <text class="route right" x="636" y="892">会话持久化</text>
-    <path class="arrow" d="M1264 851 V919"/>
+    <path class="arrow" d="M1264 851 V919"><title>按需取数</title></path>
     <text class="route" x="1330" y="892">按需取数</text>
   </g>
 </svg>
