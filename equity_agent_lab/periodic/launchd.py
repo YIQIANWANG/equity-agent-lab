@@ -7,8 +7,9 @@ import re
 import subprocess
 import sys
 from pathlib import Path
-from tempfile import NamedTemporaryFile
 from xml.parsers.expat import ExpatError
+
+from ..storage import staging_file
 
 
 def _plist(label, cwd, job, at, weekday, save):
@@ -129,10 +130,8 @@ def schedule(action: str, job: Path, *, at=None, weekday=None, save=False) -> di
         if original is None:
             path.parent.mkdir(parents=True, exist_ok=True)
             # Publish a complete private file atomically without replacing any existing entry.
-            with NamedTemporaryFile(dir=path.parent, prefix=".equity-") as temp:
-                temp.write(wanted)
-                temp.flush()
-                os.link(temp.name, path)
+            with staging_file(path.parent, "launchd-", wanted) as staged:
+                os.link(staged, path)
         if not loaded:
             try:
                 _launchctl("bootstrap", domain, str(path))

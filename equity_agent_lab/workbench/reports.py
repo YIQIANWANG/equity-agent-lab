@@ -1,0 +1,140 @@
+"""User-authorized excerpts of completed, visible assistant turns."""
+import re
+import unicodedata
+from difflib import SequenceMatcher
+from typing import Annotated, Optional
+
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
+
+from .. import market
+from ..backtest.data import fingerprint
+from .store import Conflict
+
+
+Key = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+_SECRET = re.compile(
+    r"(?i)(?<![a-z0-9])(?:sk-|gh[pousr]_|github_pat_|xox[baprs]-|AKIA)[a-z0-9_-]{6,}"
+    r"|-----BEGIN [^-]*PRIVATE KEY|bearer\s+\S+|://[^/\s]+:[^/\s]+@"
+    r"|(?:api[ _-]?key|access[ _-]?key|token|secret|password|authorization|cookie|密钥|令牌|密码)"
+    r"""["'\s]*(?:[:=]|为|是)\s*\S+|eyJ[\w-]+\.[\w-]+\.[\w-]+"""
+)
+_RAW = re.compile(
+    r"(?i)[{}\t]|```|~~~|<\s*/?\w+[^>]*>|\[\s*(?:[\d\[\"-]+\s*,|\[)"
+    r"|(?:[+-]?\d+(?:\.\d+)?\s*[,|;]\s*){3}\d"
+    r"|(?:open|high|low|close|price|change_pct|volume_lots|quote_time|tool_result|tool_call)\s*[:=]"
+    r"|(?:日期|交易日|时间|代码|date|time|symbol)\s*[,|;]\s*"
+    r"(?:开盘|收盘|最高|最低|成交|价格|现价|涨跌|open|close|high|low|price|volume|change_pct)"
+)
+_DATED_VALUE = re.compile(
+    r"(?m)^[ |]*[0-9]{4}[-/.年][0-9]{1,2}[-/.月][0-9]{1,2}日?[ ]*(?:[,|;、]| )[ ]*[+-]?[0-9]"
+)
+
+
+class Archive(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    session_id: str = Field(pattern=r"^[a-f0-9]{32}$")
+    turn: str = Field(pattern=r"^[A-Za-z0-9_-]{1,80}$")
+    title: str = Field(min_length=1, max_length=160)
+    excerpt: str = Field(min_length=1, max_length=4000)
+    evidence_date: str
+    source: str = Field(min_length=1, max_length=500)
+    authorized: StrictBool
+    previous_id: Optional[Key] = None
+
+
+def _key(series, version):
+    # All competing edits of the same predecessor occupy the same SQLite key.
+    return fingerprint(["report", series, version])
+
+
+def _public(row):
+    data = {k: v for k, v in row.items() if k not in ("rev", "id", "updated", "digest")}
+    if (row["rev"] != 1 or row["digest"] != fingerprint(data)
+            or row["id"] != _key(data["series_id"], data["version"])):
+        raise ValueError("报告版本或指纹不一致")
+    return dict(data, id=row["id"], updated=row["updated"], digest=row["digest"])
+
+
+def get_report(store, key):
+    return _public(store.get("reports", key))
+
+
+def _archive(store, chat, request):
+    if not request.authorized:
+        raise ValueError("请明确授权归档所选结论")
+    market._day(request.evidence_date)
+    for value in (request.turn, request.title, request.source, request.excerpt):
+        text = unicodedata.normalize("NFKC", value)
+        table = re.sub(r"""[*`"']""", "", text)
+        if (not text.strip() or _SECRET.search(text) or _RAW.search(text) or _RAW.search(table)
+                or len(_DATED_VALUE.findall(table)) >= 2
+                or any(unicodedata.category(c) in ("Cc", "Cf") and c not in "\n\r" for c in text)):
+            raise ValueError("仅允许结论和证据定位，请移除凭据、代码及原始数据")
+    session = store.get("sessions", request.session_id)
+    context = session.get("context")
+    if context:
+        context = {k: context[k] for k in ("kind", "id", "label")}
+    if request.previous_id is None:
+        series = fingerprint(["series", request.session_id, request.turn, request.title])
+        version = 1
+    else:
+        previous = get_report(store, request.previous_id)
+        if request.title != previous["title"]:
+            raise ValueError("新版本须沿用原报告标题")
+        series, version = previous["series_id"], previous["version"] + 1
+    key = _key(series, version)
+    data = dict(request.model_dump(exclude={"authorized"}), series_id=series,
+                version=version, context=context)
+    digest = fingerprint(data)
+
+    def retry():
+        saved = get_report(store, key)
+        if saved["digest"] != digest:
+            raise Conflict("报告已有新版本，请刷新后重试")
+        return saved
+
+    # A retry may arrive after the in-memory chat stream has been evicted.
+    if store.find("reports", key) is not None:
+        return retry()
+    events = [e for e in chat.session(request.session_id).events if e["turn"] == request.turn]
+    if (not events or events[-1]["type"] != "done"
+            or any(e["type"] in ("cancelled", "error", "done") for e in events[:-1])):
+        raise ValueError("仅能归档成功完成的研究轮次")
+    # A tool call, approval or decision separates earlier commentary from the
+    # final answer. Never splice independent messages across this boundary.
+    tail = []
+    for event in reversed(events[:-1]):
+        if event["type"] != "delta":
+            break
+        tail.append(event["text"])
+    visible = "".join(reversed(tail))
+    if request.excerpt not in visible:
+        raise ValueError("摘录必须是该轮可见回复的连续原文")
+    try:
+        return _public(store.put("reports", key, dict(data, digest=digest)))
+    except Conflict:
+        return retry()
+
+
+def register(app, store, chat):
+    @app.get("/api/reports")
+    def versions():
+        return [_public(row) for row in store.all("reports")]
+
+    @app.post("/api/reports")
+    async def archive(body: Archive):
+        return _archive(store, chat, body)
+
+    @app.get("/api/reports/{key}/compare/{other}")
+    def compare(key: Key, other: Key):
+        left, right = get_report(store, key), get_report(store, other)
+        if left["series_id"] != right["series_id"]:
+            raise ValueError("仅能比较同一报告的版本")
+        before, after = left["excerpt"].split("\n"), right["excerpt"].split("\n")
+        lines = []
+        for op, a, b, c, d in SequenceMatcher(None, before, after).get_opcodes():
+            kind = "same" if op == "equal" else "removed"
+            lines.extend({"kind": kind, "text": text} for text in before[a:b])
+            if op != "equal":
+                lines.extend({"kind": "added", "text": text} for text in after[c:d])
+        return {"before_id": key, "after_id": other, "lines": lines}

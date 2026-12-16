@@ -1,0 +1,55 @@
+"""For local browser tests only. The factory requires an isolated empty directory."""
+import asyncio
+from datetime import date
+import tempfile
+from pathlib import Path
+from unittest.mock import patch
+
+import uvicorn
+from paper_fixture import paper_fixture
+from job_fixture import sample_screen
+
+from equity_agent_lab.workbench.app import create_app
+from equity_agent_lab.periodic import run_job
+
+
+async def fixture_run(message, resume, emit, approve):
+    emit("session", "offline-test")
+    emit("delta", "正在核对样本")
+    await asyncio.sleep(.2)
+    if "仅根据关联选股记录" in message:
+        emit("delta", "已复核合成候选名单")
+        return
+    if message.startswith("报告样例"):
+        emit("tool", "replay")
+        emit("delta", "模拟净值存在波动。" if "初稿" in message else "组合收益包含现金分红假设。")
+        return
+    if "停止" in message:
+        await asyncio.sleep(30)
+    emit("tool", "replay")
+    allowed = await approve("replay")
+    emit("delta", "已允许复算" if allowed else "已拒绝复算")
+
+
+def sample_quote(code):
+    return dict(kind="quote", symbol=code, source="synthetic", fetched_at="2025-01-17T15:32:00+08:00",
+                freshness="last_session", warnings=["合成快照，未请求公网"],
+                data=dict(quote_time="2025-01-17T15:00:00+08:00", price=10.8,
+                          change_pct=1.2, volume_lots=1000, high=11, low=10))
+
+
+def scheduled_screen(*args):
+    if not getattr(scheduled_screen, "attempted", False):
+        scheduled_screen.attempted = True
+        raise ValueError("模拟首次上游失败")
+    return sample_screen(*args)
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as root, paper_fixture(), \
+            patch("equity_agent_lab.periodic.runner.latest_close", return_value=date(2025, 1, 9)), \
+            patch("equity_agent_lab.workbench.screening.compute", side_effect=scheduled_screen), \
+            patch("equity_agent_lab.market.get_quote", side_effect=sample_quote):
+        run_job(Path("examples/jobs/holdout.json"), directory=Path(root) / "results")
+        uvicorn.run(create_app(root, fixture_run, bridge=True), host="127.0.0.1", port=18765,
+                    proxy_headers=False, access_log=False)

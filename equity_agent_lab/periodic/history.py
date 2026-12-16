@@ -122,7 +122,17 @@ def _describe(result):
             "companies": {c["symbol"]: c["status"] for c in result["companies"]}}
 
 
-def list_records(directory=Path("results"), *, method=None, limit=20):
+def is_synthetic(record):
+    phases = [record.get(k, {}) for k in ("training", "out_of_sample")]
+    evidence = record.get("selection", record).get("evidence", {})
+    sources = [phase.get("inputs", {}) for phase in phases] + [evidence]
+    return (record.get("synthetic") is True or record.get("source") == "synthetic"
+            or any(p.get("benchmark_source") == "synthetic" for p in phases)
+            or any(isinstance(v, dict) and v.get("source") == "synthetic"
+                   for group in sources if isinstance(group, dict) for v in group.values()))
+
+
+def list_records(directory=Path("results"), *, method=None, limit=20, mark_samples=False):
     if type(limit) is not int or limit < 1 or (method is not None and method not in METHODS):
         raise ValueError("历史查询的类型或条数无效")
     rows, invalid = [], []
@@ -130,6 +140,8 @@ def list_records(directory=Path("results"), *, method=None, limit=20):
         try:
             saved, result = _open_record(path, kind, digest)
             rows.append({"id": digest, "method": kind, "saved_at": saved.isoformat(), **_describe(result)})
+            if mark_samples:
+                rows[-1]["synthetic"] = is_synthetic(result)
         except (ValueError, TypeError, KeyError, IndexError, AttributeError):
             invalid.append(path.name)
     rows.sort(key=lambda row: (row["saved_at"], row["id"]), reverse=True)

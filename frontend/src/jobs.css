@@ -1,0 +1,67 @@
+.jobs { overflow-wrap: anywhere; }
+.job-schedule, .job-actions, .job-facts { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.job-schedule {
+  padding: 14px 18px; margin: 0 0 18px; border-radius: 12px; color: #266357;
+  background: #eaf6f1; flex-wrap: nowrap; font-size: 13px; line-height: 1.7;
+}
+.job-grid { display: grid; grid-template-columns: minmax(190px,23%) minmax(0,1fr); gap: 20px; align-items: start; }
+.job-detail { min-width: 0; display: grid; gap: 18px; }
+.jobs .job-index { padding: 14px; max-height: 68dvh; overflow: auto; }
+.job-index h2 { padding: 6px 9px 14px; }
+.job-index button { width: 100%; display: grid; justify-content: start; text-align: left; padding: 12px; gap: 6px; }
+.job-index button:hover { background: #f6f9f8; }
+.job-index button[aria-pressed=true] { background: #e9f5f1; color: var(--teal); }
+.job-index small, .job-actions span { color: var(--muted); font-size: 13px; }
+.jobs b { font-weight: 550; }
+.job-actions h2, .job-actions span { margin-right: auto; }
+.job-actions > button { padding: 9px 14px; }
+.job-status { font-size: 12px; font-weight: 550; padding: 4px 10px; border-radius: 6px; }
+.job-status.skipped { color: #51666b; background: #edf0f1; }
+.job-status.succeeded { color: var(--teal); background: #e9f5f1; }
+.job-status.running { color: #375d98; background: #edf3ff; }
+.job-status.failed { color: #b04440; background: #fff0ef; }
+.job-facts { margin: 18px 0 14px; padding: 16px; background: #f6f9f8; border-radius: 10px; gap: 12px 26px; }
+.job-facts span { font-size: 13px; color: #597075; }
+.job-facts b { font-size: 15px; margin-left: 6px; color: var(--ink); }
+.jobs summary { font-size: 13px; cursor: pointer; color: var(--teal); line-height: 1.65; }
+.jobs pre { font: 12px/1.65 ui-monospace, monospace; padding: 12px; border-radius: 10px; background: #f7faf9; max-height: 320px; overflow: auto; }
+.job-detail p:not(.problem), .job-form p:not(.problem) { font-size: 13px; color: var(--muted); line-height: 1.75; margin: 10px 0 16px; }
+.jobs .problem { margin: 12px 0; }
+.job-run { border-top: 1px solid var(--line); padding: 16px 0; }
+.job-run:last-child { padding-bottom: 0; }
+.job-run .job-actions { margin-bottom: 10px; }
+.job-run .quiet { padding: 7px 10px; }
+.job-run summary { color: var(--muted); font-size: 12px; }
+.jobs .job-run p.job-reason { color: #9f443a; margin: 0 0 8px; }
+.jobs .job-run details p { margin: 4px 0; }
+.job-form fieldset { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 16px; margin: 18px 0 0; padding: 0; min-width: 0; border: 0; }
+.job-form label { display: grid; gap: 7px; min-width: 0; color: #425d61; font-size: 13px; }
+.job-form :is(input:not([type=checkbox]), textarea) {
+  font: inherit; font-size: 14px; color: var(--ink); border: 1px solid #cfddda;
+  border-radius: 8px; padding: 9px 12px; width: 100%; min-width: 0; background: white;
+}
+.job-form textarea { resize: vertical; font: 13px/1.6 ui-monospace, monospace; }
+.job-form :is(input, textarea):focus-visible { outline: 2px solid #60ae9d; outline-offset: 2px; }
+.job-form fieldset > :not(label) { grid-column: 1/-1; }
+.job-analysis { padding: 14px 16px; border-radius: 10px; background: #f5f8f7; }
+.job-analysis label { display: flex; align-items: center; cursor: pointer; font-weight: 550; color: var(--ink); }
+.job-analysis input { width: 16px; height: 16px; margin: 0; accent-color: var(--teal); }
+.jobs .job-form :not(fieldset) > p { margin: 5px 0 0; }
+.jobs .job-form .job-actions span { flex: 1 1 250px; line-height: 1.65; }
+@media (max-width: 980px) {
+  .job-grid { grid-template-columns: minmax(0,1fr); gap: 14px; }
+  .jobs .job-index { max-height: 160px; }
+}
+@media (max-width: 620px) {
+  .job-form fieldset { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .job-form fieldset > label:first-child { grid-column: 1/-1; }
+  .job-detail { gap: 14px; }
+  .job-run .job-actions { gap: 7px; }
+  .job-facts { padding: 12px; gap: 8px 18px; }
+}
+@media (max-height: 760px) {
+  .side { overflow-y: auto; }
+  .side .menu { flex: none; }
+  .side .menu button { padding-block: 9px; }
+  .side .recent { min-height: 98px; }
+}

@@ -1,0 +1,186 @@
+"""A local scheduler. The workbench lifespan lock owns all jobs and DSH writers."""
+import asyncio
+from datetime import date, datetime, time
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from ..backtest.data import fingerprint
+from ..market.common import SHANGHAI
+from ..periodic import runner
+from . import screening
+from .store import Conflict
+
+
+class Input(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
+
+
+class Job(Input):
+    name: str = Field(min_length=1, max_length=80)
+    at: str = Field(pattern=r"^(?:15:[3-5][0-9]|1[6-9]:[0-5][0-9]|2[0-3]:[0-5][0-9])$")
+    window_days: int = Field(ge=2)
+    plan: dict
+    analyze: bool
+
+
+class Revision(Input):
+    rev: int = Field(gt=0)
+
+
+class Toggle(Revision):
+    enabled: bool
+
+
+class Request(Input):
+    request_id: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,80}$")
+
+
+def clock():
+    return datetime.now(SHANGHAI)
+
+
+class Scheduler:
+    def __init__(self, store, chat):
+        self.store, self.chat = store, chat
+        self.active = set()
+        self.timer = None
+
+    def start(self):
+        # Only called after obtaining the exclusive workbench lock.
+        for row in self.store.all("runs"):
+            if row["status"] == "running":
+                self.update(row, status="failed", error="服务中断，请核对结果后手动重试")
+        self.timer = asyncio.create_task(self.loop())
+
+    async def close(self):
+        tasks = [self.timer, *self.active] if self.timer else list(self.active)
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        self.timer = None
+
+    async def loop(self):
+        while True:
+            self.tick(clock())
+            await asyncio.sleep(15)
+
+    def tick(self, now):
+        now = now.astimezone(SHANGHAI)
+        if now.weekday() >= 5:
+            return
+        for job in self.store.all("jobs"):
+            if not job["enabled"]:
+                continue
+            slot = datetime.combine(now.date(), time.fromisoformat(job["at"]), SHANGHAI)
+            if datetime.fromisoformat(job["enabled_from"]) <= slot <= now:
+                self.launch(job, day=slot.date().isoformat())
+
+    def launch(self, job, *, day=None, request_id=None):
+        key = fingerprint([job["id"], "manual", request_id] if request_id else
+                          [job["id"], "scheduled", day])
+        prior = self.store.find("runs", key)
+        if prior:
+            return prior
+        row = self.store.put("runs", key, {
+            "job_id": job["id"], "day": day, "attempt": 1, "manual": bool(request_id),
+            "requested_at": clock().isoformat(), "status": "running", "error": None,
+            "result_id": None, "session_id": None, "failures": [],
+        })
+        return self.submit(job, row)
+
+    def submit(self, job, row):
+        task = asyncio.create_task(self.work(job, row))
+        self.active.add(task)
+        task.add_done_callback(self.active.discard)
+        return row
+
+    def update(self, row, **fields):
+        if fields.get("status") == "failed":
+            fields["failures"] = row["failures"] + [
+                dict(attempt=row["attempt"], at=clock().isoformat(), error=fields["error"])]
+        return self.store.put("runs", row["id"], {**row, **fields}, row["rev"])
+
+    def retry(self, key, rev):
+        row = self.store.get("runs", key)
+        if row["rev"] != rev or row["status"] != "failed":
+            raise Conflict("只有最新失败记录可以重试")
+        job = self.store.get("jobs", row["job_id"])
+        row = self.update(row, status="running", error=None, attempt=row["attempt"] + 1)
+        return self.submit(job, row)
+
+    async def work(self, job, row):
+        stage = "交易日历不可用"
+        try:
+            if row["day"] is None:
+                # Manual retries refer to the same requested close, even on another day.
+                last = await asyncio.to_thread(runner.latest_close, datetime.fromisoformat(row["requested_at"]))
+                row = self.update(row, day=last.isoformat())
+            if not row["result_id"]:
+                stage = "选股或保存失败，请核对股票池、披露覆盖和数据源"
+                result = await asyncio.to_thread(screening.compute, job["plan"], job["window_days"],
+                                                 date.fromisoformat(row["day"]))
+                result_id = screening.publish(self.store, result)
+                if result_id is None:
+                    self.update(row, status="skipped")
+                    return
+                row = self.update(row, result_id=result_id)
+            if job["analyze"]:
+                stage = "DSH 后续分析失败，请检查运行环境、待审批操作或会话状态"
+                sid = row["session_id"]
+                if not sid:
+                    ref = {"kind": "record", "id": row["result_id"]}
+                    sid = self.chat.create("定时选股 " + row["day"], ref)["id"]
+                    row = self.update(row, session_id=sid)
+                turn = fingerprint([row["id"], row["attempt"]])
+                self.chat.send(sid, turn, "仅根据关联选股记录分析入选原因、证据缺口与风险。"
+                               "请区分合成数据和真实市场，不执行交易，不向外部发送资料。",
+                               epoch=self.store.get("sessions", sid).get("epoch", 1))
+                stream = self.chat.session(sid)
+                await asyncio.gather(stream.task, return_exceptions=True)
+                last = next(e for e in reversed(stream.events) if e["turn"] == turn)
+                if last["type"] != "done":
+                    raise ValueError
+            self.update(row, status="succeeded")
+        except asyncio.CancelledError:
+            self.update(row, status="failed", error="服务中断，请核对结果后手动重试")
+            raise
+        except Exception:
+            # Do not persist upstream payloads, model errors, file paths or credentials.
+            self.update(row, status="failed", error=stage)
+
+
+def register(app, scheduler):
+    store = scheduler.store
+
+    @app.get("/api/jobs")
+    async def jobs():
+        return store.all("jobs")
+
+    @app.post("/api/jobs")
+    async def create(body: Job):
+        screening.check(body.plan, body.window_days)
+        config = body.model_dump()
+        key = fingerprint(["screen-v1", body.plan, body.window_days, body.at])
+        return store.put("jobs", key, dict(config, enabled=False, enabled_from=None))
+
+    @app.post("/api/jobs/{key}/toggle")
+    async def toggle(key: str, body: Toggle):
+        job = store.get("jobs", key)
+        if body.rev != job["rev"]:
+            raise Conflict("任务已更新")
+        if body.enabled == job["enabled"]:
+            return job
+        return store.put("jobs", key, dict(job, enabled=body.enabled,
+                         enabled_from=clock().isoformat() if body.enabled else None), rev=body.rev)
+
+    @app.post("/api/jobs/{key}/run")
+    async def run(key: str, body: Request):
+        return scheduler.launch(store.get("jobs", key), request_id=body.request_id)
+
+    @app.get("/api/jobs/runs")
+    async def runs():
+        return store.all("runs")
+
+    @app.post("/api/jobs/runs/{key}/retry")
+    async def retry(key: str, body: Revision):
+        return scheduler.retry(key, body.rev)

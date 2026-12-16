@@ -1,0 +1,148 @@
+"""Single event-loop owner for live DSH turns, shared by the UI and desktop."""
+import asyncio
+import hashlib
+import secrets
+from dataclasses import dataclass, field
+from uuid import uuid4
+
+from .store import Conflict
+from .context import prompt, resolve
+
+
+@dataclass
+class Stream:
+    events: list = field(default_factory=list)
+    wake: asyncio.Event = field(default_factory=asyncio.Event)
+    active: str = None
+    task: asyncio.Task = None
+    pending: tuple = None
+
+    def emit(self, kind, text, **extra):
+        self.events.append(dict(seq=len(self.events) + 1, turn=self.active,
+                                type=kind, text=text, **extra))
+        self.wake.set()
+
+    async def approve(self, name):
+        future = asyncio.get_running_loop().create_future()
+        key = secrets.token_hex(16)
+        self.pending = key, future
+        self.emit("approval", name, approval_id=key)
+        try:
+            return await asyncio.wait_for(future, 120)
+        finally:
+            self.pending = None
+
+    async def lines(self, offset):
+        import json
+        while True:
+            while offset < len(self.events):
+                yield json.dumps(self.events[offset], ensure_ascii=False) + "\n"
+                offset += 1
+            if not self.active:
+                return
+            self.wake.clear()
+            await self.wake.wait()
+
+
+class Chat:
+    def __init__(self, store, run):
+        self.store, self.run = store, run
+        self.streams = {}
+
+    def session(self, key):
+        self.store.get("sessions", key)
+        if key not in self.streams:
+            self.streams[key] = Stream()
+        return self.streams[key]
+
+    def describe(self, row):
+        stream = self.streams.get(row["id"])
+        return dict(id=row["id"], title=row["title"], context=row.get("context"),
+                    owner=row.get("owner", "web"), epoch=row.get("epoch", 1),
+                    active=stream.active if stream else None,
+                    seq=len(stream.events) if stream else 0)
+
+    def create(self, title, context=None):
+        if context:
+            label, data = resolve(self.store, context["kind"], context["id"])
+            context = dict(context, label=label)
+            if context["kind"] == "watch" and context.get("rev") != data["rev"]:
+                raise Conflict("请刷新个股资料并确认当前追踪版本")
+            if context["kind"] != "watch" and "rev" in context:
+                raise ValueError("该对象不接受额外版本号")
+        return self.describe(self.store.put("sessions", uuid4().hex, {"title": title, "context": context}))
+
+    def check(self, key, owner, epoch):
+        row = self.store.get("sessions", key)
+        if owner != row.get("owner", "web") or epoch != row.get("epoch", 1):
+            raise Conflict("控制权已变化，请刷新会话")
+        return row
+
+    def transfer(self, key, owner, epoch):
+        row = self.store.get("sessions", key)
+        if epoch != row.get("epoch", 1) or owner == row.get("owner", "web"):
+            raise Conflict("控制权已变化，请刷新会话")
+        updated = self.store.put("sessions", key, dict(row, owner=owner, epoch=epoch+1), row["rev"])
+        return self.describe(updated)
+
+    def send(self, key, request, message, *, owner="web", epoch=1):
+        row = self.check(key, owner, epoch)
+        stream = self.session(key)
+        token = key + "/" + request
+        digest = hashlib.sha256(message.encode()).hexdigest()
+        prior = self.store.find("turns", token)
+        if prior:
+            if prior["digest"] != digest:
+                raise Conflict("请求编号已占用")
+            return {"id": request}
+        if stream.active:
+            raise Conflict("该会话已有任务在执行")
+        content = prompt(self.store, row.get("context"), message)
+        self.store.put("turns", token, {"digest": digest})
+        stream.active = request
+        stream.emit("user", message)
+
+        def emit(kind, text):
+            if kind == "session":
+                row = self.store.get("sessions", key)
+                self.store.put("sessions", key, dict(row, resume=text), row["rev"])
+            elif kind in ("delta", "tool"):
+                stream.emit(kind, text)
+
+        async def execute():
+            await self.run(content, row.get("resume"), emit, stream.approve)
+
+        def finished(task):
+            if task.cancelled():
+                stream.emit("cancelled", "已停止")
+            elif task.exception() is not None:
+                stream.emit("error", "DSH 运行失败，请检查服务端模型配置、连接和审批超时")
+            else:
+                stream.emit("done", "已完成")
+            stream.active = stream.task = None
+
+        stream.task = asyncio.create_task(execute())
+        stream.task.add_done_callback(finished)
+        return {"id": request}
+
+    def control(self, key, turn, approval_id=None, allow=False, *, owner="web", epoch=1):
+        self.check(key, owner, epoch)
+        if approval_id is not None and owner != "web":
+            raise Conflict("只能由工作台用户审批")
+        stream = self.session(key)
+        if stream.active != turn:
+            raise Conflict("任务已结束或已切换")
+        if approval_id is None:
+            stream.task.cancel()
+        else:
+            if not stream.pending or stream.pending[0] != approval_id or stream.pending[1].done():
+                raise Conflict("审批已失效")
+            stream.pending[1].set_result(allow)
+            stream.emit("decision", "已批准" if allow else "已拒绝")
+        return {"ok": True}
+
+    async def close(self):
+        tasks = [s.task for s in self.streams.values() if s.task]
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)

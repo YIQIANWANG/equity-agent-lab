@@ -34,6 +34,42 @@ class StorageTests(unittest.TestCase):
     def write(self, text=TEXT):
         return storage._write(self.directory, METHOD, DIGEST, text)
 
+    def test_project_tmp_is_private_and_other_tasks_survive_cleanup(self):
+        project = self.directory.parent
+        root = project / "tmp"
+        root.mkdir()
+        other = root / "other-task"
+        other.mkdir()
+        with patch.object(Path, "cwd", return_value=project):
+            for failed in (True, False):
+                def check_stage(src, *args, **kwargs):
+                    staged = Path(src)
+                    self.assertEqual(staged.parent.parent, root)
+                    self.assertEqual(staged.read_text(encoding="utf-8"), TEXT)
+                    self.assertEqual(list(self.directory.iterdir()), [])
+                    if failed:
+                        raise OSError("simulated publication failure")
+                    return link(src, *args, **kwargs)
+
+                link = os.link
+                with patch.object(storage.os, "link", side_effect=check_stage):
+                    if failed:
+                        with self.assertRaises(OSError):
+                            self.write()
+                    else:
+                        self.assertEqual(self.write(), self.path)
+                self.assertEqual(list(root.iterdir()), [other])
+
+    def test_refuse_redirected_project_tmp(self):
+        project = self.directory.parent
+        other = project / "other"
+        other.mkdir()
+        (project / "tmp").symlink_to(other, target_is_directory=True)
+        with patch.object(Path, "cwd", return_value=project), self.assertRaisesRegex(ValueError, "软链接"):
+            self.write()
+        self.assertFalse(self.path.exists())
+        self.assertEqual(list(other.iterdir()), [])
+
     def race(self, bodies):
         # All writers must finish their private files before anyone can publish.
         gate = Barrier(len(bodies), timeout=10)

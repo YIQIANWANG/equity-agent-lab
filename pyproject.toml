@@ -9,3 +9,7 @@ description = "Deterministic research tools for DSH equity research workflows"
 readme = "README.md"
 requires-python = ">=3.9"
 dependencies = []
+
+[project.optional-dependencies]
+workbench = ["fastapi>=0.115,<0.120", "uvicorn>=0.30,<0.35", "pydantic>=2.9,<2.12"]
+test = ["httpx>=0.27,<0.29"]

@@ -1,6 +1,6 @@
 """Chronological holdout with a frozen stock list, strategy and equal initial sleeves."""
 
-from decimal import ROUND_HALF_UP, localcontext
+from decimal import Decimal, ROUND_HALF_UP, localcontext
 
 from ..backtest import METHOD, _simulate, parse_strategy
 from ..backtest.data import fingerprint
@@ -25,14 +25,38 @@ def _candidates(configs):
     return sorted(strategies, key=lambda s: (s.name, s.version))
 
 
-def _evaluate(strategy, histories, benchmark):
+def _normalized_curve(curves, initial_cash, benchmark):
+    # score_performance has already checked that every date and account align.
+    initial = initial_cash * len(curves)
+    anchor = Decimal(str(benchmark[0]["close"]))
+    points = [{"date": benchmark[0]["date"], "nav": 1.0, "benchmark": 1.0}]
+    for day, rows in zip(benchmark[1:], zip(*curves.values())):
+        equity = sum(Decimal(str(row["equity"])) for row in rows)
+        close = Decimal(str(day["close"]))
+        # Six decimals in percent correspond to eight in a return ratio.
+        points.append({"date": day["date"], "nav": float(1 + round((equity - initial) / initial, 8)),
+                       "benchmark": float(1 + round((close - anchor) / anchor, 8))})
+    return points
+
+
+def _evaluate(strategy, histories, benchmark, phase, traces):
     curves = {}
     securities = {}
+    orders = []
     for symbol, warmup, window in histories:
         account = _simulate(strategy, symbol, window, warmup=warmup)
         curves[symbol.canonical] = account["equity_curve"]
         securities[symbol.canonical] = {**account["metrics"], "pending": account["pending"]}
+        if traces is not None:
+            orders.extend({"symbol": symbol.canonical, **order} for order in account["orders"])
     stats, score = score_performance(curves, strategy.initial_cash, benchmark)
+    if traces is not None:
+        traces.append({
+            "phase": phase, "name": strategy.name, "version": strategy.version,
+            "curve": _normalized_curve(curves, strategy.initial_cash, benchmark),
+            "orders": sorted(orders, key=lambda order: (order["date"], order["symbol"])),
+            "metrics": dict(stats["portfolio"]), "excess_return_pp": stats["excess_return_pp"],
+        })
     fills = sum(s["fills"] for s in securities.values())
     return {
         "strategy": strategy.to_dict(), "securities": securities, "fills": fills,
@@ -41,7 +65,7 @@ def _evaluate(strategy, histories, benchmark):
     }, score
 
 
-def _phase(inputs, members, codes, strategies, benchmark, anchor, end):
+def _phase(inputs, members, codes, strategies, benchmark, anchor, end, phase, traces):
     index, source, index_digest = inputs.benchmark(benchmark, anchor, end)
     histories, evidence = [], {}
     for code in codes:
@@ -56,7 +80,8 @@ def _phase(inputs, members, codes, strategies, benchmark, anchor, end):
             raise ValueError("样本边界未与基准对齐")
         histories.append((symbol, bars[:split], bars[split:]))
     # Stable ties follow the canonical (name, version) order, independent of CLI ordering.
-    results, scores = zip(*(_evaluate(strategy, histories, index) for strategy in strategies))
+    results, scores = zip(*(_evaluate(strategy, histories, index, phase, traces)
+                            for strategy in strategies))
     best = min(range(len(strategies)), key=scores.__getitem__)
     return {
         "anchor": anchor, "start": index[1]["date"], "end": end, "sessions": len(index) - 1,
@@ -66,8 +91,11 @@ def _phase(inputs, members, codes, strategies, benchmark, anchor, end):
 
 
 def validate(config: dict, strategies: list[dict], *, train_end: str, end: str,
-             benchmark: str = "000300.SH", data=None) -> dict:
-    """Select once, choose one candidate on training returns, then test once from cash."""
+             benchmark: str = "000300.SH", data=None, traces=None) -> dict:
+    """Choose once on training returns. An empty traces list receives both phases on success."""
+    if traces is not None and (not isinstance(traces, list) or traces):
+        raise ValueError("traces 须传入空列表")
+    collected = [] if traces is not None else None
     plan, factors, members = parse_plan(config)
     candidates = _candidates(strategies)
     if not isinstance(benchmark, str) or benchmark not in BENCHMARKS:
@@ -90,11 +118,13 @@ def validate(config: dict, strategies: list[dict], *, train_end: str, end: str,
         codes = selection["selected"]
         if not codes:
             raise ValueError("没有入选股票，无法开展样本外验证")
-        train, winner = _phase(inputs, members, codes, candidates, benchmark, plan["as_of"], train_end)
+        train, winner = _phase(inputs, members, codes, candidates, benchmark, plan["as_of"], train_end,
+                               "training", collected)
         train["winner"] = {"name": winner.name, "version": winner.version}
         train["frozen_sha256"] = fingerprint([METHOD, selection["run_sha256"], benchmark, train])
         # No holdout bar has participated in the ranking, parameter choice or training P&L.
-        test, _ = _phase(inputs, members, codes, [winner], benchmark, train_end, end)
+        test, _ = _phase(inputs, members, codes, [winner], benchmark, train_end, end,
+                         "out_of_sample", collected)
         if test["benchmark_source"] != train["benchmark_source"]:
             raise ValueError("基准来源发生变化")
         warnings = [
@@ -103,9 +133,12 @@ def validate(config: dict, strategies: list[dict], *, train_end: str, end: str,
             "价格指数未计分红。个股仅计已标记的税前现金分红，超额收益包含口径差异。",
             "只评估一次时间留出。反复查看样本外结果后调参将破坏独立性。",
         ]
-        return {
+        result = {
             "method": "holdout-v1", "engine": METHOD, "benchmark": benchmark,
             "selection": selection, "training": train, "out_of_sample": test,
             "warnings": warnings,
             "run_sha256": fingerprint(["holdout-v1", train["frozen_sha256"], test]),
         }
+        if traces is not None:
+            traces.extend(collected)
+        return result

@@ -183,6 +183,14 @@ def load_job(path: Path) -> dict:
     return job
 
 
+def dated_plan(plan, last, window_days=None):
+    """Keep M5 jobs and workbench screens on the same inclusive calendar window."""
+    dated = {**plan, "as_of": last.isoformat()}
+    if window_days is not None:
+        dated["history_start"] = (last - timedelta(days=window_days - 1)).isoformat()
+    return dated
+
+
 def _execute(job):
     command = job["command"]
     end = job.get("end")
@@ -192,9 +200,7 @@ def _execute(job):
             last = latest_close()
             end = last.isoformat()
             if plan and command != "validate":
-                plan = {**plan, "as_of": end}
-                if "window_days" in job:
-                    plan["history_start"] = (last - timedelta(days=job["window_days"] - 1)).isoformat()
+                plan = dated_plan(plan, last, job.get("window_days"))
             if brief is not None:
                 brief = {**brief, "as_of": end}
 

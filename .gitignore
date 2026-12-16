@@ -13,10 +13,12 @@ node_modules/
 *.pem
 *.key
 
-# Local research deliverables and scratch files
+# All project scratch files live in the repository-root tmp/ directory.
+/tmp/
+
+# Local research deliverables and private runtime state
 /results/
 /data/
-/tmp/
 /logs/
 *.log
 *.sqlite*

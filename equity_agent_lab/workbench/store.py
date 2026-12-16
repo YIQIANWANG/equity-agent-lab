@@ -1,0 +1,58 @@
+"""Local JSON records with atomic compare-and-swap across service workers."""
+import json
+import sqlite3
+from contextlib import closing
+from datetime import datetime, timezone
+from pathlib import Path
+
+
+class Conflict(ValueError):
+    pass
+
+
+def now():
+    return datetime.now(timezone.utc).isoformat()
+
+
+class Store:
+    def __init__(self, root):
+        self.root = Path(root)
+        directory = self.root / "data"
+        directory.mkdir(mode=0o700, exist_ok=True)
+        self.path = directory / "lab.sqlite3"
+        if directory.is_symlink() or self.path.is_symlink():
+            raise ValueError("不允许链接数据库")
+        with closing(sqlite3.connect(self.path)) as conn, conn:
+            conn.execute("""CREATE TABLE IF NOT EXISTS records(
+                kind TEXT, id TEXT, rev INTEGER, updated TEXT, body TEXT,
+                PRIMARY KEY(kind,id))""")
+
+    def find(self, kind, key):
+        with closing(sqlite3.connect(self.path)) as conn:
+            row = conn.execute("SELECT body FROM records WHERE kind=? AND id=?", (kind, key)).fetchone()
+            return json.loads(row[0]) if row else None
+
+    def get(self, kind, key):
+        record = self.find(kind, key)
+        if record is None:
+            raise ValueError("找不到记录")
+        return record
+
+    def all(self, kind):
+        with closing(sqlite3.connect(self.path)) as conn:
+            rows = conn.execute("SELECT body FROM records WHERE kind=? ORDER BY updated DESC,id", (kind,))
+            return [json.loads(row[0]) for row in rows]
+
+    def put(self, kind, key, body, rev=0):
+        record = dict(body, id=key, rev=rev + 1, updated=now())
+        payload = json.dumps(record, ensure_ascii=False, allow_nan=False)
+        with closing(sqlite3.connect(self.path)) as conn, conn:
+            if rev:
+                result = conn.execute("""UPDATE records SET rev=rev+1,updated=?,body=?
+                    WHERE kind=? AND id=? AND rev=?""", (record["updated"], payload, kind, key, rev))
+            else:
+                result = conn.execute("INSERT OR IGNORE INTO records VALUES(?,?,1,?,?)",
+                                      (kind, key, record["updated"], payload))
+            if result.rowcount != 1:
+                raise Conflict("记录已存在或已更新，请刷新后重试")
+        return record

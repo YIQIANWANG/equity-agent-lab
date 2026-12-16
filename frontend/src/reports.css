@@ -1,0 +1,63 @@
+.archive-answer { align-self: flex-start; padding: 5px 9px; margin: -9px 0 0 -9px; font-size: 13px; color: var(--teal); }
+.archive-answer:hover { background: #ecf6f4; }
+.archive-dialog {
+  width: min(540px, calc(100% - 32px)); max-height: calc(100dvh - 40px);
+  padding: 22px 26px; color: var(--ink); border: 1px solid var(--line); border-radius: 18px;
+  box-shadow: 0 18px 80px #1435342b; overscroll-behavior: contain;
+}
+.archive-dialog::backdrop { background: #12292d66; }
+.archive-dialog h2 { margin: 0; font-size: 19px; }
+.archive-dialog fieldset { margin: 0; padding: 0; border: 0; min-width: 0; display: grid; gap: 14px; }
+.archive-dialog label { display: grid; gap: 6px; color: #435d60; font-size: 13px; font-weight: 550; }
+.archive-dialog :is(input:not([type=checkbox]), select, textarea), .reports select {
+  min-width: 0; padding: 8px 10px; font: inherit; font-size: 14px; font-weight: 400;
+  border-radius: 8px; border: 1px solid #d4dedc; color: var(--ink); background: white;
+}
+.archive-dialog :is(input:not([type=checkbox]), select, textarea) { width: 100%; }
+.archive-dialog :is(input, select, textarea):focus, .reports select:focus { outline: 2px solid #73c3b6; }
+.archive-dialog input[readonly] { background: #f4f7f7; }
+.archive-dialog textarea { resize: vertical; line-height: 1.65; }
+.archive-consent { background: #f3f8f6; border-radius: 10px; padding: 12px; }
+.archive-consent label { display: flex; align-items: center; cursor: pointer; color: var(--ink); }
+.archive-consent input { accent-color: var(--teal); width: 16px; height: 16px; margin: 0; }
+.archive-consent p, .archive-hint { font-size: 12px; color: #5e7479; line-height: 1.6; }
+.archive-consent p { margin-top: 5px; }
+.archive-hint { display: flex; justify-content: space-between; gap: 10px; margin-top: -10px; }
+.archive-hint span:last-child { flex: none; }
+.archive-hint.invalid { color: #a33a2e; }
+.archive-actions { display: flex; justify-content: flex-end; gap: 10px; }
+
+.report-grid { display: grid; grid-template-columns: minmax(195px,24%) minmax(0,1fr); gap: 20px; align-items: start; overflow-wrap: anywhere; }
+.reports .report-index { padding: 14px; max-height: 70dvh; overflow-y: auto; }
+.report-index h2 { padding: 6px 9px 14px; }
+.report-index button { width: 100%; display: grid; justify-content: start; text-align: left; padding: 12px; gap: 6px; }
+.report-index button:hover { background: #f6f9f8; }
+.report-index button[aria-pressed=true] { background: #e9f5f1; color: var(--teal); }
+.report-index strong { font-weight: 550; }
+.report-index small { color: var(--muted); }
+.report-body { display: grid; gap: 18px; min-width: 0; }
+.report-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.report-bar h2 { margin-right: auto; }
+.report-bar span { color: var(--muted); }
+.report-excerpt { margin: 24px 0; font-size: 16px; white-space: pre-wrap; line-height: 1.95; }
+.report-evidence, .version-sources > div { background: #f4f8f7; padding: 14px 16px; border-radius: 10px; color: #3d5b59; line-height: 1.65; }
+.report-evidence h3 { display: inline; margin: 0 12px 0 0; font-size: 14px; }
+.report-evidence time { font-size: 13px; }
+.report-evidence p, .version-sources p { margin-top: 4px; }
+.reports details { font-size: 13px; color: #536b70; }
+.reports summary { margin-top: 18px; color: var(--teal); cursor: pointer; }
+.reports dl { display: grid; grid-template-columns: auto minmax(0,1fr); gap: 10px 18px; margin: 16px 0 0; }
+.reports dd { margin: 0; }
+.version-sources { margin: 20px 0 14px; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; font-size: 13px; }
+.version-diff > div { display: grid; grid-template-columns: 18px minmax(0,1fr); line-height: 1.8; white-space: pre-wrap; padding: 6px 12px; }
+.version-diff .added { background: #e6f6ef; color: #196651; }
+.version-diff .removed { background: #fdf0ef; color: #9b3933; }
+@media (max-width: 940px) {
+  .report-grid { grid-template-columns: minmax(0,1fr); gap: 14px; }
+  .reports .report-index { max-height: 180px; }
+}
+@media (max-width: 540px) {
+  .archive-dialog { padding: 16px; }
+  .report-bar h2 { width: 100%; }
+  .version-sources { grid-template-columns: 1fr; }
+}

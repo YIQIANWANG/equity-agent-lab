@@ -4,10 +4,10 @@ import json
 import os
 import re
 import stat
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from dataclasses import asdict
 from pathlib import Path
-from uuid import uuid4
+from tempfile import TemporaryDirectory
 
 from .engines import PriceSummary
 
@@ -53,6 +53,26 @@ def save_analysis(result: dict, directory: Path) -> Path:
     return _write(directory, result["method"], result["run_sha256"], text + "\n")
 
 
+@contextmanager
+def staging_file(destination: Path, prefix: str, payload: bytes):
+    """Stage one atomic publication in a private workspace and clean it on all exits."""
+    root = Path.cwd() / "tmp"
+    if root.is_symlink():
+        raise ValueError("项目临时目录不能是软链接")
+    root.mkdir(mode=0o700, exist_ok=True)
+    # Hard links cannot cross filesystems, e.g. a checkout on an external drive
+    # publishing a per-user LaunchAgent on the system volume.
+    if root.stat().st_dev != destination.stat().st_dev:
+        root = destination
+    with TemporaryDirectory(dir=root, prefix=prefix) as task:
+        staged = Path(task) / "pending.tmp"
+        with open(staged, "xb", opener=lambda name, flags: os.open(name, flags, 0o600)) as output:
+            output.write(payload)
+            output.flush()
+            os.fsync(output.fileno())
+        yield staged
+
+
 def _write(directory: Path, method: str, digest: str, text: str) -> Path:
     if not re.fullmatch(r"[a-z0-9-]+", method) or not re.fullmatch(r"[0-9a-f]{64}", digest):
         raise ValueError("结果类型或指纹无效")
@@ -62,7 +82,7 @@ def _write(directory: Path, method: str, digest: str, text: str) -> Path:
     path = directory / f"{method}-{digest}.json"
     payload = text.replace("\n", os.linesep).encode("utf-8")
     with ExitStack() as cleanup:
-        # Anchor all operations to the opened results directory where supported.
+        # Anchor result lookup and publication to the opened directory where supported.
         root, directory_fd = directory, None
         if os.name == "posix":
             directory_fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
@@ -89,14 +109,9 @@ def _write(directory: Path, method: str, digest: str, text: str) -> Path:
         if reusable():
             return path
         # link publishes a complete inode only if no other writer has claimed the name.
-        staged = root / f".{uuid4().hex}.tmp"
-        with open(staged, "xb", opener=opener) as output:
-            cleanup.callback(os.unlink, staged, dir_fd=directory_fd)
-            output.write(payload)
-            output.flush()
-            os.fsync(output.fileno())
+        staged = cleanup.enter_context(staging_file(directory, "result-", payload))
         try:
-            os.link(staged, target, src_dir_fd=directory_fd, dst_dir_fd=directory_fd)
+            os.link(staged, target, dst_dir_fd=directory_fd)
         except FileExistsError:
             if not reusable():
                 raise

@@ -62,7 +62,7 @@ def price_limits(symbol: Symbol, day: date, reference: Decimal) -> tuple[Decimal
     return max(reference + CENT, upper), max(CENT, min(reference - CENT, lower))
 
 
-def prepare_history(history: dict, suspended_dates: Iterable[str]):
+def prepare_history(history: dict, suspended_dates: Iterable[str], *, minimum_tradable=2):
     if not isinstance(history, dict) or history.get("kind") != "history":
         raise ValueError("需要 query history 默认格式的完整日线")
     symbol = parse_symbol(history.get("symbol"))
@@ -123,7 +123,8 @@ def prepare_history(history: dict, suspended_dates: Iterable[str]):
             previous = close
         values = (opening, high, low, close, volume, dividend, upper, lower)
         inputs.append([day.isoformat(), *(str(v.normalize()) if v is not None else None for v in values)])
-    if sum(not bar.blocked for bar in bars) < 2:
+    # A forward account can be marked from its first day, even on a suspension.
+    if sum(not bar.blocked for bar in bars) < minimum_tradable:
         raise ValueError("回测至少需要两个有效交易日")
     bars.extend(Bar(day, blocked="suspended") for day in gaps)
     bars.sort(key=lambda b: b.day)

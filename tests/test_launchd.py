@@ -98,6 +98,21 @@ class LaunchdTests(unittest.TestCase):
                 schedule(action, self.job, at="00:00")
         self.assertEqual(self.calls, [])
 
+    def test_install_stages_in_project_tmp_only_and_cleans_it(self):
+        link = os.link
+        root = Path.cwd() / "tmp"
+
+        def publish(source, target):
+            self.assertEqual(Path(source).parent.parent, root)
+            self.assertEqual(target, self.path)
+            return link(source, target)
+
+        with patch.object(os, "link", side_effect=publish) as publish_call:
+            schedule("enable", self.job, at="09:07")
+        publish_call.assert_called_once()
+        self.assertEqual(list(root.iterdir()), [])
+        self.assertEqual(list(self.path.parent.iterdir()), [self.path])
+
     def test_idempotent_enable_status_and_disable_after_job_deleted(self):
         self.assertFalse(schedule("status", self.job)["installed"])
         for changed in (True, False):

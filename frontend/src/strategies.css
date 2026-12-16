@@ -1,0 +1,26 @@
+.research {font-size:14px;color:var(--ink);line-height:1.55;overflow-wrap:anywhere}
+.research h1 {font-size:26px}
+.research h2 {font-size:20px;margin:0;letter-spacing:-.4px}
+.research h3 {font-size:15px;margin:16px 0}
+.research .bar {display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:0 0 22px}
+.research .split {display:grid;grid-template-columns:minmax(180px,26%) minmax(0,1fr);gap:20px;align-items:start}
+.research .sheet {background:white;padding:24px;border:1px solid var(--line);border-radius:16px;min-width:0}
+.research button {padding:10px 15px;font-weight:550;font-size:14px}
+.research button.line {border:1px solid var(--line)}
+.research button:not(.primary):hover,.research button[aria-pressed=true] {background:#e8f5f1;color:var(--teal)}
+.research .versions {padding:14px}
+.research .versions h3 {margin:6px 12px 14px;color:var(--muted);font-size:13px}
+.research .versions button {width:100%;justify-content:flex-start;word-break:break-word;text-align:left}
+.research small {margin-left:auto;color:var(--muted)}
+.research .metrics,.research .fields {display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:15px}
+.research .metrics {background:#f4f8f7;border-radius:12px;margin:18px 0;padding:18px;color:var(--muted);font-size:13px}
+.research strong {display:block;font-size:21px;color:var(--ink);font-variant-numeric:tabular-nums}
+.research .rule {display:flex;justify-content:flex-start;gap:22px;align-items:center;width:100%;padding:14px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.research .rule span,.research p {font-size:13px;color:var(--muted)}
+.research p {margin:14px 0 22px}
+.research [role=alert] {color:#a5392c;background:#fff3ef;padding:10px;border-radius:8px}
+.research label {display:grid;gap:6px;font-size:13px;color:#4c676a;margin:12px 0;min-width:0}
+.research :is(input,textarea,select) {padding:10px 12px;color:var(--ink);font:inherit;border:1px solid #cfddda;border-radius:8px;width:100%;min-width:0;background:white}
+.research textarea {font-family:ui-monospace,monospace;resize:vertical;min-height:85px}
+.research :is(input,textarea,select):focus {outline:2px solid #65bda8;outline-offset:1px}
+@media(max-width:760px){.research .split{grid-template-columns:1fr}.research .sheet{padding:16px}.research .versions{max-height:185px;overflow:auto}.research .bar {margin-bottom:14px}.research h1{font-size:23px}}
