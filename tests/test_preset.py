@@ -8,7 +8,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from equity_agent_lab.workbench.preset import build_patch, desktop_gpt
+from equity_agent_lab.workbench.preset import build_patch, desktop_gpt, linked_skills
+from scripts.link_investing import SKILLS, link_skills
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -39,7 +40,7 @@ class PresetTests(unittest.TestCase):
             self.assertNotIn("baseURL", providers["openai"])
             self.assertNotIn("desktop-gpt.mjs", build_patch(ROOT))
 
-    def test_only_project_skills_and_non_desktop_stdio_are_composed(self):
+    def test_only_project_skills_explicit_links_and_non_desktop_stdio_are_composed(self):
         with patch.dict(os.environ, {"EAL_DSH_PATCH": "/untrusted", "API_KEY": "not-a-real-key"}):
             rendered = build_patch(ROOT)
         self.assertEqual(rendered, build_patch(ROOT))
@@ -59,13 +60,63 @@ class PresetTests(unittest.TestCase):
         self.assertEqual(preset["id"], "equity-research")
         plugins = {p["id"]: p for p in preset["plugins"]}
         self.assertEqual(set(plugins), {"persona", "skill-filesystem", "tool-skill", "time-context"})
+        extension = linked_skills(ROOT)
+        roots = [str(ROOT / ".agents/skills")]
+        if extension:
+            roots.append(str(ROOT / ".dsh/skills"))
+        self.assertTrue(set(extension) <= set(SKILLS))
+        self.assertEqual(inserted["equity-research-policy"]["config"], {"investing": extension})
         self.assertEqual(plugins["skill-filesystem"]["config"], {
-            "includeDefaultRoots": False, "customSkillDirs": [str(ROOT / ".agents/skills")], "watch": False})
+            "includeDefaultRoots": False, "customSkillDirs": roots, "watch": False})
         for skill in ("stock-analysis", "strategy-research"):
             self.assertIn(skill, plugins["persona"]["config"]["prefix"])
         self.assertEqual(inserted["mcp-server-equity-lab"]["config"], {
             "serverName": "equity-lab", "transport": "stdio", "command": str(ROOT / ".venv/bin/python"),
             "cwd": str(ROOT), "args": ["-B", "-m", "equity_agent_lab.workbench.mcp"]})
+
+    def test_fresh_checkout_and_only_explicitly_linked_investing_skills(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "project"
+            root.mkdir()
+            for folder in (".agents", "integrations"):
+                (root / folder).symlink_to(ROOT / folder, target_is_directory=True)
+            self.assertEqual(linked_skills(root), [])
+            self.assertNotIn(str(root / ".dsh/skills"), build_patch(root))
+            source = Path(directory) / "personal"
+            for name in SKILLS:
+                item = source / name / "SKILL.md"
+                item.parent.mkdir(parents=True)
+                item.write_text(f"---\nname: {name}\ndescription: fixture\n---\nHello")
+            link_skills(source, root)
+            self.assertEqual(linked_skills(root), sorted(SKILLS))
+            self.assertIn(str(root / ".dsh/skills"), build_patch(root))
+            self.assertNotIn(str(source), build_patch(root))
+            (root / ".dsh/skills" / SKILLS[0]).unlink()
+            self.assertEqual(linked_skills(root), sorted(SKILLS[1:]))
+            (root / ".dsh/skills/unlisted.md").touch()
+            with self.assertRaises(ValueError):
+                build_patch(root)
+
+    def test_reject_wrong_target_frontmatter_or_redirected_skill_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            dest = root / ".dsh/skills"
+            dest.mkdir(parents=True)
+            target = root / SKILLS[1]
+            target.mkdir()
+            entry = target / "SKILL.md"
+            entry.write_text("---\nname: outside\n---\n")
+            link = dest / SKILLS[0]
+            link.symlink_to(target, target_is_directory=True)
+            with self.assertRaises(ValueError):
+                linked_skills(root)
+            link.rename(dest / SKILLS[1])
+            with self.assertRaises(ValueError):
+                linked_skills(root)
+            entry.unlink()
+            entry.symlink_to(ROOT / ".agents/skills/stock-analysis/SKILL.md")
+            with self.assertRaises(ValueError):
+                linked_skills(root)
 
     def test_missing_project_content_never_falls_back_to_standard_preset(self):
         with tempfile.TemporaryDirectory() as directory, self.assertRaises(ValueError):
@@ -77,14 +128,22 @@ class PresetTests(unittest.TestCase):
 import assert from "node:assert/strict";
 import { apply } from "./integrations/dsh/research-policy.mjs";
 const handlers = new Map();
-const names = ["records", "replay", "sample", "strategies"].map(x => "mcp__equity-lab__" + x);
+const quote = {symbol:"600519.SH", scope:"quote"};
+const backtest = {symbol:"000001.SZ", strategy_id:"a".repeat(64), start:"2025-01-06", end:"2025-01-17"};
+const cases = {
+  records:{}, replay:{}, strategies:{}, sample:{mode:"portfolio",strategy_id:"a".repeat(64)},
+  stock_lookup:{name:"贵州茅台"}, stock_research:quote, stock_backtest:backtest,
+};
+const prefix = "mcp__equity-lab__";
+const names = Object.keys(cases).map(x => prefix + x);
 const tools = [...names, "skill"].map(name => ({name}));
 const skills = ["strategy-research", "stock-analysis"].map(name => ({name}));
-apply({
+const ctx = {
   on: (name, callback) => handlers.set(name, callback),
   tools: {getAll: () => tools},
   skills: {list: async () => skills},
-});
+};
+apply(ctx);
 const created = () => handlers.get("agent/created")({ agent: {} });
 await created();
 tools.push({name:"bash"});
@@ -95,18 +154,42 @@ await assert.rejects(created());
 tools.push({name:"skill"});
 skills.push({name:"outside"});
 await assert.rejects(created());
+skills.pop();
 
 const gate = (name, args, prior="allow") => handlers.get("tools/pre-execute")(
   {name, arguments: args}, async () => ({kind:prior})).then(d => d.kind);
 for (const name of ["stock-analysis", "strategy-research"]) {
   assert.equal(await gate("skill", {name}), "allow");
 }
-for (const name of names) {
-  const args = name.endsWith("__sample") ? {mode:"portfolio",strategy_id:"a".repeat(64)} : {};
-  assert.equal(await gate(name, args), "ask");
+for (const [method,args] of Object.entries(cases)) {
+  const name = prefix + method;
+  assert.equal(await gate(name, args), "allow");
   assert.equal(await gate(name, args, "deny"), "deny");
+  assert.equal(await gate(name, args, "ask"), "ask");
   assert.equal(await gate(name, {...args, path:"outside"}), "deny");
 }
+for (const scope of ["overview","quote","history","financials","announcements","news","valuation"]) {
+  assert.equal(await gate(prefix+"stock_research", {scope,symbol:"600519",period:"2024-12-31"}),"allow");
+}
+for (const name of ["", " ", "../other", "https://example.org", "example.org", null, 42]) {
+  assert.equal(await gate(prefix+"stock_lookup", {name}),"deny");
+}
+for (const patch of [{scope:"raw"},{symbol:"sh600519"},{symbol:"600519.SZ"},{start:"2025-02-30"},{period:2023},
+                     {url:"bad"},{symbol:600519},{start:"2025-02-01",end:"2025-01-01"}]) {
+  assert.equal(await gate(prefix+"stock_research", {...quote,...patch}),"deny");
+}
+for (const patch of [{strategy_id:"A".repeat(64)},{save:true},{symbol:"600519.HK"},
+                     {start:"2026-01-01"},{end:"2025-01-00"}]) {
+  assert.equal(await gate(prefix+"stock_backtest", {...backtest,...patch}),"deny");
+}
+const investing = ["investing-valuation", "investing-options"];
+assert.equal(await gate("skill", {name:investing[0]}), "deny");
+assert.throws(() => apply(ctx, {investing:["outside"]}));
+apply(ctx, {investing});
+await assert.rejects(created());
+skills.push(...investing.map(name => ({name})));
+await created();
+for (const name of investing) assert.equal(await gate("skill", {name}), "allow");
 for (const name of ["bash","edit","web_fetch","plugin_manager","mcp__equity-lab__send",
                     "mcp__equity-desktop__stop","mcp__other__records"]) {
   assert.equal(await gate(name, {}), "deny");
@@ -121,4 +204,4 @@ assert.equal(await gate("mcp__equity-lab__sample", {mode:"single",strategy_id:".
                                    env={"PATH": os.defpath}, timeout=10)
         self.assertEqual(completed.returncode, 0, completed.stderr)
         self.assertEqual(completed.stdout, "")
-        self.assertEqual(completed.stderr.strip(), "EAL_POLICY_READY_V1")
+        self.assertEqual(completed.stderr.splitlines(), ["EAL_POLICY_READY_V1"] * 2)

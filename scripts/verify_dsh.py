@@ -41,11 +41,13 @@ export function apply(ctx) {
     }),
     async *stream(id) {
       if (++calls > 2) throw new Error("Unexpected step");
-      if (id === "approval" && calls === 1) {
-        const name = "mcp__equity-lab__records", callId = "test-records";
-        yield {type:"block-start", index:0, blockType:"tool-call"};
-        yield {type:"tool-call-delta", index:0, name, id:callId, argumentsDelta:"{}"};
-        yield {type:"block-end", index:0, block:{type:"tool-call", name, id:callId, arguments:"{}"}};
+      if (id === "research" && calls === 1) {
+        for (const [index, [name, args]] of REQUESTS.entries()) {
+          const callId = "verify-" + index, raw = JSON.stringify(args);
+          yield {type:"block-start", index, blockType:"tool-call"};
+          yield {type:"tool-call-delta", index, name, id:callId, argumentsDelta:raw};
+          yield {type:"block-end", index, block:{type:"tool-call", name, id:callId, arguments:raw}};
+        }
         yield {type:"finish", reason:{kind:"tool-calls"}};
         return;
       }
@@ -62,22 +64,85 @@ export function apply(ctx) {
 """
 
 
-async def turn(resume=None, *, approval=False):
-    events, decisions = [], []
+CASES = {
+    "records": {}, "strategies": {}, "replay": {},
+    "sample": {"strategy_id": "a" * 64, "mode": "single"},
+    "stock_lookup": {"name": "贵州茅台"},
+    "stock_research": {"symbol": "600519.SH", "scope": "overview"},
+    "stock_backtest": {"symbol": "000001.SZ", "strategy_id": "b" * 64,
+                       "start": "2025-01-06", "end": "2025-01-17"},
+}
+
+# Installed only inside the scratch checkout, at the same module path used
+# by the normal MCP client. Never import the HTTP bridge or touch its server.
+MCP = """
+import json, sys
+for line in sys.stdin:
+    msg = json.loads(line)
+    if "id" not in msg:
+        continue
+    method, params = msg["method"], msg.get("params", {})
+    if method == "initialize":
+        result = dict(protocolVersion=params["protocolVersion"], capabilities={"tools": {}},
+                      serverInfo={"name": "offline", "version": "1"})
+    elif method == "tools/list":
+        result = {"tools": [dict(name=name, description="offline", inputSchema={
+            "type": "object", "properties": {k: {"type": "string"} for k in args},
+            "required": list(args), "additionalProperties": False}) for name, args in CASES.items()]}
+    elif method == "tools/call":
+        name = params["name"]
+        if params.get("arguments", {}) != CASES[name]:
+            raise SystemExit(1)
+        result = {"content": [{"type": "text", "text": "offline-ok:" + name}]}
+    elif method == "ping":
+        result = {}
+    else:
+        raise SystemExit(1)
+    print(json.dumps(dict(jsonrpc="2.0", id=msg["id"], result=result)), flush=True)
+"""
+
+
+async def turn(resume=None, *, requests=()):
+    events, decisions, calls, results = [], [], {}, set()
+    original = runtime._Client.event
+    expected = {"verify-" + str(i): request for i, request in enumerate(requests)}
+
+    def observe(client, params):
+        event = params["event"]
+        data = event["data"]
+        if event["type"] == "tool/call":
+            call = data["callId"]
+            request = data["name"], json.loads(data["arguments"])
+            if call in calls or request != expected.get(call):
+                raise ValueError("出现意外的工具请求")
+            calls[call] = request
+        elif event["type"] == "tool/result":
+            message = data["message"]
+            call = message["toolCallId"]
+            name, args = calls[call]
+            if name == "skill":
+                directory = ".dsh" if args["name"].startswith("investing-") else ".agents"
+                file = runtime.ROOT / directory / "skills" / args["name"] / "SKILL.md"
+                marker = file.read_text(encoding="utf-8").partition("\n---\n")[2].strip()
+            else:
+                marker = "offline-ok:" + name.split("__")[-1]
+            if (marker and not message.get("isError") and not data.get("error")
+                    and any(marker in block.get("text", "") for block in message["content"])):
+                results.add(call)
+        return original(client, params)
 
     async def reject(scope):
         decisions.append(scope)
         return False
 
-    os.environ["EAL_DSH_MODEL"] = "approval" if approval else "fixture"
-    await runtime.run("离线协议验证", resume, lambda *event: events.append(event), reject, timeout=30)
+    os.environ["EAL_DSH_MODEL"] = "research" if requests else "fixture"
+    with patch.object(runtime._Client, "event", observe):
+        await runtime.run("离线协议验证", resume, lambda *event: events.append(event), reject, timeout=30)
     sessions = [text for kind, text in events if kind == "session"]
-    expected = [("tool", "mcp__equity-lab__records")] if approval else []
-    expected.extend([("delta", "离线"), ("delta", "固定回复。")])
     if (len(sessions) != 1 or not sessions[0] or resume and sessions[0] != resume
-            or events != [("session", sessions[0]), *expected]
-            or decisions != (["查看本地研究记录列表（只读）"] if approval else [])):
-        raise RuntimeError("DSH 会话、分块或审批结果不符合预期")
+            or [text for kind, text in events if kind == "delta"] != ["离线", "固定回复。"]
+            or decisions or expected != calls or results != set(expected)):
+        raise RuntimeError("DSH 会话、分块或只读工具调用不符合预期")
     return sessions[0]
 
 
@@ -125,16 +190,23 @@ export async function apply(ctx) {
 
 
 async def verify(root, binary):
-    # Only the four project resources used by the real launcher are visible
-    # through the test checkout. No existing home, .env or profile is copied.
-    for name in (".agents/skills", "integrations/dsh", ".venv", "equity_agent_lab"):
+    # No existing home, .env, personal profile or HTTP client is copied.
+    for name in (".agents/skills", "integrations/dsh", ".venv"):
         link = root / name
         link.parent.mkdir(parents=True, exist_ok=True)
         link.symlink_to(ROOT / name, target_is_directory=True)
+    bridge = root / "equity_agent_lab/workbench"
+    bridge.mkdir(parents=True)
+    (bridge.parent / "__init__.py").touch()
+    (bridge / "__init__.py").touch()
+    (bridge / "mcp.py").write_text(f"CASES = {CASES!r}\n" + MCP, encoding="utf-8")
+    extensions = preset.linked_skills(ROOT)
+    requests = [("skill", {"name": name}) for name in ("stock-analysis", "strategy-research", *extensions)]
+    requests.extend(("mcp__equity-lab__" + key, args) for key, args in CASES.items())
     home = root / "empty-home"
     home.mkdir(mode=0o700)
     plugin = root / "fixture.mjs"
-    plugin.write_text(ADAPTER, encoding="utf-8")
+    plugin.write_text("const REQUESTS = " + json.dumps(requests) + ";\n" + ADAPTER, encoding="utf-8")
     rows = [{"id": key, "disabled": True} for key in (
         "llm-deepseek", "llm-deepseek-account", "llm-pi-ai", "web-search-deepseek",
         "web-deepseek-api", "web-fetch-http", "session-title-llm")]
@@ -158,7 +230,12 @@ async def verify(root, binary):
         await check_gpt_reference(root, binary, dict(env, DSH_HOME=str(home), DSH_PRIMARY_RUNTIME=""))
         session = await turn()
         await turn(session)
-        await turn(approval=True)
+        for name in extensions:
+            link = root / ".dsh/skills" / name
+            link.parent.mkdir(exist_ok=True)
+            link.symlink_to((ROOT / ".dsh/skills" / name).resolve(), target_is_directory=True)
+        await turn(requests=requests)
+        print(f"已执行 {2 + len(extensions)} 项 Skill 和 {len(CASES)} 个只读 MCP 替身，无需审批。")
 
 
 def main():
@@ -170,6 +247,9 @@ def main():
     if scratch.is_symlink():
         raise SystemExit("项目 tmp 不能是软链接")
     scratch.mkdir(exist_ok=True)
+    requested = Path(os.environ.get("TMPDIR", "")).resolve()
+    if scratch in requested.parents and requested.is_dir():
+        scratch = requested
     previous = Path.cwd()
     with tempfile.TemporaryDirectory(dir=scratch, prefix="verify-dsh-") as name:
         try:
@@ -179,7 +259,7 @@ def main():
             raise SystemExit("离线 DSH 验证未通过，请核对沙箱和 DSH SDK 版本") from None
         finally:
             os.chdir(previous)
-    print("通过。已禁用全部网络，验证 GPT 凭据隔离、DSH 分块回复、跨进程续聊和 MCP 审批拒绝。")
+    print("通过。已禁用全部网络，验证 GPT 凭据隔离、DSH 分块回复和跨进程续聊。")
 
 
 if __name__ == "__main__":

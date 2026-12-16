@@ -1,16 +1,12 @@
 """Make local investing skills visible to DSH in this checkout only."""
 
 import argparse
+import sys
 from pathlib import Path
 
-SKILLS = (
-    "investing-market-data",
-    "investing-company-research",
-    "investing-industry-research",
-    "investing-valuation",
-    "investing-options",
-    "investing-commodity-futures",
-)
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from equity_agent_lab.workbench.preset import SKILLS
 
 
 def link_skills(source: Path, project: Path) -> int:

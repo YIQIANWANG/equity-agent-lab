@@ -108,6 +108,8 @@ class Chat:
                 self.store.put("sessions", key, dict(row, resume=text), row["rev"])
             elif kind in ("delta", "tool"):
                 stream.emit(kind, text)
+            elif kind == "evidence":
+                stream.emit(kind, text["symbol"], rows=text["rows"], links=text.get("links", []))
 
         async def execute():
             await self.run(content, row.get("resume"), emit, stream.approve)

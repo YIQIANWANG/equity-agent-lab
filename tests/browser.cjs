@@ -9,6 +9,10 @@ async function main() {
     page.setDefaultTimeout(5000)
     const errors = []
     page.on('pageerror', error => errors.push(error.message))
+    await page.route(/^https?:\/\/(?!127\.0\.0\.1:18765\/)/, route => {
+      errors.push('意外访问外部站点')
+      return route.abort()
+    })
     const by = name => page.getByRole('button', { name, exact: true })
     const show = name => page.getByText(name, {exact: false}).last().waitFor()
     await page.goto('http://127.0.0.1:18765/#chat')
@@ -16,6 +20,50 @@ async function main() {
       await page.getByLabel('消息', {exact:true}).fill(text)
       await by('发送').click()
     }
+    await send('数据核对')
+    await show('已核对合成数据')
+    await show('已加载 · investing-market-data')
+    const receipt = page.getByLabel('数据查询结果')
+    for (const label of ['600001.SH', '行情快照已取得', '日线走势需复核', '新闻线索未取得']) {
+      assert((await receipt.textContent()).includes(label))
+    }
+    const log = page.getByRole('log')
+    await log.getByRole('heading', {name:'财务摘要'}).waitFor()
+    await log.getByRole('columnheader', {name:'营业总收入'}).waitFor()
+    await log.getByRole('cell', {name:'1111.52'}).waitFor()
+    for (const label of ['查询策略版本', '查询研究记录', '预览合成回测样本', '复算合成组合样本']) {
+      await log.getByText(label, {exact:true}).waitFor()
+    }
+    const gridWidth = () => receipt.locator('ul').evaluate(ul => getComputedStyle(ul).gridTemplateColumns.split(' ').length)
+    assert.equal(await gridWidth(), 3)
+    for (const [width, cols] of [[540, 2], [360, 1], [1440, 3]]) {
+      await page.setViewportSize({width, height:940})
+      assert.equal(await gridWidth(), cols)
+      assert(await log.evaluate(el => el.scrollWidth <= el.clientWidth))
+    }
+    await log.locator('strong').filter({hasText:'已核对合成数据'}).waitFor()
+    const report = 'https://static.cninfo.com.cn/fixture/report.pdf'
+    const cited = log.getByRole('link', {name:'年报'})
+    assert.equal(await cited.getAttribute('href'), report)
+    assert.equal(await cited.getAttribute('target'), '_blank')
+    assert.equal(await cited.getAttribute('rel'), 'noopener noreferrer')
+    assert.equal(await log.locator('strong a').getAttribute('href'), 'https://finance.eastmoney.com/a/fixture.html')
+    assert.equal(await log.locator('a').count(), 2)
+    assert.equal(await log.locator('img').count(), 0)
+    const plain = await log.textContent()
+    for (const snippet of ['[早于证据]', '[未核实]', '![图片]', '[不可点击]', '<img src=']) {
+      assert(plain.includes(snippet))
+    }
+    await by('归档回答').last().click()
+    const excerpt = await page.getByLabel('最终摘录').inputValue()
+    assert(excerpt.startsWith('### 财务摘要\n|期间|营业总收入|归母净利|加权 ROE|\n'
+      + '|---|---:|---:|---:|\n|样例期|1111.52|120.31|7.58%|\n\n**已核对合成数据**\n[年报](' + report + ')'))
+    await by('关闭归档').click()
+    await send('跨轮引用')
+    await show('[其他轮次]')
+    await log.getByRole('cell', {name:'样本数量'}).waitFor()
+    assert.equal(await log.getByRole('table').count(), 2)
+    assert.equal(await log.locator('a').count(), 2)
     await send('比较策略')
     await show('正在核对样本')
     await by('拒绝').click()
@@ -34,6 +82,7 @@ async function main() {
     await show('已停止')
     await page.reload()
     await show('已允许复算')
+    assert.equal(await log.locator('a').count(), 2)
     const sessions = await page.evaluate(async () => {
       const {token} = await fetch('/api/bootstrap').then(r => r.json())
       const headers = {'X-Lab-Token':token,'Content-Type':'application/json'}

@@ -37,6 +37,7 @@ class SnapshotTests(unittest.TestCase):
     def test_two_sources_and_normalized_units(self):
         result = self.request(tencent(), sina())
         self.assertEqual(result["freshness"], "recent")
+        self.assertEqual(result["price_check"], "matched")
         self.assertEqual(result["age_seconds"], 5)
         self.assertEqual(result["data"]["change_pct"], 10)
         self.assertEqual(result["data"]["volume_lots"], 100)
@@ -47,6 +48,7 @@ class SnapshotTests(unittest.TestCase):
     def test_stale_timestamps_are_excluded(self):
         old = "2025-12-15 10:00:00"
         result = self.request(tencent(old), sina())
+        self.assertEqual(result["price_check"], "single")
         self.assertEqual(result["source"], "sina")
         self.assertEqual(result["data"]["volume_lots"], 100)
         self.assertIn("过期", result["warnings"][0])
@@ -82,6 +84,7 @@ class SnapshotTests(unittest.TestCase):
         result = self.request(tencent(), sina("2026-12-15 10:00:01", "11.01"))
         self.assertEqual(result["source"], "sina")
         self.assertEqual(result["data"]["price"], 11.01)
+        self.assertEqual(result["price_check"], "different_times")
         self.assertIn("不同", result["warnings"][0])
 
     def test_bad_payload_cannot_leak_or_override_good_source(self):

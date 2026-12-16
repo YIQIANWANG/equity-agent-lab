@@ -17,6 +17,31 @@ async def fixture_run(message, resume, emit, approve):
     emit("session", "offline-test")
     emit("delta", "正在核对样本")
     await asyncio.sleep(.2)
+    report = "https://static.cninfo.com.cn/fixture/report.pdf"
+    if message.startswith("数据核对"):
+        emit("delta", f"\n[早于证据]({report})")
+        for tool in ("strategies", "records", "sample", "replay"):
+            emit("tool", "mcp__equity-lab__" + tool)
+        emit("tool", "已加载 · investing-market-data")
+        news = "https://finance.eastmoney.com/a/fixture.html"
+        unsafe = ["https://www.cninfo.com.cn.invalid/report", "http://www.cninfo.com.cn/report",
+                  "https://user@stock.eastmoney.com/report", "javascript:fixture"]
+        emit("evidence", dict(symbol="600001.SH", links=[report, news, *unsafe], rows=[
+            dict(label="行情快照", state="ok", text="已取得"),
+            dict(label="日线走势", state="partial", text="需复核"),
+            dict(label="财务数据", state="ok", text="已取得"),
+            dict(label="估值", state="partial", text="需复核"),
+            dict(label="公司公告", state="ok", text="已取得"),
+            dict(label="新闻线索", state="unavailable", text="未取得")]))
+        emit("delta", "### 财务摘要\n|期间|营业总收入|归母净利|加权 ROE|\n"
+             "|---|---:|---:|---:|\n|样例期|1111.52|120.31|7.58%|\n\n**已核对")
+        emit("delta", f"合成数据**\n[年报]({report}) · **[新闻]({news})**\n"
+                      f"[未核实]({report}?extra) ![图片]({report}) <img src=\"{report}\">\n"
+                      + " ".join(f"[不可点击]({url})" for url in unsafe))
+        return
+    if message.startswith("跨轮引用"):
+        emit("delta", f"[其他轮次]({report})\n\n|指标|数值|\n|---|---|\n|样本数量|79|\n")
+        return
     if "仅根据关联选股记录" in message:
         emit("delta", "已复核合成候选名单")
         return

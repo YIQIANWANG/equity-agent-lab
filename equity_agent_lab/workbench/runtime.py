@@ -10,6 +10,8 @@ from pathlib import Path
 from typing import Optional
 from uuid import uuid4
 
+from .preset import SKILLS
+
 
 _NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.:-]{0,127}")
 # Never infer a safe action from an approval reason, suffix or different server.
@@ -20,6 +22,52 @@ _READ_ONLY = {
     "mcp__equity-lab__sample": "预览策略的合成样本历史验证（不联网、不保存）",
     "mcp__equity-lab__replay": "复算离线合成历史样本（不联网、不保存）",
 }
+_RESEARCH = {
+    "mcp__equity-lab__stock_lookup": "核对证券简称和代码",
+    "mcp__equity-lab__stock_research": "查询公开数据",
+    "mcp__equity-lab__stock_backtest": "验证历史策略",
+}
+_SECTIONS = {"quote": "行情快照", "history": "日线走势", "financials": "财务摘要",
+             "announcements": "公告索引", "news": "新闻线索", "valuation": "静态市盈率",
+             "backtest": "历史回测"}
+_STATES = {"ok": "已取得", "partial": "需复核", "unavailable": "未取得"}
+_ANNOUNCEMENT = re.compile(
+    r"https://(?:static\.cninfo\.com\.cn/finalpage/[0-9]{4}-[0-9]{2}-[0-9]{2}/[0-9]+\.(?i:pdf)"
+    r"|www\.cninfo\.com\.cn/new/disclosure/detail\?stockCode=([0-9]{6})&announcementId=[0-9]+"
+    r"&orgId=[a-zA-Z0-9]+&announcementTime=[0-9]{4}-[0-9]{2}-[0-9]{2})"
+)
+_NEWS = re.compile(r"https://(?:finance|stock|data|fund|bank|money|insurance)\.eastmoney\.com/a/[0-9]{12,24}\.html")
+
+
+def _links(parts, code):
+    for key, pattern in (("announcements", _ANNOUNCEMENT), ("news", _NEWS)):
+        if key not in parts or parts[key]["status"] == "unavailable":
+            continue
+        for item in parts[key]["items"][:12]:
+            url = item.get("url") if isinstance(item, dict) else None
+            if isinstance(url, str) and len(url) <= 320:
+                match = pattern.fullmatch(url)
+                if match and (key == "news" or match[1] in (None, code[:6])):
+                    yield url
+
+
+def _receipt(message, symbol):
+    """Project only fixed status labels, ticker and verified public locators."""
+    try:
+        content = message["content"]
+        report = json.loads(next(block["text"] for block in content if block["type"] == "text"))
+        code = report["symbol"]
+        if (not re.fullmatch(r"[0-9]{6}\.(SH|SZ)", code)
+                or symbol not in (code, code[:6])):
+            return None
+        parts = report["sections"]
+        rows = [dict(label=label, state=parts[key]["status"], text=_STATES[parts[key]["status"]])
+                for key, label in _SECTIONS.items() if key in parts]
+        if rows:
+            return dict(symbol=code, rows=rows, links=list(_links(parts, code)))
+    except (KeyError, TypeError, ValueError, StopIteration, RecursionError):
+        pass
+    return None
 
 
 def _launch(gpt=None):
@@ -65,6 +113,7 @@ class _Client:
         self.emit, self.approve = emit, approve
         self.sequence = 0
         self.completed = False
+        self.calls = {}
 
     async def send(self, **frame):
         line = json.dumps(dict(jsonrpc="2.0", **frame)).encode() + b"\n"
@@ -91,7 +140,33 @@ class _Client:
         kind, data = event["type"], event["data"]
         if kind == "tool/call":
             # Preserve the boundary between answers even for a redacted tool.
-            self.emit("tool", data["name"] if data["name"] in _READ_ONLY else "其他工具")
+            name, key = data["name"], data.get("callId")
+            label = name if name in _READ_ONLY else _RESEARCH.get(name, "其他工具")
+            if key and (name in _RESEARCH or name == "skill"):
+                try:
+                    args = json.loads(data.get("arguments", "{}"))
+                except (ValueError, TypeError, RecursionError):
+                    args = None
+                if isinstance(args, dict):
+                    if name == "skill" and args.get("name") in (*SKILLS, "stock-analysis", "strategy-research"):
+                        self.calls[key] = (name, args["name"])
+                        return
+                    if name in _RESEARCH:
+                        self.calls[key] = (name, args.get("symbol"))
+            self.emit("tool", label)
+        elif kind == "tool/result":
+            message = data.get("message", {})
+            call = self.calls.pop(message.get("toolCallId"), None)
+            if call:
+                name, identifier = call
+                if data.get("error") or message.get("isError"):
+                    self.emit("tool", "工具执行失败，请核对输入和服务状态")
+                elif name == "skill":
+                    self.emit("tool", "已加载 · " + identifier)
+                elif name != "mcp__equity-lab__stock_lookup":
+                    receipt = _receipt(message, identifier)
+                    if receipt:
+                        self.emit("evidence", receipt)
         elif kind == "assistant/message":
             # DSH publishes completed steps. Replay only visible text and only
             # if the packed chunk boundaries reconstruct the public message.

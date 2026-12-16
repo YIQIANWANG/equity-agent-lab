@@ -105,8 +105,11 @@ def quote(symbol: Symbol, *, now=None) -> dict:
         warnings.append("仅一份快照通过校验，尚未独立交叉核实。")
 
     source, latest = max(valid, key=lambda pair: pair[1].timestamp)
+    price_check = "single" if len(valid) == 1 else (
+        "matched" if valid[0][1].price == valid[1][1].price else "different_times")
     return {
         "source": source, "session": stage, "reference_at": reference.isoformat(),
+        "price_check": price_check,
         "source_times": {s: q.timestamp.isoformat() for s, q in valid},
         "freshness": "last_session" if settled else "recent",
         "age_seconds": max(0, int((now - latest.timestamp).total_seconds())),

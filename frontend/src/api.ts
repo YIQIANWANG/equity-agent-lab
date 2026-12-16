@@ -6,7 +6,9 @@ export type Session = {
 export type ChatEvent = {
   seq: number
   turn: string
-  type: 'user' | 'delta' | 'tool' | 'approval' | 'decision' | 'done' | 'cancelled' | 'error'
+  type: 'user' | 'delta' | 'tool' | 'evidence' | 'approval' | 'decision' | 'done' | 'cancelled' | 'error'
+  rows?: {label: string; state: 'ok' | 'partial' | 'unavailable'; text: string}[]
+  links?: string[]
   text: string
   approval_id?: string
 }

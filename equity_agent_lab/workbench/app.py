@@ -17,7 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from ..periodic import list_records, read_record, run_job
 from ..periodic.history import is_synthetic
 from .chat import Chat
-from . import desktop, jobs, paper, reports, validation, watch
+from . import desktop, jobs, paper, reports, stock_research, validation, watch
 from .store import Conflict, Store
 from .context import related
 from .strategies import strategies, create_strategy
@@ -234,6 +234,7 @@ def create_app(root=ROOT, run=None, *, bridge=None):
         return paper.advance(store, key)
 
     validation.register(app, store)
+    stock_research.register(app, store)
     watch.register(app, store)
     reports.register(app, store, chat)
     app.state.scheduler = scheduler

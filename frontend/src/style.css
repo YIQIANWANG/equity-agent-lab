@@ -112,8 +112,32 @@ i { flex: none; background: #159376; width: 7px; height: 7px; border-radius: 50%
 .user { align-self: flex-end; max-width: 85%; background: #e8f3f1; color: #173f3b; padding: 10px 17px; border-radius: 18px 18px 4px 18px; }
 .user:not(:first-child) { margin-top: 12px; }
 .response { color: #213436; }
+.response > * + * { margin-top: 14px; }
+.response h3 { margin: 0; color: var(--ink); font-size: 17px; }
+.response > * + h3 { margin-top: 20px; }
+.response > h3 + p { margin-top: 4px; }
+.response code { padding: 1px 4px; background: #eff5f4; border-radius: 4px; font-size: .87em; }
+.answer-table { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; }
+.answer-table table { border-spacing: 0; width: 100%; font-size: 14px; text-align: right; font-variant-numeric: tabular-nums; }
+.answer-table :is(th, td) { padding: 7px 14px; white-space: nowrap; }
+.answer-table :is(th, td):first-child { text-align: left; }
+.answer-table th { background: #f0f6f5; font-weight: 600; }
+.answer-table td { border-top: 1px solid var(--line); }
+.response strong { font-weight: 650; }
+.response a { color: var(--teal); text-decoration: underline; text-underline-offset: .19em; }
+.response a:hover { color: #08584e; }
 .notice, .approval strong, .problem { display: flex; gap: 9px; align-items: center; }
 .notice { color: var(--muted); font-size: 13px; }
+.notice.tool { overflow-wrap: anywhere; }
+.evidence { background: #f5f9f8; border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; container-type: inline-size; }
+.evidence strong, .evidence li { display: flex; align-items: center; gap: 8px; }
+.evidence strong svg, .evidence .ok { color: var(--teal); }
+.evidence ul { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 22px; margin: 13px 0 0; padding: 0; }
+@container (max-width: 510px) { .evidence ul { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container (max-width: 330px) { .evidence ul { grid-template-columns: 1fr; } }
+.evidence li { justify-content: space-between; font-size: 13px; }
+.evidence .partial { color: #865800; }
+.evidence .unavailable { color: #ae3a2d; }
 .tool, .decision { color: var(--teal); }
 .approval { background: #f7faf9; padding: 16px 18px; border-radius: 14px; border: 1px solid #dbeae6; font-size: 14px; }
 .approval strong { color: var(--teal); margin-bottom: 4px; }

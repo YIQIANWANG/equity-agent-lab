@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
 import {
   Archive, ArrowUp, ChartCandlestick, Check, CircleAlert, FileChartColumn,
   FlaskConical, LoaderCircle, RotateCw,
@@ -9,7 +9,7 @@ import { ContextStrip } from './Results'
 import { ArchiveDialog } from './Reports'
 
 const starters = [
-  { icon: ChartCandlestick, label: '个股分析', text: '分析招商银行（600036.SH）最近一年的走势、最大回撤和主要风险。' },
+  { icon: ChartCandlestick, label: '个股分析', text: '分析贵州茅台，结合行情、走势、财报、公告和新闻，解释估值与主要风险。请注明来源、时点和证据缺口。' },
   { icon: FlaskConical, label: '策略回测', text: '帮我设计一个连跌三天后买入、持有五个交易日的回测方案。' },
   { icon: FileChartColumn, label: '财报解读', text: '对比贵州茅台（600519.SH）最近两年年报的营收、净利润和净资产收益率。' },
 ]
@@ -51,10 +51,90 @@ export function Motif() {
 
 type Chat = ReturnType<typeof useChat>
 
+const toolLabels = new Map([
+  ['mcp__equity-lab__strategies', '查询策略版本'],
+  ['mcp__equity-lab__records', '查询研究记录'],
+  ['mcp__equity-lab__sample', '预览合成回测样本'],
+  ['mcp__equity-lab__replay', '复算合成组合样本'],
+])
+
+const evidenceHosts = new Set([
+  'static.cninfo.com.cn', 'www.cninfo.com.cn',
+  'finance.eastmoney.com', 'stock.eastmoney.com', 'data.eastmoney.com',
+  'fund.eastmoney.com', 'bank.eastmoney.com', 'money.eastmoney.com', 'insurance.eastmoney.com',
+])
+
+function safeEvidenceUrl(raw: string) {
+  if (!/^https:\/\//i.test(raw) || /[\s\\]/.test(raw)) return false
+  try {
+    const url = new URL(raw)
+    return url.protocol === 'https:' && !url.username && !url.password && !url.port && evidenceHosts.has(url.hostname)
+  } catch {
+    return false
+  }
+}
+
+// Keep the source text intact for archiving. HTML, images and unverified links remain text.
+function reply(text: string, sources?: ReadonlySet<string>): ReactNode[] {
+  const nodes: ReactNode[] = []
+  let cursor = 0
+  for (const match of text.matchAll(/(!?)\[([^\[\]\r\n]+)\]\(([^()\s]+)\)|\*\*([^*\r\n]+)\*\*|`([^`\r\n]+)`/g)) {
+    const [raw, image, label, url, bold, code] = match
+    nodes.push(text.slice(cursor, match.index))
+    if (code) nodes.push(<code key={match.index}>{code}</code>)
+    else if (bold) nodes.push(<strong key={match.index}>{reply(bold, sources)}</strong>)
+    else if (!image && sources?.has(url)) {
+      nodes.push(<a key={match.index} href={url} target="_blank" rel="noopener noreferrer">{reply(label)}</a>)
+    } else nodes.push(raw)
+    cursor = match.index + raw.length
+  }
+  nodes.push(text.slice(cursor))
+  return nodes
+}
+
+// Only convert complete, rectangular tables. Keep incomplete stream fragments visible.
+function researchAnswer(text: string, sources?: ReadonlySet<string>) {
+  const lines = text.split(/\r?\n/)
+  const blocks: ReactNode[] = []
+  const row = /^\s*\|.*\|\s*$/
+  const heading = /^#{1,4}\s+(.+)$/
+  for (let at = 0; at < lines.length;) {
+    const i = at++
+    if (!lines[i].trim()) continue
+    const title = lines[i].match(heading)
+    if (title) {
+      blocks.push(<h3 key={i}>{reply(title[1], sources)}</h3>)
+      continue
+    }
+    const table = row.test(lines[i])
+    while (at < lines.length && lines[at].trim() && !heading.test(lines[at])
+      && row.test(lines[at]) === table) at++
+    const group = lines.slice(i, at)
+    if (table && group.length >= 3) {
+      const [headers, separators, ...rows] = group.map(line =>
+        line.trim().slice(1, -1).split('|').map(cell => cell.trim()))
+      if (headers.length === separators.length && separators.every(cell => /^:?-{3,}:?$/.test(cell))
+        && rows.every(row => row.length === headers.length)) {
+        blocks.push(<div className="answer-table" key={i}><table>
+          <thead><tr>{headers.map((cell, j) => <th scope="col" key={j}>{reply(cell, sources)}</th>)}</tr></thead>
+          <tbody>{rows.map((row, k) => <tr key={k}>
+            {row.map((cell, j) => <td key={j}>{reply(cell, sources)}</td>)}
+          </tr>)}</tbody>
+        </table></div>)
+        continue
+      }
+    }
+    blocks.push(<p key={i}>{reply(group.join('\n'), sources)}</p>)
+  }
+  return blocks
+}
+
 function Transcript({ chat }: { chat: Chat }) {
   const feed = useRef<HTMLDivElement>(null)
   const follow = useRef(true)
   const latest = chat.rows.at(-1)
+  // Rebuild in event order so later evidence cannot activate an earlier answer.
+  const sources = new Map<string, Set<string>>()
   const [archive, setArchive] = useState<{ turn: string; answer: string }>()
   useEffect(() => {
     if (feed.current && (follow.current || latest?.type === 'user')) {
@@ -79,7 +159,17 @@ function Transcript({ chat }: { chat: Chat }) {
           }
           return <div key={key} className="notice"><Check />{text || '已完成'}</div>
         }
-        if (type === 'delta') return <div className="response" key={key}>{text}</div>
+        if (type === 'delta') return <div className="response" key={key}>{researchAnswer(text, sources.get(turn))}</div>
+        if (type === 'evidence') {
+          const urls = sources.get(turn) ?? new Set<string>()
+          for (const url of event.links ?? []) if (safeEvidenceUrl(url)) urls.add(url)
+          sources.set(turn, urls)
+          return <section key={key} className="evidence" aria-label="数据查询结果">
+            <strong><ChartCandlestick />{text} · 数据查询结果</strong>
+            <ul>{event.rows?.map(row => <li key={row.label}>{row.label}
+              <span className={row.state}>{row.text}</span></li>)}</ul>
+          </section>
+        }
         if (type === 'approval') {
           const waiting = chat.active === turn && latest === event && !!approval_id
           return <div className="approval" key={key}>
@@ -95,7 +185,7 @@ function Transcript({ chat }: { chat: Chat }) {
         }
         const Icon = type === 'tool' ? Wrench : type === 'decision' ? ShieldCheck
           : type === 'error' ? CircleAlert : Square
-        return <div key={key} className={'notice ' + type}><Icon />{text}</div>
+        return <div key={key} className={'notice ' + type}><Icon />{type === 'tool' ? toolLabels.get(text) ?? text : text}</div>
       })}
       {chat.active && latest?.type !== 'approval' && latest?.type !== 'delta' &&
         <div role="status" className="notice"><LoaderCircle className="spin" />处理中…</div>}
