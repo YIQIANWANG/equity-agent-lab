@@ -68,6 +68,9 @@ def related(store, key):
 
 
 def resolve(store, kind, key):
+    if kind == "brief":
+        from .events import brief_context
+        return brief_context(store, key)
     if kind == "chain":
         from .chains import get_chain
         row = get_chain(store, key)

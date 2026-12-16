@@ -141,9 +141,9 @@ export function Dashboard({ token, sessions, open, go, discuss }: {
 export function ContextStrip({ context, token, open, turn }: {
   context: SessionContext; token: string; open: Open; turn?: ChatEvent
 }) {
-  if (context.kind === 'report' || context.kind === 'thesis' || context.kind === 'chain') {
+  if (context.kind === 'report' || context.kind === 'thesis' || context.kind === 'chain' || context.kind === 'brief') {
     const [section, label] = { report: ['reports', '查看报告'], thesis: ['theses', '查看论点'],
-      chain: ['chains', '查看产业链'] }[context.kind]
+      chain: ['chains', '查看产业链'], brief: ['events/brief', '查看简报'] }[context.kind]
     return <div className="context-strip">
       <button onClick={() => { location.hash = section + '/' + encodeURIComponent(context.id) }}>
         <Files /><strong>{context.label}</strong><span>{label}</span><ArrowUpRight />

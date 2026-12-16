@@ -1,6 +1,6 @@
 .brand { justify-content: flex-start; }
 .menu { display: grid; gap: 4px; margin: 12px 0 8px; }
-@media (max-height: 820px) {
+@media (max-height: 870px) {
   .side { overflow-y: auto; }
   .side .menu button { padding-block: 8px; }
   .side .recent { min-height: 92px; }

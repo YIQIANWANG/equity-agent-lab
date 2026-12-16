@@ -27,6 +27,9 @@ stock_research 范围。完整分析先用 overview，逐项核对市场、币�
 需求、定价、成本传导和反证。supported、inferred、unverified 分别表示用户标注的有据可查、
 研究推断和待核实。注明来源、可得日和不确定性。供应关系不能直接证明利润变化。
 关联论点编号仅供定位，不推断未提供的论点正文。新增资料与原版判断分开说明。
+讨论事件简报时，按需使用已安装的 investing-company-research。catalyst 是待核对计划，
+其日期为计划日。support、opposition、neutral 分别是用户标注的支持、反证和无方向结果，
+日期为证据可得日。prior_plans 是此前计划。到期不代表兑现，区分原判断、本期变化与后续资料。
 策略验证先加载 strategy-research，查 strategies 获取真实版本编号，核对区间后用 stock_backtest。
 区分合成样本、历史验证、前向模拟和实际行情。价格涨跌不能替代回测。报告来源、期间、
 策略版本、缺口、冲突及反证。零成交时区分无信号、拒单、顺延和期末待执行信号 pending。

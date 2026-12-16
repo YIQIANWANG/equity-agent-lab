@@ -68,7 +68,8 @@ class PresetTests(unittest.TestCase):
         self.assertEqual(inserted["equity-research-policy"]["config"], {"investing": extension})
         self.assertEqual(plugins["skill-filesystem"]["config"], {
             "includeDefaultRoots": False, "customSkillDirs": roots, "watch": False})
-        for skill in ("stock-analysis", "strategy-research", "investing-industry-research"):
+        for skill in ("stock-analysis", "strategy-research", "investing-industry-research",
+                      "investing-company-research", "prior_plans"):
             self.assertIn(skill, plugins["persona"]["config"]["prefix"])
         self.assertEqual(inserted["mcp-server-equity-lab"]["config"], {
             "serverName": "equity-lab", "transport": "stdio", "command": str(ROOT / ".venv/bin/python"),
