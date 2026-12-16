@@ -141,11 +141,12 @@ export function Dashboard({ token, sessions, open, go, discuss }: {
 export function ContextStrip({ context, token, open, turn }: {
   context: SessionContext; token: string; open: Open; turn?: ChatEvent
 }) {
-  if (context.kind === 'report' || context.kind === 'thesis') {
-    const thesis = context.kind === 'thesis'
+  if (context.kind === 'report' || context.kind === 'thesis' || context.kind === 'chain') {
+    const [section, label] = { report: ['reports', '查看报告'], thesis: ['theses', '查看论点'],
+      chain: ['chains', '查看产业链'] }[context.kind]
     return <div className="context-strip">
-      <button onClick={() => { location.hash = (thesis ? 'theses/' : 'reports/') + encodeURIComponent(context.id) }}>
-        <Files /><strong>{context.label}</strong><span>{thesis ? '查看论点' : '查看报告'}</span><ArrowUpRight />
+      <button onClick={() => { location.hash = section + '/' + encodeURIComponent(context.id) }}>
+        <Files /><strong>{context.label}</strong><span>{label}</span><ArrowUpRight />
       </button>
     </div>
   }

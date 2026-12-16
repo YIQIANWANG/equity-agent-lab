@@ -2,13 +2,14 @@ import { createRoot } from 'react-dom/client'
 import { useEffect, useState } from 'react'
 import {
   ArrowLeftRight, Blocks, BookOpen, CalendarClock, ChartLine, ChevronRight, CircleAlert, LayoutDashboard, MessageCircle,
-  MessageSquare, NotebookPen, PanelLeft, Plus, RotateCw, Settings2, Star, WalletCards, X,
+  MessageSquare, Network, NotebookPen, PanelLeft, Plus, RotateCw, Settings2, Star, WalletCards, X,
 } from 'lucide-react'
 import { ChatView, Mark } from './Chat'
 import { Dashboard, RecordDetail } from './Results'
 import { Watch } from './Watch'
 import { Reports } from './Reports'
 import { Theses } from './Theses'
+import { Chains } from './Chains'
 import { Jobs } from './Jobs'
 import { Settings } from './Settings'
 import { Paper } from './Paper'
@@ -27,6 +28,7 @@ const pages = [
   { hash: 'watch', name: '股票追踪', icon: Star },
   { hash: 'reports', name: '研究报告', icon: BookOpen },
   { hash: 'theses', name: '投资论点', icon: NotebookPen },
+  { hash: 'chains', name: '产业链研究', icon: Network },
   { hash: 'jobs', name: '定时任务', icon: CalendarClock },
   { hash: 'settings', name: '模型与服务', icon: Settings2 },
 ]
@@ -42,7 +44,8 @@ function App() {
   const watch = hash.match(/^watch\/([a-zA-Z0-9_.-]{1,80})(?:\/([0-9]+))?$/)
   const watchId = watch?.[1]
   const reportId = hash.match(/^reports\/([a-zA-Z0-9_-]{1,80})$/)?.[1]
-  const section = hash.startsWith('theses/') ? 'theses' : reportId ? 'reports' : watchId ? 'watch' : hash
+  const section = hash.startsWith('chains/') ? 'chains' : hash.startsWith('theses/') ? 'theses'
+    : reportId ? 'reports' : watchId ? 'watch' : hash
   const page = pages.find(view => view.hash === section) ?? pages[0]
   const inChat = !record && page.hash === 'chat'
   const approval = active && chat.rows.at(-1)?.type === 'approval'
@@ -126,6 +129,7 @@ function App() {
               : page.hash === 'jobs' && chat.catalog ? <Jobs token={token} open={open} choose={choose} catalog={chat.catalog} />
               : page.hash === 'reports' ? <Reports token={token} id={reportId} discuss={discuss} />
               : page.hash === 'theses' ? <Theses token={token} route={hash} discuss={discuss} />
+              : page.hash === 'chains' ? <Chains token={token} route={hash} discuss={discuss} />
               : page.hash === 'watch' ? <Watch token={token} id={watchId}
                   revision={watch?.[2] ? Number(watch[2]) : undefined} discuss={discuss} />
               : page.hash === 'paper' ? <Paper token={token} />

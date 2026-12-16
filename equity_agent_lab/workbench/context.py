@@ -68,6 +68,11 @@ def related(store, key):
 
 
 def resolve(store, kind, key):
+    if kind == "chain":
+        from .chains import get_chain
+        row = get_chain(store, key)
+        return f'{row["title"]} · 产业链 v{row["version"]}', {
+            k: row[k] for k in ("title", "scope", "version", "updated", "relations")}
     if kind == "thesis":
         from .theses import get_thesis
         row = get_thesis(store, key)

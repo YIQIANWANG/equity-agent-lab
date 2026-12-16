@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { Eye, LoaderCircle, MessageCircle, NotebookPen, Plus, RefreshCw, Star } from 'lucide-react'
+import { Eye, LoaderCircle, MessageCircle, Network, NotebookPen, Plus, RefreshCw, Star } from 'lucide-react'
 import { api } from './api'
 import './watch.css'
 
@@ -202,6 +202,9 @@ export function Watch({ token, id, revision, discuss }: {
                 <h2>{current.symbol}<small>v{current.rev}</small></h2>
                 <button onClick={() => edit('edit')}>编辑</button>
                 <button className="danger" onClick={() => edit('delete')}>删除</button>
+                <button className="quiet" onClick={() => { location.hash = 'chains/company/' + current.symbol }}>
+                  <Network />反查产业链
+                </button>
                 <button className="quiet" onClick={() => { location.hash = 'theses/new/watch/' + current.id + '/' + current.rev }}>
                   <NotebookPen />提炼论点
                 </button>

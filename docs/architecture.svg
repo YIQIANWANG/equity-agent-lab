@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1680" height="1144" viewBox="0 0 1680 1144" role="img" aria-labelledby="title desc" lang="zh-CN">
   <title id="title">Equity Agent Lab · 系统架构</title>
-  <desc id="desc">Web 工作台管理研究会话、模型与任务。桌面端可经移交控制同一会话。FastAPI 按会话和任务绑定的模型调用 DSH，记录用量。追踪和报告可提炼为论点，经人工确认保存，按日期回看或选择版本讨论。业务服务可直接执行 Python 计算，或接受 DSH 经 MCP 发起的只读调用。原始市场数据按需查询。</desc>
+  <desc id="desc">Web 工作台管理研究会话、模型与任务。桌面端可经移交控制同一会话。FastAPI 按会话和任务绑定的模型调用 DSH，记录用量。追踪和报告可提炼为论点，产业链关系关联指定论点版本，支持按公司反查上下游。业务服务可直接执行 Python 计算，或接受 DSH 经 MCP 发起的只读调用。原始市场数据按需查询。</desc>
   <defs>
     <style>
       text { font-family: "PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif; fill:#262932; font-size:21px; text-anchor:middle; }
@@ -44,7 +44,7 @@
       <text class="label" x="840" y="185">Web 工作台 · 主入口</text>
       <text class="sub" x="620" y="217">AI 对话、模型设置与服务状态</text>
       <path d="M840 198 v22" stroke="#adcbc5" stroke-width="1.5"/>
-      <text class="sub" x="1060" y="217">策略验证、个股追踪与投资论点</text>
+      <text class="sub" x="1060" y="217">策略验证、个股追踪与产业链研究</text>
     </g>
     <g id="schedule">
       <rect class="entry" x="1276" y="148" width="352" height="90" rx="13"/>
@@ -87,7 +87,7 @@
       <g>
         <rect class="node" x="1154" y="354" width="220" height="84" rx="10"/>
         <text class="label" x="1264" y="388">研究记忆</text>
-        <text class="sub" x="1264" y="420">追踪、报告与论点</text>
+        <text class="sub" x="1264" y="420">报告、论点与产业链</text>
       </g>
       <g>
         <rect class="node" x="1390" y="354" width="220" height="84" rx="10"/>
@@ -184,7 +184,7 @@
       <g>
         <rect class="node" x="70" y="983" width="220" height="100" rx="10"/>
         <text class="label" x="180" y="1025">SQLite</text>
-        <text class="sub" x="180" y="1057">业务与论点版本</text>
+        <text class="sub" x="180" y="1057">业务与研究版本</text>
       </g>
       <g>
         <rect class="node" x="306" y="983" width="220" height="100" rx="10"/>

@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import {
   ArrowUpRight, BookOpen, CalendarClock, Files, History, MessageCircle,
-  Pencil, Plus, Star, Trash2,
+  Network, Pencil, Plus, Star, Trash2,
 } from 'lucide-react'
 import { api } from './api'
 import './theses.css'
@@ -192,6 +192,9 @@ function Detail({ item, versions, asOf, history, choose, edit, discuss }: {
           : 'v' + item.version + ' 记录的复核日 · ' + item.review_on}</div>
         {!history && <>
           {latest && <button className="quiet" onClick={edit}><Pencil />修订论点</button>}
+          <button className="quiet" onClick={() => { location.hash = 'chains/new/' + item.id }}>
+            <Network />新建产业链
+          </button>
           <button className="action primary" onClick={() => discuss('thesis', item.id)}>
             <MessageCircle />讨论此版本
           </button>

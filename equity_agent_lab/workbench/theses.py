@@ -199,6 +199,17 @@ def _save(store, body):
         raise
 
 
+def visible_theses(store, at, cutoff):
+    # Never reconstruct an earlier judgment from today's watch or a later report.
+    items = []
+    for row in store.all("theses"):
+        saved = _local(row["updated"])
+        if saved <= at and saved.date() <= cutoff:
+            items.append(_public(row))
+    items.sort(key=lambda r: (r["updated"], r["version"]), reverse=True)
+    return items
+
+
 def register(app, store):
     @app.get("/api/theses/draft/{kind}/{key}")
     def draft(kind: Kind, key: Key, version: int = Query(gt=0)):
@@ -214,11 +225,4 @@ def register(app, store):
         cutoff = _day(as_of) if as_of is not None else at.date()
         if cutoff > at.date():
             raise ValueError("回看日期不能晚于上海今天")
-        # Never reconstruct an earlier judgment from today's watch or a later report.
-        items = []
-        for row in store.all("theses"):
-            saved = _local(row["updated"])
-            if saved <= at and saved.date() <= cutoff:
-                items.append(_public(row))
-        items.sort(key=lambda r: (r["updated"], r["version"]), reverse=True)
-        return dict(today=at.date().isoformat(), as_of=cutoff.isoformat(), items=items)
+        return dict(today=at.date().isoformat(), as_of=cutoff.isoformat(), items=visible_theses(store, at, cutoff))
