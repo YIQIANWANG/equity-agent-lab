@@ -173,7 +173,7 @@ function UsagePanel({ items }: { items: Usage[] }) {
       <div className="usage-scroll"><table>
         <thead><tr>{['时间（上海）', '用途', '模型 / 提供方', '结果', '耗时', '输入', '输出', '费用（美元）'].map(s => <th key={s}>{s}</th>)}</tr></thead>
         <tbody>{items.map((row, i) => <tr key={i}>
-          <td>{stamp(row.at)}</td><td>{row.role === 'test' ? '连接测试' : roles[row.role]}</td>
+          <td>{stamp(row.at)}</td><td>{row.role === 'test' ? '连接测试' : row.role === 'review' ? '投研评审' : roles[row.role]}</td>
           <td>{row.model} · {row.provider}</td>
           <td>{states[row.status]}</td><td>{row.duration_ms} ms</td>
           <td>{count(row.input_tokens)}</td><td>{count(row.output_tokens)}</td>

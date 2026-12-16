@@ -92,11 +92,12 @@ class Route:
         return dict(id=self.id, mode=self.mode, provider=self.provider, model=self.model,
                     source=self.source, input_rate=self.spec.input_rate, output_rate=self.spec.output_rate)
 
-    def runner(self, *, probe=False):
+    def runner(self, *, probe=False, review=False):
+        run = partial(runtime.run, probe=probe, **({"review": True} if review else {}))
         if self.mode == "desktop":
-            return partial(runtime.run, probe=probe, gpt=dict(id=self.model, contextWindow=self.spec.contextWindow,
-                                                 maxTokens=self.spec.maxTokens))
-        return partial(runtime.run, probe=probe, route=(self.provider, self.model, self.home))
+            return partial(run, gpt=dict(id=self.model, contextWindow=self.spec.contextWindow,
+                                         maxTokens=self.spec.maxTokens))
+        return partial(run, route=(self.provider, self.model, self.home))
 
 
 class Catalog:
@@ -294,6 +295,8 @@ def register(app, chat, scheduler):
         route = catalog.resolve(body.id)
         if route.source != "user":
             raise ValueError("请在本机配置中维护该模型")
+        if app.state.reviews.uses_model(body.id):
+            raise Conflict("该模型正在执行投研评审")
         if body.id in catalog.defaults.values() or body.id in catalog.testing:
             raise Conflict("请先更换默认模型或等待测试结束")
         if any(j.get("model_id") == body.id for j in catalog.store.all("jobs")):

@@ -1,4 +1,4 @@
-export type SessionContext = { kind: 'strategy' | 'record' | 'watch' | 'report' | 'thesis' | 'chain' | 'brief' | 'lab' | 'pool'; id: string; label: string; rev?: number }
+export type SessionContext = { kind: 'strategy' | 'record' | 'watch' | 'report' | 'thesis' | 'chain' | 'brief' | 'lab' | 'pool' | 'review'; id: string; label: string; rev?: number }
 export type ModelRole = 'chat' | 'stock' | 'strategy' | 'job'
 export type ModelOption = {
   id: string; model: string; provider: string; mode: 'desktop' | 'dsh'
@@ -9,7 +9,7 @@ export type ModelCatalog = {
   desktop: boolean; disabled: boolean
 }
 export type Usage = {
-  model: string; provider: string; role: ModelRole | 'test'
+  model: string; provider: string; role: ModelRole | 'test' | 'review'
   status: 'done' | 'error' | 'cancelled'; at: string; duration_ms: number
   input_tokens: number | null; output_tokens: number | null; cost_usd: number | null; estimated: boolean
 }

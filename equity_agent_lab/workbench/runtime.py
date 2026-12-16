@@ -1,5 +1,6 @@
 """One opt-in DSH sdk-preset stdio process per workbench turn."""
 import asyncio
+import hashlib
 import json
 import os
 import re
@@ -100,9 +101,8 @@ def _launch(gpt=None, route=None):
     return args, env, params
 
 
-async def _monitor(reader, ready, probe=False):
+async def _monitor(reader, ready, marker):
     # Drain diagnostics without relaying sensitive configuration or tool arguments.
-    marker = b"EAL_PROBE_READY_V1" if probe else b"EAL_POLICY_READY_V1"
     while True:
         line = await reader.readline()
         if not line:
@@ -300,12 +300,15 @@ class _Client:
 
 
 async def run(prompt: str, resume: Optional[str], emit, approve, *, timeout=900, gpt=None, route=None,
-              probe=False) -> None:
+              probe=False, review=False) -> None:
     """Run a single user prompt, keeping DSH session history in its own home."""
     if not prompt.strip() or (resume is not None and not _NAME.fullmatch(resume)):
         raise ValueError("无效的 DSH 输入或会话编号")
     if probe and (resume is not None or not re.fullmatch(r"不要调用工具。请仅回复 EAL_[0-9a-f]{8}", prompt)):
         raise ValueError("连通测试只允许新会话中的固定请求")
+    if review and (probe or resume is not None or not prompt.startswith("投研评审：")
+                   or not prompt[len("投研评审："):].strip()):
+        raise ValueError("投研评审只允许新会话中的独立评审请求")
     from .preset import build_patch
     args, env, params = _launch(gpt, route) if gpt or route else _launch()
     root = ROOT / "tmp"
@@ -313,26 +316,33 @@ async def run(prompt: str, resume: Optional[str], emit, approve, *, timeout=900,
         raise ValueError("临时目录不能是软链接")
     root.mkdir(mode=0o700, exist_ok=True)
     with TemporaryDirectory(dir=root, prefix="dsh-") as temp:
-        if probe:
+        if probe or review:
             workspace = Path(temp) / "empty"
             workspace.mkdir()
             params["cwd"] = str(workspace)
         patch = Path(temp) / "research.patch.yml"
-        patch.write_text(build_patch(ROOT, gpt=gpt, probe=probe), encoding="utf-8")
+        digest = hashlib.sha256(prompt.encode()).hexdigest() if review else None
+        patch.write_text(build_patch(ROOT, gpt=gpt, probe=probe, review_sha256=digest), encoding="utf-8")
         env["TMPDIR"] = temp
-        await _execute(args + ["--patch", str(patch)], env, params, prompt, resume, emit, approve, timeout, probe)
+        await _execute(args + ["--patch", str(patch)], env, params, prompt, resume, emit, approve, timeout,
+                       probe=probe, review=review)
 
 
-async def _execute(args, env, params, prompt, resume, emit, approve, timeout, probe=False):
+async def _execute(args, env, params, prompt, resume, emit, approve, timeout, *, probe=False, review=False):
+    async def deny(_):
+        return False
+
+    isolated = probe or review
+    marker = b"EAL_REVIEW_READY_V1" if review else b"EAL_PROBE_READY_V1" if probe else b"EAL_POLICY_READY_V1"
     try:
         process = await asyncio.create_subprocess_exec(
-            *args, env=env, cwd=params["cwd"] if probe else None, start_new_session=True, limit=8 * 1024 * 1024,
+            *args, env=env, cwd=params["cwd"] if isolated else None, start_new_session=True, limit=8 * 1024 * 1024,
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE)
         ready = asyncio.Event()
-        monitor = asyncio.create_task(_monitor(process.stderr, ready, probe))
+        monitor = asyncio.create_task(_monitor(process.stderr, ready, marker))
         try:
-            client = _Client(process, resume or "session-" + uuid4().hex, emit, approve)
+            client = _Client(process, resume or "session-" + uuid4().hex, emit, deny if isolated else approve)
             await asyncio.wait_for(client.turn(params, prompt, resume, ready), timeout)
         finally:
             monitor.cancel()

@@ -1,4 +1,6 @@
 // DSH 0.3.0-rc.2 ToolRuntime hook. Admit only read-only operations with known arguments.
+import { createHash } from "node:crypto";
+
 export const name = "equity-research-policy";
 export const inject = ["tools", "skills"];
 
@@ -55,10 +57,13 @@ function readOnly(name, args, skills) {
     && strategy && date(args.start) && date(args.end) && args.start < args.end;
 }
 
-function probeOnly(ctx) {
+function isolatedTurn(ctx, reviewSha256) {
+  const matches = reviewSha256
+    ? text => text.startsWith("投研评审：") && createHash("sha256").update(text).digest("hex") === reviewSha256
+    : text => /^不要调用工具。请仅回复 EAL_[0-9a-f]{8}$/.test(text);
   ctx.on("agent/created", async ({ agent }) => {
     const skills = await ctx.skills.list({scope: agent, cwd: process.cwd()});
-    if (ctx.tools.getAll(agent).length || skills.length) throw new Error("连通测试不允许工具或 Skill。");
+    if (ctx.tools.getAll(agent).length || skills.length) throw new Error("隔离会话不允许工具或 Skill。");
   });
   ctx.on("tools/pre-execute", async () => denied, true);
   // Check the final envelope before the provider adapter sees it. Even a new
@@ -70,18 +75,21 @@ function probeOnly(ctx) {
         || request.toolHistory?.tools?.length || request.toolHistory?.updates?.length
         || request.messages?.length !== 1 || user?.role !== "user" || user.source?.kind !== "user"
         || user.content?.length !== 1 || block?.type !== "text" || typeof block.text !== "string"
-        || Object.keys(block).length !== 2
-        || !/^不要调用工具。请仅回复 EAL_[0-9a-f]{8}$/.test(block.text)) {
-      throw new Error("连通测试请求与模板不符。");
+        || Object.keys(block).length !== 2 || !matches(block.text)) {
+      throw new Error("隔离请求与已核对的内容不符。");
     }
     sent = true;
     return next();
   }, true);
-  process.stderr.write("EAL_PROBE_READY_V1\n");
+  process.stderr.write(reviewSha256 ? "EAL_REVIEW_READY_V1\n" : "EAL_PROBE_READY_V1\n");
 }
 
-export function apply(ctx, {investing = [], probe = false} = {}) {
-  if (probe) return probeOnly(ctx);
+export function apply(ctx, {investing = [], probe = false, reviewSha256} = {}) {
+  if (reviewSha256 !== undefined
+      && (probe || typeof reviewSha256 !== "string" || !/^[0-9a-f]{64}$/.test(reviewSha256))) {
+    throw new Error("投研评审模式或请求指纹无效。");
+  }
+  if (probe || reviewSha256) return isolatedTurn(ctx, reviewSha256);
   if (!Array.isArray(investing) || !investing.every(name => optionalSkills.has(name))) {
     throw new Error("工作台投资 Skill 清单无效。");
   }

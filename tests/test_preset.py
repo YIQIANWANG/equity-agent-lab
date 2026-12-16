@@ -1,4 +1,5 @@
 """Offline composition checks and a local, model-free Cordis hook harness."""
+import hashlib
 import json
 import os
 import shutil
@@ -8,12 +9,61 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from equity_agent_lab.workbench import runtime
 from equity_agent_lab.workbench.preset import build_patch, desktop_gpt, linked_skills
 from scripts.link_investing import SKILLS, link_skills
 
 
 ROOT = Path(__file__).resolve().parents[1]
 HOOK = ROOT / "integrations/dsh/research-policy.mjs"
+
+
+class ReviewRuntimeTests(unittest.IsolatedAsyncioTestCase):
+    async def test_independent_reviews_require_controlled_prompts_and_fresh_sessions(self):
+        prompt = "投研评审：多头\n核对证据 E1"
+        with patch.object(runtime, "_launch") as launch:
+            for text, resume, probe in ((prompt, "old", False), (prompt, None, True),
+                                        ("不要调用工具。请仅回复 EAL_a1b2c3d4", None, True),
+                                        ("投研评审：  ", None, False), ("一般请求", None, False)):
+                with self.subTest(text=text), self.assertRaises(ValueError):
+                    await runtime.run(text, resume, None, None, review=True, probe=probe)
+            launch.assert_not_called()
+
+    async def test_review_overlay_contains_only_prompt_digest_and_uses_disposable_empty_workspace(self):
+        prompt = "投研评审：空头\n核对证据 E2"
+        digest = hashlib.sha256(prompt.encode()).hexdigest()
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "integrations").symlink_to(ROOT / "integrations", target_is_directory=True)
+            with self.assertRaises(ValueError):
+                build_patch(root, probe=True, review_sha256=digest)
+            with self.assertRaises(ValueError):
+                build_patch(root, review_sha256="invalid")
+
+            async def verify(args, env, params, text, resume, emit, approve, timeout, *, probe, review):
+                self.assertTrue(review)
+                self.assertFalse(probe)
+                self.assertIsNone(resume)
+                self.assertEqual(text, prompt)
+                workspace = Path(params["cwd"])
+                self.assertEqual(workspace.parent, Path(env["TMPDIR"]))
+                self.assertEqual(list(workspace.iterdir()), [])
+                overlay = Path(args[-1]).read_text()
+                self.assertNotIn("空头", overlay)
+                self.assertNotIn("mcp-server-equity-lab", overlay)
+                rows = json.loads(overlay)
+                main = {row["id"]: row for row in rows if "id" in row}
+                inserted = {item["id"]: item for row in rows for item in row.get("insert", [])}
+                self.assertEqual(inserted["equity-research-policy"]["config"], {"reviewSha256": digest})
+                self.assertEqual(inserted["preset-equity-review"]["config"]["plugins"], [])
+                for name in ("agent-instructions", "skill-filesystem", "tool-skill", "mcp-manager", "llm-retry"):
+                    self.assertTrue(main[name]["disabled"])
+
+            with patch.object(runtime, "ROOT", root), patch.object(runtime, "_execute", verify), \
+                    patch.object(runtime, "_launch", return_value=([], {}, {})), \
+                    patch("equity_agent_lab.workbench.preset.linked_skills", side_effect=AssertionError):
+                await runtime.run(prompt, None, None, None, review=True)
+            self.assertEqual(list((root / "tmp").iterdir()), [])
 
 
 class PresetTests(unittest.TestCase):
@@ -149,6 +199,7 @@ class PresetTests(unittest.TestCase):
     def test_native_hooks_gate_tools_and_reject_inventory_drift(self):
         script = """
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { apply } from "./integrations/dsh/research-policy.mjs";
 const handlers = new Map();
 const quote = {symbol:"600519.SH", scope:"quote"};
@@ -241,10 +292,36 @@ for (const invalid of [{tools:[{}]}, {toolHistory:{updates:[{}]}}, {system:"priv
 }
 assert.equal(attempt(), "ok");
 assert.throws(() => attempt());
+
+const text = "投研评审：合成论点";
+const reviewSha256 = createHash("sha256").update(text).digest("hex");
+assert.throws(() => apply(ctx, {probe:true, reviewSha256}));
+assert.throws(() => apply(ctx, {reviewSha256:"invalid"}));
+apply(ctx, {reviewSha256});
+skills.push({name:"stock-analysis"});
+await assert.rejects(created());
+skills.pop();
+tools.push({name:"skill"});
+await assert.rejects(created());
+tools.pop();
+await created();
+assert.equal(await gate("skill", {name:"stock-analysis"}), "deny");
+assert.equal(await gate(prefix+"records", {}), "deny");
+assert.throws(() => attempt());  // A valid probe must not count as a review.
+block.text = text + "未授权内容";
+assert.throws(() => attempt());
+block.text = text;
+for (const invalid of [{tools:[{}]}, {toolHistory:{tools:[{}]}}, {system:"private"},
+  {messages:[message,message]}, {messages:[{...message,content:[block,block]}]}]) {
+  assert.throws(() => attempt(invalid));
+}
+assert.equal(attempt(), "ok");
+assert.throws(() => attempt());
 """
         completed = subprocess.run([shutil.which("node"), "--input-type=module", "-"],
                                    input=script, text=True, capture_output=True, cwd=ROOT,
                                    env={"PATH": os.defpath}, timeout=10)
         self.assertEqual(completed.returncode, 0, completed.stderr)
         self.assertEqual(completed.stdout, "")
-        self.assertEqual(completed.stderr.splitlines(), ["EAL_POLICY_READY_V1"] * 2 + ["EAL_PROBE_READY_V1"])
+        self.assertEqual(completed.stderr.splitlines(), ["EAL_POLICY_READY_V1"] * 2
+                         + ["EAL_PROBE_READY_V1", "EAL_REVIEW_READY_V1"])

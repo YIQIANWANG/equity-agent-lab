@@ -41,14 +41,15 @@ export function apply(ctx) {
     }),
     async *stream(id, request) {
       if (++calls > 2) throw new Error("Unexpected step");
-      if (id === "probe") {
+      if (id === "probe" || id === "review") {
         const [user] = request.messages;
+        const prompt = id === "review" ? "投研评审：合成论点\\n核对证据 E1。" : "不要调用工具。请仅回复 EAL_a1b2c3d4";
         if (calls !== 1 || request.messages.length !== 1 || user.role !== "user"
             || user.content.length !== 1 || user.content[0].type !== "text"
-            || user.content[0].text !== "不要调用工具。请仅回复 EAL_a1b2c3d4"
+            || user.content[0].text !== prompt
             || request.tools?.length || request.system || request.toolHistory?.tools?.length
             || request.toolHistory?.updates?.length || process.cwd() === process.env.HOME) {
-          throw new Error("Probe isolation failed");
+          throw new Error("Unexpected content in isolated turn");
         }
       }
       if (id === "research" && calls === 1) {
@@ -115,7 +116,7 @@ for line in sys.stdin:
 """
 
 
-async def turn(resume=None, *, requests=(), probe=False):
+async def turn(resume=None, *, requests=(), probe=False, review=False):
     events, decisions, calls, results = [], [], {}, set()
     original = runtime._Client.event
     expected = {"verify-" + str(i): request for i, request in enumerate(requests)}
@@ -150,9 +151,13 @@ async def turn(resume=None, *, requests=(), probe=False):
 
     os.environ["EAL_DSH_MODEL"] = "probe" if probe else "research" if requests else "fixture"
     message = "不要调用工具。请仅回复 EAL_a1b2c3d4" if probe else "离线协议验证"
+    if review:
+        os.environ["EAL_DSH_MODEL"] = "review"
+        message = "投研评审：合成论点\n核对证据 E1。"
     reply = ["EA", "L_a1b2c3d4"] if probe else ["离线", "固定回复。"]
     with patch.object(runtime._Client, "event", observe):
-        await runtime.run(message, resume, lambda *event: events.append(event), reject, timeout=30, probe=probe)
+        await runtime.run(message, resume, lambda *event: events.append(event), reject, timeout=30,
+                          probe=probe, review=review)
     sessions = [text for kind, text in events if kind == "session"]
     # Each turn has its own meter, including when the same session is resumed.
     usage = [item for kind, item in events if kind == "usage" and item["input_tokens"] is not None]
@@ -255,9 +260,14 @@ async def verify(root, binary):
             link.parent.mkdir(exist_ok=True)
             link.symlink_to((ROOT / ".dsh/skills" / name).resolve(), target_is_directory=True)
         await turn(requests=requests)
-        (root / "AGENTS.md").write_text("此内容不得进入连通测试。", encoding="utf-8")
+        (root / "AGENTS.md").write_text("此内容不得进入连通测试或投研评审。", encoding="utf-8")
         await turn(probe=True)
         print("模型连通测试仅发送固定短句，未包含上下文、工具或 Skill。")
+        first = await turn(review=True)
+        second = await turn(review=True)
+        if len({session, first, second}) != 3:
+            raise RuntimeError("投研评审复用了其他会话")
+        print("两次投研评审分别使用新会话，仅发送指定评审内容，未包含其他上下文、工具或 Skill。")
         print(f"已执行 {2 + len(extensions)} 项 Skill 和 {len(CASES)} 个只读 MCP 替身，无需审批。")
 
 

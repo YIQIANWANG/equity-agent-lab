@@ -107,7 +107,7 @@ def _research_plugins(root: Path):
     ]
 
 
-def build_patch(root: Path, *, gpt=None, probe=False) -> str:
+def build_patch(root: Path, *, gpt=None, probe=False, review_sha256=None) -> str:
     root = Path(root).resolve()
     hook = root / "integrations/dsh/research-policy.mjs"
     if not hook.is_file():
@@ -115,12 +115,18 @@ def build_patch(root: Path, *, gpt=None, probe=False) -> str:
     disabled = ("preset-standard", "preset-chat", "preset-minimal", "preset-ptc", "preset-cordis",
                 "tool-agent-team", "skill-office", "upstream-skills", "mcp-resources", "hmr",
                 "creation-recommendations", "plugin-recommendations")
-    if probe:
+    isolated = probe or review_sha256 is not None
+    if isolated:
         # Keep the SDK adapter and credential boundary, with no research context.
         disabled += ("mcp-manager", "agent-instructions", "working-directory-context", "schedule",
                      "file-reference-local", "deliverable-file-references", "skill-filesystem",
                      "tool-skill", "session-title-llm", "llm-retry")
-        preset_id, policy, plugins = "equity-probe", {"probe": True}, []
+        if review_sha256 is not None:
+            if probe or not isinstance(review_sha256, str) or not re.fullmatch(r"[0-9a-f]{64}", review_sha256):
+                raise ValueError("投研评审模式或请求指纹无效")
+            preset_id, policy, plugins = "equity-review", {"reviewSha256": review_sha256}, []
+        else:
+            preset_id, policy, plugins = "equity-probe", {"probe": True}, []
     else:
         preset_id = "equity-research"
         policy, plugins = _research_plugins(root)
@@ -131,7 +137,7 @@ def build_patch(root: Path, *, gpt=None, probe=False) -> str:
          "config": {"id": preset_id, "order": 1, "plugins": plugins}},
     ]
     rows = [{"id": key, "disabled": True} for key in disabled]
-    if probe:
+    if isolated:
         rows.append({"id": "system-prompt", "config": {"includeHarnessIdentity": False,
                      "includeRuntimeContext": False, "personaPrefix": "", "personaSuffix": ""}})
     else:
@@ -140,7 +146,7 @@ def build_patch(root: Path, *, gpt=None, probe=False) -> str:
                                     "command": str(root / ".venv/bin/python"), "cwd": str(root),
                                     "args": ["-B", "-m", "equity_agent_lab.workbench.mcp"]}})
     rows.extend([
-        {"id": "sandbox-policy", "config": {"mode": "read-only", **({} if probe else {"workspaceRoot": str(root)})}},
+        {"id": "sandbox-policy", "config": {"mode": "read-only", **({} if isolated else {"workspaceRoot": str(root)})}},
         {"id": "approval", "config": {"policy": "ask"}},
         {"id": "permission", "config": {"defaultPreset": "read-only", "presets": {
             "read-only": {"sandbox": "read-only", "approval": "ask"}}}},

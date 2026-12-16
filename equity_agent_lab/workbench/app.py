@@ -16,7 +16,8 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from ..periodic import list_records, read_record, run_job
 from ..periodic.history import is_synthetic
 from .chat import Chat
-from . import chains, desktop, events, jobs, lab, models, paper, pools, reports, stock_research, theses, validation, watch
+from . import (chains, desktop, events, jobs, lab, models, paper, pools, reports, reviews,
+               stock_research, theses, validation, watch)
 from .store import Conflict, Store
 from .context import related
 from .strategies import strategies, create_strategy
@@ -80,6 +81,7 @@ def create_app(root=ROOT, run=None, *, bridge=None):
     catalog = models.Catalog(store, local=Path(root) == ROOT)
     chat = Chat(store, run, catalog)
     scheduler = jobs.Scheduler(store, chat)
+    panel = reviews.Reviews(chat)
     token = secrets.token_hex(32)
 
     @asynccontextmanager
@@ -93,11 +95,13 @@ def create_app(root=ROOT, run=None, *, bridge=None):
                     yield
                 finally:
                     app.state.desktop_secret = None
+                    await panel.close()
                     await scheduler.close()
                     await chat.close()
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.chat, app.state.store = chat, store
+    app.state.reviews = panel
 
     @app.middleware("http")
     async def local_only(request, call_next):
@@ -234,6 +238,7 @@ def create_app(root=ROOT, run=None, *, bridge=None):
     pools.register(app, store)
     reports.register(app, store, chat)
     theses.register(app, store)
+    reviews.register(app, panel)
     chains.register(app, store)
     events.register(app, store)
     app.state.scheduler = scheduler

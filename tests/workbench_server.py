@@ -9,6 +9,7 @@ from unittest.mock import patch
 import uvicorn
 from paper_fixture import paper_fixture
 from job_fixture import sample_screen
+from review_fixture import review_reply
 
 from equity_agent_lab.workbench.app import create_app
 from equity_agent_lab.periodic import run_job
@@ -17,6 +18,11 @@ from equity_agent_lab.periodic import run_job
 async def fixture_run(message, resume, emit, approve):
     emit("session", "offline-test")
     emit("usage", dict(input_tokens=100, output_tokens=50, cost_usd=None))
+    if message.startswith("投研评审："):
+        assert resume is None
+        await asyncio.sleep(.1)
+        emit("delta", review_reply(message.splitlines()[0].split("：")[1]))
+        return
     if message.startswith("不要调用工具。请仅回复 EAL_"):
         emit("delta", message.split("仅回复 ")[1])
         return
