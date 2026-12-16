@@ -1,4 +1,4 @@
-export type SessionContext = { kind: 'strategy' | 'record' | 'watch' | 'report' | 'thesis' | 'chain' | 'brief' | 'lab' | 'pool' | 'review'; id: string; label: string; rev?: number }
+export type SessionContext = { kind: 'strategy' | 'record' | 'watch' | 'report' | 'thesis' | 'chain' | 'brief' | 'lab' | 'pool' | 'review' | 'retrospective'; id: string; label: string; rev?: number }
 export type ModelRole = 'chat' | 'stock' | 'strategy' | 'job'
 export type ModelOption = {
   id: string; model: string; provider: string; mode: 'desktop' | 'dsh'

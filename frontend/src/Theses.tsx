@@ -195,6 +195,9 @@ function Detail({ item, versions, asOf, history, choose, edit, discuss }: {
           <button className="quiet" onClick={() => { location.hash = 'reviews/new/' + item.id }}>
             <Users />发起评审
           </button>
+          {item.review_on <= asOf && <button className="quiet" onClick={() => {
+            location.hash = 'retrospectives/new/' + item.id
+          }}><History />到期复盘</button>}
           <button className="quiet" onClick={() => { location.hash = 'events/' + item.id }}>
             <CalendarDays />跟踪事件
           </button>

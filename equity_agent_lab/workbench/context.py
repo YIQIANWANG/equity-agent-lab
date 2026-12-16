@@ -68,6 +68,9 @@ def related(store, key):
 
 
 def resolve(store, kind, key):
+    if kind == "retrospective":
+        from .retrospectives import retrospective_context
+        return retrospective_context(store, key)
     if kind == "review":
         from .reviews import review_context
         return review_context(store, key)

@@ -1,0 +1,58 @@
+.retro { container-type: inline-size; overflow-wrap: anywhere; }
+.retro .page-heading { flex-wrap: wrap; }
+.retro a { color: var(--teal); font-size: 13px; text-decoration: none; }
+.retro a:hover { text-decoration: underline; }
+.retro a svg { vertical-align: -3px; margin-inline: 3px; }
+.retro p, .retro small { white-space: pre-wrap; line-height: 1.65; }
+.retro small, .retro-empty { display: block; font-size: 13px; color: #5c7478; }
+.retro-empty { margin-top: 12px; }
+.retro h3 { font-size: 13px; margin: 0 0 6px; font-weight: 550; color: #445d62; }
+.retro .problem { margin: 0; }
+.retro-stack, .retro-pair, .retro-metrics {
+  display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr); gap: 16px; align-content: start;
+}
+.retro-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.retro-line, .retro-filters, .retro .retro-row {
+  display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px;
+}
+.retro-filters { gap: 4px; justify-content: flex-start; }
+.retro-filters button { font-size: 13px; color: #4c6368; padding: 8px 10px; }
+.retro-filters button[aria-pressed=true] { color: #076553; background: #ddf1eb; }
+.retro .retro-row { font-size: 14px; border-top: 1px solid var(--line); padding: 14px 0; color: var(--ink); }
+.retro .retro-row:first-of-type { margin-top: 14px; }
+.retro .retro-row:last-child { padding-bottom: 0; }
+.retro .retro-row:hover { text-decoration: none; color: var(--teal); }
+.retro-row > div, .retro-line > div { flex: 1 1 220px; min-width: 0; }
+.retro-tag { font-size: 12px; font-weight: 550; color: #4b6468; background: #f1f4f5; border-radius: 6px; padding: 4px 8px; }
+.retro-tag.supported { color: #056554; background: #e4f5f0; }
+.retro-tag.refuted { color: #90410c; background: #fff1e5; }
+.retro-block, .retro-metrics { background: #f4f8f7; border-radius: 11px; padding: 15px; }
+.retro-block small { margin-top: 6px; }
+.retro-reference { padding-top: 12px; border-top: 1px solid var(--line); margin-top: 12px; }
+.retro-reference a { display: inline-block; margin-bottom: 5px; }
+.retro-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); font-variant-numeric: tabular-nums; }
+.retro-metrics strong { display: block; font-size: 22px; font-weight: 600; margin-top: 5px; }
+.retro fieldset { padding: 0; margin: 0; border: 0; }
+.retro label { display: grid; gap: 7px; min-width: 0; color: #496165; font-size: 13px; }
+.retro select, .retro input:not([type=checkbox]), .retro textarea {
+  font: inherit; font-size: 14px; width: 100%; min-height: 42px; min-width: 0; color: var(--ink);
+  background: white; border: 1px solid #cfddda; border-radius: 8px; padding: 9px 10px;
+}
+.retro input:not([type=checkbox]):read-only, .retro select:disabled { background: #f5f8f8; }
+.retro textarea { resize: vertical; line-height: 1.65; }
+.retro label.retro-check { display: flex; align-items: center; color: var(--ink); font-size: 14px; cursor: pointer; }
+.retro input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--teal); margin: 0; flex: none; }
+.retro :is(input, select, textarea, a):focus-visible { outline: 2px solid #60ae9d; outline-offset: 2px; }
+@container (max-width: 660px) {
+  .retro-pair, .retro-metrics { grid-template-columns: minmax(0, 1fr); }
+  .retro-metrics > div { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 5px; }
+  .retro-metrics strong { font-size: 18px; margin-top: 0; }
+  .retro-row > div { flex-basis: 100%; }
+  .retro-row > svg { margin-left: auto; }
+  .retro .panel { padding: 16px; }
+  .retro-filters button { padding: 7px 6px; }
+}
+@container (max-width: 420px) {
+  .retro-line .action { width: 100%; }
+  .retro-block { padding: 12px; }
+}
