@@ -64,7 +64,7 @@ function Ledger({ account }: { account: PaperAccount }) {
   </>
 }
 
-export function Paper({ token }: { token: string }) {
+export function Paper({ token, id }: { token: string; id?: string }) {
   const [strategies, setStrategies] = useState<Strategy[]>([])
   const [accounts, setAccounts] = useState<PaperAccount[]>([])
   const [chosen, setChosen] = useState('')
@@ -73,7 +73,8 @@ export function Paper({ token }: { token: string }) {
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState<'loading' | 'create' | 'advance' | null>('loading')
   const [attempt, refresh] = useState(0)
-  const account = accounts.find(item => item.id === selected) ?? accounts[0]
+  const account = id !== undefined ? accounts.find(item => item.id === id)
+    : accounts.find(item => item.id === selected) ?? accounts[0]
   const strategy = strategies.find(item => item.id === chosen)
     ?? strategies.find(item => item.name === 'three-down' && item.version === 1) ?? strategies[0]
 
@@ -101,12 +102,14 @@ export function Paper({ token }: { token: string }) {
     setMessage('')
     try {
       // Activation and settlement boundaries are exclusively decided by the server.
-      const row = creating
-        ? await api<PaperAccount>('paper', token, { strategy_id: strategy.id, symbol })
-        : await api<PaperAccount>('paper/' + encodeURIComponent(account.id) + '/advance', token, {})
+      let row: PaperAccount
+      if (creating) row = await api<PaperAccount>('paper', token, { strategy_id: strategy.id, symbol })
+      else if (account) row = await api<PaperAccount>('paper/' + encodeURIComponent(account.id) + '/advance', token, {})
+      else return
       setAccounts(prev => [row, ...prev.filter(item => item.id !== row.id)])
       setSelected(row.id)
-      setMessage(creating ? '已启用模拟账户' : row.as_of === account.as_of
+      if (id !== undefined && creating && location.hash === '#paper/' + id) location.hash = 'paper/' + row.id
+      setMessage(creating ? '已启用模拟账户' : row.as_of === account?.as_of
         ? '暂无新交易日可结算' : '已更新至 ' + row.as_of)
     } catch (problem) {
       setError(failure(problem))
@@ -128,7 +131,9 @@ export function Paper({ token }: { token: string }) {
         <RefreshCw className={busy === 'loading' ? 'spin' : ''} />刷新账户
       </button>
     </div>
-    <form className="panel paper-form" onSubmit={activate}>
+    {id !== undefined && !account ? !busy && !error && <div role="alert" className="problem">
+      找不到指定的模拟账户。<a href="#paper">返回模拟收益</a>
+    </div> : <form className="panel paper-form" onSubmit={activate}>
       <label>策略版本
         <select aria-label="策略版本" disabled={!!busy} value={strategy?.id ?? ''}
           onChange={event => setChosen(event.target.value)}>
@@ -143,14 +148,17 @@ export function Paper({ token }: { token: string }) {
         {busy === 'create' ? <LoaderCircle className="spin" /> : <Play />}启用模拟
       </button>
       <p>上海时间 15:30 起启用的账户从次日开始。手动更新仅补齐已完成的交易日，不会提交真实委托。</p>
-    </form>
+    </form>}
     {error && <div role="alert" className="problem">{error}</div>}
     {message && <p className="paper-status" role="status">{message}</p>}
     {account ? <div className="panel">
       <div className="paper-toolbar">
         <h2>模拟账户</h2>
         <select aria-label="模拟账户" value={account.id} disabled={!!busy}
-          onChange={e => { setSelected(e.target.value); setMessage(''); setError('') }}>
+          onChange={e => {
+            if (id !== undefined) location.hash = 'paper/' + e.target.value
+            else { setSelected(e.target.value); setMessage(''); setError('') }
+          }}>
           {accounts.map(item => <option key={item.id} value={item.id}>
             {item.symbol}　{label(item)}　{item.start}
           </option>)}
@@ -160,7 +168,7 @@ export function Paper({ token }: { token: string }) {
         </button>
       </div>
       <Ledger key={account.id} account={account} />
-    </div> : !busy && !error && <div className="paper-empty">
+    </div> : id === undefined && !busy && !error && <div className="paper-empty">
       <CalendarClock />选择策略版本并填写证券代码，开始跟踪模拟收益。
     </div>}
   </div>

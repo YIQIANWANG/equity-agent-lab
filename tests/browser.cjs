@@ -254,6 +254,99 @@ async function main() {
     await input('来源定位').fill('内部试验第 1 版')
     await by('保存事件').click()
     await show('完成合成样本复核')
+    const joinPool = async (value, strategy = false) => {
+      await input(strategy ? '触发条件' : '研究价值').fill(value)
+      await input('失效条件').fill('客户集中度上升')
+      await input('已核对入池依据').check()
+      await input('来源定位').fill('合成试验第 1 版')
+      assert(await by('确认入池').isDisabled())
+      await input('已核对入池依据').check()
+      const write = page.waitForResponse(r => r.url().endsWith('/api/pools') && r.request().method() === 'POST')
+      await by('确认入池').click()
+      const { created, item } = await (await write).json()
+      assert(created)
+      await page.waitForURL('**/#pools/' + item.id)
+      await show(value)
+      return item
+    }
+    const endRound = async (invalidate, reason) => {
+      await by(invalidate ? '标记失效' : '移出').click()
+      await input('结束原因').fill(reason)
+      await input('已核对结束原因').check()
+      await by(invalidate ? '确认失效' : '确认移出').click()
+      await by('重新入池').waitFor()
+      await show(reason)
+    }
+    await by('加入候选池').click()
+    assert.equal(await input('证券代码').inputValue(), '600001.SH')
+    const firstRound = await joinPool('跟踪合成收入结构')
+    await by('讨论入池依据').click()
+    await page.getByRole('button',{name:/查看入池记录/}).click()
+    await page.waitForURL('**/#pools/' + firstRound.id)
+    await endRound(false, '原资料已复核')
+    await by('重新入池').click()
+    const nextRound = await joinPool('核实客户分散程度')
+    assert.equal(nextRound.previous_id, firstRound.id)
+    assert.equal(nextRound.version, 2)
+    // Replay exactly the first admission, including subsecond precision.
+    const local = new Date(Date.parse(firstRound.entered_at) + 8 * 3600000).toISOString()
+    await input('回看日期').fill(local.slice(0,10))
+    await input('回看时间').fill(local.slice(11,19) + (firstRound.entered_at.match(/\.\d+/)?.[0] ?? ''))
+    await by('回看名单').click()
+    await show('只读回看')
+    await show('跟踪合成收入结构')
+    for (const text of ['第 2 轮','原资料已复核','讨论入池依据','移出','新增入池','确认关联']) {
+      assert.equal(await page.getByText(text,{exact:true}).count(), 0)
+    }
+    await by('回到当前').click()
+    await show('核实客户分散程度')
+    await by('策略观察池').click()
+    await by('新增入池').click()
+    await input('证券代码').fill('600001.SH')
+    await input('策略版本').selectOption(v)
+    await joinPool('连续下跌三天后复核', true)
+    const observation = page.url()
+    const attachResult = async url => {
+      await by('关联成果').click()
+      const key = url ? url.split('#')[1] :
+        await input('关联目标').locator('option[value^="paper/"]').getAttribute('value')
+      await input('关联目标').selectOption(key)
+      await input('已核对关联目标').check()
+      await by('确认关联').click()
+      const link = page.locator('a[href="#' + key + '"]')
+      await link.waitFor()
+      assert.match(await link.textContent(), /合成样本/)
+      return link
+    }
+    const accountLink = await attachResult()
+    for (const width of [1440,390,320]) {
+      await page.setViewportSize({width,height:900})
+      assert(await page.locator('.page-scroll').evaluate(el => el.scrollWidth <= el.clientWidth))
+    }
+    await page.setViewportSize({width:1440,height:940})
+    await accountLink.click()
+    await page.reload()
+    await show('10,379.72')
+    await page.goto(observation)
+    await endRound(true, '触发条件已失效')
+    await page.reload()
+    await show('触发条件已失效')
+    await accountLink.waitFor()
+    await by('研究候选池').click()
+    await show('核实客户分散程度')
+    await by('新增入池').click()
+    await input('证券代码').fill('600036.SH')
+    await joinPool('核对组合与实验的入选范围')
+    const candidate = page.url()
+    for (const url of [record, labUrl]) {
+      const link = await attachResult(url)
+      await link.click()
+      await page.waitForURL(url)
+      await by(url === record ? '讨论此结果' : '讨论实验').waitFor()
+      await page.goto(candidate)
+      await link.waitFor()
+    }
+    await by('股票追踪').click()
     await by('提炼论点').click()
     const consent = input('已核对假设、证据与复核计划')
     const saveThesis = async (label = '保存论点') => {
@@ -582,7 +675,7 @@ async function main() {
     assert.equal(await jobModel.inputValue(), '')
     assert.equal(await jobModel.evaluate(field => field.validity.valid), false)
     assert.deepEqual(errors, [])
-    console.log('工作台浏览器回放通过，已验证聊天交接、策略组件与冲突、验证、实验室锁定与成本对照、模拟、追踪、报告、论点版本与回看、事件日历与简报、产业链与公司反查、任务、模型切换与服务状态')
+    console.log('工作台浏览器回放通过，已验证聊天交接、策略组件与冲突、验证、实验室锁定与成本对照、模拟、追踪、双池回看与关联、报告、论点版本与回看、事件日历与简报、产业链与公司反查、任务、模型切换与服务状态')
   } catch (e) {
     for (const p of browser.contexts().flatMap(c=>c.pages())) {
       console.log((await p.locator('body').innerText()).slice(-640))

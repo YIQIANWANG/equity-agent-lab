@@ -77,6 +77,8 @@ class Chat:
         if context:
             label, data = resolve(self.store, context["kind"], context["id"])
             context = dict(context, label=label)
+            if context["kind"] == "pool" and role is None:
+                role = "strategy" if data["pool"] == "strategy" else "stock"
             if context["kind"] == "watch" and context.get("rev") != data["rev"]:
                 raise Conflict("请刷新个股资料并确认当前追踪版本")
             if context["kind"] != "watch" and "rev" in context:

@@ -44,6 +44,20 @@ class Store:
                                 (kind, limit))
             return [json.loads(row[0]) for row in rows]
 
+    def snapshot(self, *kinds):
+        """Read related collections in one SQLite snapshot, including identity checks."""
+        snapshot = {kind: [] for kind in kinds}
+        placeholders = ",".join("?" for _ in kinds)
+        with closing(sqlite3.connect(self.path)) as conn:
+            rows = conn.execute(f"SELECT kind,id,rev,updated,body FROM records WHERE kind IN ({placeholders})",
+                                kinds)
+            for kind, key, rev, stamp, payload in rows:
+                row = json.loads(payload)
+                if not isinstance(row, dict) or (row.get("id"), row.get("rev"), row.get("updated")) != (key, rev, stamp):
+                    raise ValueError("记录编号、版本或时间不一致")
+                snapshot[kind].append(row)
+        return snapshot
+
     def put(self, kind, key, body, rev=0):
         """A body factory may validate related records under the same write lock."""
         with closing(sqlite3.connect(self.path)) as conn, conn:
