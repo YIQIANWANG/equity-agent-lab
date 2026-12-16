@@ -6,12 +6,13 @@
 
 ## 现在怎样加载 Agent
 
-### 三种目录，三个职责
+### 项目目录与各自的运行目录
 
 | 位置 | 谁使用 | 内容和版本边界 |
 | --- | --- | --- |
 | 仓库根目录 `equity-agent-lab/` | Desktop 打开的项目、工作台研究会话的工作目录 | [项目说明](../AGENTS.md)、`.agents/skills/`、[预设构造代码](../equity_agent_lab/workbench/preset.py)、[Hook](../integrations/dsh/research-policy.mjs) 和 [MCP 服务](../equity_agent_lab/workbench/mcp.py) 随 Git 维护 |
 | 仓库内 `.dsh/skills/` | 本机链接的可选个人扩展 | 由[链接脚本](../scripts/link_investing.py)按名称建立。链接和外部源码留在本机。缺少个人扩展时仍有两个项目 Skill |
+| 默认的 `~/.dsh/` | [DSH Desktop](https://github.com/deepseek-ai/deepseek-harness/blob/master/apps/desktop/README.zh.md) | 启动时若设置了 `DSH_HOME` 则改用指定目录。桌面端的插件包和配置补丁位于 `$DSH_HOME/profiles/desktop/`，切换项目时仍共用这份配置 |
 | 用户主目录下的 `~/.equity-lab-dsh/` | 工作台在桌面 GPT 模式下启动的 DSH 子进程 | 后端为该子进程设置独立的 `HOME` 和 `DSH_HOME`，放置运行时配置、插件依赖和会话状态。独立模型模式使用 `EAL_DSH_HOME` |
 
 `~` 表示当前系统用户的主目录。创建独立目录的代码在 [runtime.py 的 _launch](../equity_agent_lab/workbench/runtime.py#L74)。工作台复用桌面 GPT 时，[凭据适配器](../integrations/dsh/desktop-gpt.mjs)按限定的名称读取桌面凭据引用。桌面登录状态、插件组合和工作台会话各有自己的加载方式。不要把这几个目录合并，也不要为清理项目临时文件而删除 DSH 会话目录。
@@ -35,7 +36,7 @@
 | 工作台所用 Profile 的补丁 | 下次启动子进程重新合成配置，项目生成的补丁后应用。当前轮次不切换配置，续聊仍受会话恢复规则约束 |
 | 工作台 Python 预设、路由或环境变量 | 更新后重启工作台后端。涉及插件组合或 Loop 时，用新会话验证，再单独验证旧会话恢复 |
 
-当前 [工作台预设](../equity_agent_lab/workbench/preset.py#L112)显式关闭 `hmr`，Skill 文件监听也关闭。[运行时](../equity_agent_lab/workbench/runtime.py#L302)每轮生成临时补丁，启动 `dsh --profile sdk-preset --patch …`，完成后释放进程。续聊通过 `session/resume` 恢复。优点是可以限制单轮进程生命周期、隔离评审和清理故障进程，代价是重复启动和初始化。先测首字延迟与启动耗时，再决定是否需要常驻进程。
+当前 [工作台预设](../equity_agent_lab/workbench/preset.py#L112)显式关闭 `hmr`，Skill 文件监听也关闭。[运行时](../equity_agent_lab/workbench/runtime.py#L302)每轮生成临时补丁，启动 `dsh --profile sdk-preset --patch …`，完成后释放进程。续聊通过 `session/resume` 恢复。这便于隔离评审和清理故障进程，代价是重复启动和初始化。M27 计划为普通研究对话常驻 DSH 进程、复用 MCP 连接，保持评审和首页解读隔离。以现有方式为基准比较首字延迟、连接次数和资源占用。
 
 在隔离目录中用 `--dump-config` 核对过配置合成。单独把 `cordis.patch.yml` 放在仓库根目录、项目 `.dsh/` 或 `agents/`，均未改变本版 `sdk-preset`。生效的用户层位于 `$DSH_HOME/profiles/sdk-preset/cordis.patch.yml`。配置合成只能验证声明，不能证明自定义插件能执行或恢复会话。当前工作台也会拒绝额外的 `EAL_DSH_PATCH`。
 
@@ -108,34 +109,51 @@ flowchart TB
 
 ### 可分发的项目配置
 
-以下目录是拟议约定。**仓库目前没有读取 `config/agents.yml` 的加载器。** 应先从已经存在的 `preset.py` 和 `integrations/dsh/` 复用能力，避免维护两套有效配置。
+M25 让新电脑通过仓库获得完整 Skill，并单独初始化工作台运行目录。M26 再从各角色目录加载预设。以下是目标结构，当前运行方式见[现在怎样加载 Agent](#现在怎样加载-agent)。
 
 ```text
 equity-agent-lab/
-├── .agents/skills/                 已有，项目 Skill
-├── integrations/dsh/               已有，权限 Hook 和凭据适配器
-├── data/dsh-home/                  规划，本机运行状态，Git 忽略
-├── config/agents.yml               规划，角色到预设和 Loop 的映射
-├── agents/
-│   ├── equity-research/            规划，个股研究预设和提示词
-│   └── strategy-research/          规划，策略研究预设和提示词
-└── plugins/loops/                  按需增加，受信任的自定义 Loop
+├── AGENTS.md                       项目工作约定
+├── .agents/skills/                 两个项目 Skill 和六个独立的 investing-* Skill
+├── agents/                         每个角色有 preset.yml 和 prompt.md
+│   ├── investment-assistant/        默认对话入口，投研助手
+│   ├── equity-research/             个股研究
+│   ├── strategy-research/           策略研究
+│   ├── financial-analysis/          财务分析
+│   ├── industry-research/           行业研究
+│   ├── valuation/                   估值
+│   └── risk-review/                 风险评审
+├── integrations/dsh/               适配代码和可共享的 profile.patch.yml
+├── plugins/                        按需增加自定义 loops/ 和 hooks/
+└── data/dsh-home/                  工作台本机运行目录，Git 忽略
+    ├── profiles/sdk-preset/         DSH 初始化的运行配置和插件依赖
+    └── sessions/                    DSH 会话状态
 ```
 
-根目录的 `AGENTS.md` 给出工作约定，`.agents/skills/` 按宿主约定提供 Skill。`agents/` 是项目计划维护的角色定义目录。拟由启动代码读取 `config/agents.yml`，将角色名称映射到受信任的预设和提示词，再由宿主明确登记可调用的子 Agent、工具和权限。只在 `AGENTS.md` 提到子目录不会注册子 Agent。当前五角色评审由[评审服务](../equity_agent_lab/workbench/reviews.py)依次发起独立调用。
+根目录的 `AGENTS.md` 给出工作约定，`.agents/skills/` 提供可独立调用的方法与资源。M26 的工作台加载器按 `agents/*/preset.yml` 发现角色，校验唯一 ID、提示词、工具权限和子 Agent 引用，再向 DSH 注册。角色清单直接来自目录。当前五角色评审仍由[评审服务](../equity_agent_lab/workbench/reviews.py)依次发起独立调用。
 
 `integrations/` 集中放置外部系统适配代码。当前 [desktop-gpt.mjs](../integrations/dsh/desktop-gpt.mjs) 解析允许的桌面凭据引用，[research-policy.mjs](../integrations/dsh/research-policy.mjs) 校验研究工具和权限。两者由工作台加载。可复用的代码随仓库发布，凭据由各自宿主管理。
 
 - **提交到 Git** 的内容包括可共享的预设、提示词、插件源码、依赖锁文件、配置样例、校验脚本和测试。路径以项目根目录为基准解析。样例只说明字段和可选值。
-- **只保存在本机** 的内容包括凭据、个人模型选择、会话、个人 Skill 链接、研究结果和机器绝对路径。保持[忽略规则](../.gitignore)。仓库外的 DSH 主目录无需通过取消忽略来分发。
-- **首次启动目标**是从根目录完成依赖检查、加载共享预设、验证插件和工具清单。缺少个人 Skill 时显示可用范围。缺少模型时保留本地功能并提示配置。Desktop 若要使用相同插件组合，需要明确的宿主安装或加载步骤，不能依赖目录名称触发。
+- **只保存在本机** 的内容包括凭据、个人模型选择、会话、研究结果和机器绝对路径。工作台从共享定义和本机配置初始化运行环境。一个 `sdk-preset` 运行环境可以承载多个角色，无需为每个角色复制一份 `profiles/`。
+- **首次启动目标**是在没有原机目录和个人软链接的干净克隆中完成依赖检查、逐一加载八个 Skill 并运行离线样例。缺少模型凭据时保留本地功能并提示配置。工作台可独立使用，启动时不改动 Desktop 配置。
 - **切换和回退**先在隔离配置中检查插件来源与兼容性，再验证新会话、旧会话恢复、工具限制、取消和计费。保留原预设 ID 和定义供回退，不在执行中的任务里替换 Loop。
+
+### 怎样选择投研 Agent
+
+DSH 的[预设注册表](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/preset/agent-preset-registry/README.zh.md)只接受显式注册的预设，不扫描仓库中的 `agents/`。打开项目根目录确定工作区。选择哪种入口取决于要新建对话还是接续已有研究。
+
+| 目标 | 操作 | 验收方式 |
+| --- | --- | --- |
+| 在工作台新建研究对话（M26 计划） | 默认进入投研助手，也可在首条消息前选择允许直接使用的角色，如个股研究或策略研究 | 对照会话绑定的预设 ID、提示词和实际可用工具，确认角色权限生效 |
+| 在 Desktop 新建独立任务（M26 计划，可选） | 项目将共享定义打包为可安装的 DSH 插件，用户在桌面端[安装并启用](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/client/ui-plugin-manager/README.zh.md)后打开仓库根目录。在新任务首条消息前用模式选择器选择已注册的预设 | 在[设置 → Agent 预设 → 自定义](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/client/ui-agent-preset/README.zh.md)核对配置。验证首轮后预设绑定、换角色新建任务，以及插件未启用时的行为。保留用户原有默认预设 |
+| 用 Desktop 继续工作台已有会话（已有控制入口） | 按[桌面控制说明](../README.md#dsh-运行时和可选桌面扩展)接入控制 MCP，在工作台选择“交给桌面端” | 继续同一会话，由工作台执行研究工具。核对会话归属和历史，避免两个入口重复执行 |
 
 ## 交付顺序与验收
 
 | 顺序 | 范围 | 通过条件 |
 | --- | --- | --- |
-| 1 | 声明式项目配置和启动检查 | 全新克隆且没有个人配置时仍可运行离线样例。接入自己的模型后可验证预设、工具清单及恢复行为 |
+| 1 | M25 至 M27 的迁移、角色选择与常驻运行 | 干净克隆通过离线验证，已有安装可恢复和回退。接入模型后分别验证角色权限、会话移交、连接复用和故障恢复 |
 | 2 | 研究与策略草稿 | 一条请求生成有来源的报告、论点和实验预览。数据缺失有明确提示，不新增正式业务记录 |
 | 3 | 集中审核与可恢复执行 | 未选内容不写入，修改后旧授权失效，断线重试不重复归档。原有页面可打开同一条记录 |
 | 4 | 评审与后续跟踪 | 分别验证模型预算、取消、模拟、调度、到期复核及来源回跳。无授权时不启动额外服务或任务 |
