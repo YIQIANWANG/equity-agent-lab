@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>深度估值卡 · 卡面线框 v0.21（定稿）</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 16px; background: #eef0f3; color: #1a1a1e;
+         font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
+  .note { width: 750px; font-size: 11px; color: #7d838c; line-height: 1.6; margin-bottom: 10px; }
+  .card { width: 750px; background: #fff; border-radius: 16px; overflow: hidden;
+          box-shadow: 0 6px 24px rgba(0,0,0,.08); }
+  .hd { background: linear-gradient(135deg, #1f2430 0%, #2c3444 100%);
+        color: #fff; padding: 22px 26px 20px; }
+  .hd .t { font-size: 26px; font-weight: 700; letter-spacing: .5px; }
+  .hd .c { font-size: 12px; color: #9aa5b5; margin-top: 3px; }
+  .hd .r { display: flex; justify-content: space-between; align-items: flex-end; margin-top: 14px; }
+  .hd .p { font-size: 38px; font-weight: 700; }
+  .hd .p span { font-size: 14px; color: #9aa5b5; font-weight: 400; margin-left: 5px; }
+  .hd .m { font-size: 11.5px; color: #b8c1cf; text-align: right; line-height: 1.7; }
+  .bd { padding: 20px 26px 24px; }
+  .sec { margin-top: 18px; }
+  .sec:first-child { margin-top: 0; }
+  .st { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 700;
+        color: #555; margin-bottom: 10px; }
+  .st .bar { width: 4px; height: 15px; border-radius: 2px; display: inline-block; }
+  .bar.gold { background: #b08a3e; } .bar.blue { background: #4a6fa5; }
+  .bar.gray { background: #8a94a6; } .bar.teal { background: #3f8f7a; } .bar.steel { background: #6b7a8f; }
+  .krow { display: flex; justify-content: space-between; align-items: flex-start; gap: 14px;
+          padding: 10px 0; border-bottom: 1px dashed #e7e9ed; }
+  .krow:last-child { border-bottom: none; }
+  .kl { font-size: 13px; color: #666; }
+  .kl .sub { font-size: 10.5px; color: #a0a4ab; margin-top: 3px; line-height: 1.5; }
+  .kv { font-size: 19px; font-weight: 700; white-space: nowrap; }
+  .kv small { font-size: 11px; color: #8a8f97; font-weight: 400; }
+  .grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+  .tile { background: #f7f8fa; border: 1px solid #e3e6ea; border-radius: 10px; padding: 10px 12px; }
+  .tile .tl { font-size: 11px; color: #888; }
+  .tile .tv { font-size: 17px; font-weight: 700; margin-top: 3px; }
+  .tile .ts { font-size: 9.5px; color: #a0a4ab; margin-top: 2px; line-height: 1.4; }
+  .grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
+  .res { background: #f7f8fa; border: 1px solid #e3e6ea; border-radius: 10px; padding: 10px 12px; }
+  .res .h { font-size: 11.5px; color: #888; }
+  .res .n { font-size: 20px; font-weight: 700; margin-top: 2px; }
+  .res .u { font-size: 10.5px; color: #8a8f97; margin-top: 1px; }
+  .res .klines { margin-top: 7px; }
+  .kvline { display: flex; justify-content: space-between; gap: 8px;
+            font-size: 10.5px; color: #8a8f97; line-height: 1.75; }
+  .kvline b { color: #60656d; font-weight: 600; white-space: nowrap; }
+  .gridnote { font-size: 10px; color: #a0a4ab; margin-top: 8px; line-height: 1.6; }
+  .qgrid { display: grid; grid-template-columns: 320px 1fr; gap: 10px; align-items: stretch; }
+  .qcard { background: #f7f8fa; border: 1px solid #e3e6ea; border-radius: 10px; padding: 12px 14px;
+           display: flex; flex-direction: column; }
+  .qh { display: flex; align-items: center; justify-content: space-between; gap: 8px;
+        font-size: 11.5px; color: #888; }
+  .qh b { font-size: 14px; color: #1a1a1e; }
+  .badge { font-size: 10px; padding: 2px 8px; border-radius: 999px; font-weight: 600; }
+  .badge.low { background: #e9f5ee; color: #1f7a4d; border: 1px solid #bfe3cf; }
+  .qs { font-size: 10px; color: #a0a4ab; margin-top: auto; padding-top: 8px; line-height: 1.55; }
+  .qbody { display: flex; justify-content: center; padding-top: 2px; }
+  .tlist { margin-top: 4px; flex: 1 1 auto; display: flex; flex-direction: column; }
+  .trow { flex: 1 1 0; display: flex; justify-content: space-between; align-items: center;
+          border-bottom: 1px dashed #e7e9ed; font-size: 12.5px; color: #5f646c; }
+  .trow:last-child { border-bottom: none; }
+  .trow .ts { font-size: 11.5px; font-weight: 600; }
+  .ts.ok { color: #1f7a4d; }
+  .ts.hit { color: #a12d2d; }
+  .axis { position: relative; height: 84px; background: #f6f7f9; border-radius: 10px; }
+  .axis .line { position: absolute; left: 2.5%; right: 2.5%; top: 40px; height: 2px; background: #d3d7dd; }
+  .mk { position: absolute; top: 0; transform: translateX(-50%); width: 84px; height: 84px; text-align: center; }
+  .mk .dot { position: absolute; left: 50%; transform: translateX(-50%); }
+  .mk .lbl { position: absolute; left: 50%; transform: translateX(-50%); white-space: nowrap;
+             font-size: 10.5px; color: #555; }
+  .mk .lbl b { font-weight: 700; color: #1a1a1e; }
+  .tri { width: 0; height: 0; border-left: 5px solid transparent; border-right: 5px solid transparent;
+         border-bottom: 9px solid #b08a3e; background: transparent; }
+  .circ { width: 9px; height: 9px; border-radius: 50%; background: #4a6fa5; }
+  .hollow { width: 10px; height: 10px; border-radius: 50%; border: 2px solid #8a94a6; background: #fff; }
+  .vline { width: 2px; height: 32px; background: #1a1a1e; border-radius: 1px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 14px; align-items: center;
+            font-size: 10.5px; color: #8a8f97; margin-top: 9px; }
+  .legend .lg { display: inline-flex; align-items: center; gap: 5px; }
+  .legend .lg i { display: inline-block; position: static; transform: none; }
+  .legend .lg .tri { border-left-width: 4px; border-right-width: 4px; border-bottom-width: 7px; }
+  .legend .lg .circ { width: 7px; height: 7px; }
+  .legend .lg .hollow { width: 8px; height: 8px; border-width: 1.5px; }
+  .legend .lg .vline { width: 2px; height: 12px; }
+  .ft { padding: 13px 26px 16px; background: #f7f8fa; border-top: 1px solid #eee;
+        font-size: 10px; color: #b0b3b8; line-height: 1.6; }
+</style>
+</head>
+<body>
+<div class="note">线框基线 v0.21（定稿，2026-10-17 方木确认）｜ 结构示意，非成品渲染器 ｜ 数字为宁德存档值：现价 277.00（10-16）；DCF 参数按 9-30 锚；正式出卡统一快照后重算</div>
+
+<div class="card">
+  <div class="hd">
+    <div class="t">宁德时代</div>
+    <div class="c">300750.SZ · 深度估值卡</div>
+    <div class="r">
+      <div class="p">277.00<span>CNY</span></div>
+      <div class="m">2026-10-16 ｜ 整体市值 12,817 亿<br>金额单位：亿元 ｜ 总股本 46.27 亿股</div>
+    </div>
+  </div>
+
+  <div class="bd">
+    <div class="sec">
+      <div class="st"><span class="bar steel"></span>基础指标</div>
+      <div class="grid4">
+        <div class="tile"><div class="tl">TTM PE</div><div class="tv">15.1</div><div class="ts">归母口径</div></div>
+        <div class="tile"><div class="tl">PB</div><div class="tv">3.4</div><div class="ts">最新报告期</div></div>
+        <div class="tile"><div class="tl">ROA（TTM）</div><div class="tv">7.5%</div><div class="ts">归母净利/期末总资产</div></div>
+        <div class="tile"><div class="tl">周期属性</div><div class="tv">弱周期</div><div class="ts">门槛不调整</div></div>
+      </div>
+    </div>
+
+    <div class="sec">
+      <div class="st"><span class="bar gold"></span>财务核心指标</div>
+      <div class="krow">
+        <div class="kl">股东穿透回报率<div class="sub">基于精算现金回报/现价（实效性门槛 3.65%）</div></div>
+        <div class="kv">2.03%</div>
+      </div>
+      <div class="krow">
+        <div class="kl">可持续经营盈利<div class="sub">正常化·2021–2025 跨周期均值</div></div>
+        <div class="kv">697.43 <small>亿元/年</small></div>
+      </div>
+      <div class="krow">
+        <div class="kl">显性期<div class="sub">DCF 成长证据下沿，18% → 永续 2%</div></div>
+        <div class="kv">5 <small>年</small></div>
+      </div>
+    </div>
+
+    <div class="sec">
+      <div class="st"><span class="bar blue"></span>三模型结果</div>
+      <div class="grid3">
+        <div class="res">
+          <div class="h">① 股东穿透回报</div>
+          <div class="n">154.08</div>
+          <div class="u">门槛价（元/股）</div>
+          <div class="klines">
+            <div class="kvline"><span>股息支付率</span><b>50%</b></div>
+            <div class="kvline"><span>注销回购</span><b>0（近3年均值）</b></div>
+          </div>
+        </div>
+        <div class="res">
+          <div class="h">② 盈利能力价值</div>
+          <div class="n">213.95</div>
+          <div class="u">EPV（元/股）</div>
+          <div class="klines">
+            <div class="kvline"><span>成长性溢价</span><b>+29%</b></div>
+            <div class="kvline"><span>隐含资本化率</span><b>6.93%</b></div>
+          </div>
+        </div>
+        <div class="res">
+          <div class="h">③ 成长定价 DCF</div>
+          <div class="n">318</div>
+          <div class="u">每股（5年版，元）</div>
+          <div class="klines">
+            <div class="kvline"><span>WACC（加权平均资本成本）</span><b>11.68%</b></div>
+            <div class="kvline"><span>g（永续增长率）</span><b>2%</b></div>
+          </div>
+        </div>
+      </div>
+      <div class="gridnote">① 注：注销回购取近 3 个完整财年已完成的均值；2026-07 起 200–400 亿注销式回购执行中（截至 9/24 约 31 亿），属 FY2026 窗口外、未计入。</div>
+    </div>
+
+    <div class="sec">
+      <div class="st"><span class="bar teal"></span>质量体检</div>
+      <div class="qgrid">
+        <div class="qcard">
+          <div class="qh"><span>穿透回报外推可信度</span><span><b>中</b></span></div>
+          <div class="qbody">
+            <svg viewBox="0 0 280 190" width="280" height="190" role="img" aria-label="外推可信度雷达（5维）">
+              <polygon points="150,33 208.966,75.841 186.443,145.159 113.557,145.159 91.034,75.841" fill="none" stroke="#dfe2e6" stroke-width="1"/>
+              <polygon points="150,53.667 189.310,82.227 174.298,128.440 125.702,128.440 110.690,82.227" fill="none" stroke="#e6e9ed" stroke-width="1"/>
+              <polygon points="150,74.333 169.655,88.613 162.149,111.720 137.851,111.720 130.345,88.613" fill="none" stroke="#eceef1" stroke-width="1"/>
+              <line x1="150" y1="95" x2="150" y2="33" stroke="#e6e9ed"/>
+              <line x1="150" y1="95" x2="208.966" y2="75.841" stroke="#e6e9ed"/>
+              <line x1="150" y1="95" x2="186.443" y2="145.159" stroke="#e6e9ed"/>
+              <line x1="150" y1="95" x2="113.557" y2="145.159" stroke="#e6e9ed"/>
+              <line x1="150" y1="95" x2="91.034" y2="75.841" stroke="#e6e9ed"/>
+              <polygon points="150,74.333 189.310,82.227 186.443,145.159 125.702,128.440 91.034,75.841" fill="rgba(74,111,165,.18)" stroke="#4a6fa5" stroke-width="2"/>
+              <circle cx="150" cy="74.333" r="2.5" fill="#4a6fa5"/>
+              <circle cx="189.310" cy="82.227" r="2.5" fill="#4a6fa5"/>
+              <circle cx="186.443" cy="145.159" r="2.5" fill="#4a6fa5"/>
+              <circle cx="125.702" cy="128.440" r="2.5" fill="#4a6fa5"/>
+              <circle cx="91.034" cy="75.841" r="2.5" fill="#4a6fa5"/>
+              <text x="150" y="21" text-anchor="middle" font-size="10" fill="#666">收入稳定性</text>
+              <text x="214" y="74" text-anchor="start" font-size="9.5" fill="#666">利润稳定性</text>
+              <text x="190" y="162" text-anchor="middle" font-size="9.5" fill="#666">利润现金含量</text>
+              <text x="110" y="162" text-anchor="middle" font-size="9.5" fill="#666">经营模式稳定性</text>
+              <text x="88" y="70" text-anchor="end" font-size="9" fill="#666">经营杠杆稳定性</text>
+            </svg>
+          </div>
+          <div class="qs">内圈低 → 外圈高</div>
+        </div>
+
+        <div class="qcard">
+          <div class="qh"><span>价值陷阱</span><span class="badge low">0/5 命中 · 低</span></div>
+          <div class="tlist">
+            <div class="trow"><span>现金趋势</span><span class="ts ok">✓ 未命中</span></div>
+            <div class="trow"><span>护城河</span><span class="ts ok">✓ 未命中</span></div>
+            <div class="trow"><span>行业衰退</span><span class="ts ok">✓ 未命中</span></div>
+            <div class="trow"><span>分配意愿</span><span class="ts ok">✓ 未命中</span></div>
+            <div class="trow"><span>管理层</span><span class="ts ok">✓ 未命中</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="sec">
+      <div class="st"><span class="bar gray"></span>目标价位</div>
+      <div class="axis">
+        <div class="line"></div>
+        <div class="mk" style="left:8.0%"><span class="dot tri" style="top:35px"></span><span class="lbl" style="top:52px">154 <b>①</b></span></div>
+        <div class="mk" style="left:28.0%"><span class="dot circ" style="top:36px"></span><span class="lbl" style="top:52px">214 <b>②</b></span></div>
+        <div class="mk" style="left:37.3%"><span class="dot hollow" style="top:35px"></span><span class="lbl" style="top:52px">242</span></div>
+        <div class="mk" style="left:49.0%"><span class="dot vline" style="top:24px"></span><span class="lbl" style="top:6px"><b>277 现价</b></span></div>
+        <div class="mk" style="left:62.7%"><span class="dot hollow" style="top:35px"></span><span class="lbl" style="top:52px">318</span></div>
+        <div class="mk" style="left:73.3%"><span class="dot hollow" style="top:35px"></span><span class="lbl" style="top:52px">350</span></div>
+        <div class="mk" style="left:90.0%"><span class="dot hollow" style="top:35px"></span><span class="lbl" style="top:52px">400</span></div>
+      </div>
+      <div class="legend">
+        <span class="lg"><i class="tri"></i>① 资格线</span>
+        <span class="lg"><i class="circ"></i>② 底盘</span>
+        <span class="lg"><i class="hollow"></i>③ DCF 情景（显性期 0/3/5/7/10 年）</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="ft">来源：腾讯行情（2026-10-16）／宁德时代年报·中报／中债·美债收益率当日值（占位示意）｜模型演算，非预测，不构成投资建议</div>
+</div>
+</body>
+</html>

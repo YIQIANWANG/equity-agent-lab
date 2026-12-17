@@ -10,6 +10,7 @@ from uuid import uuid4
 from .store import Conflict
 from .context import prompt, resolve
 from .models import Catalog, record
+from . import agents, tasks, drafts, experiments
 
 
 @dataclass
@@ -52,6 +53,9 @@ class Chat:
         self.store, self.run = store, run
         self.catalog = catalog or Catalog(store)
         self.streams = {}
+        self.pool = None
+        self.drafts = {}
+        self.experiments = {}
 
     def session(self, key):
         self.store.get("sessions", key)
@@ -62,7 +66,7 @@ class Chat:
     def describe(self, row):
         stream = self.streams.get(row["id"])
         return dict(id=row["id"], title=row["title"], context=row.get("context"),
-                    model_id=row.get("model_id"), role=row.get("role", "chat"),
+                    agent_id=row.get("agent_id"), model_id=row.get("model_id"), role=row.get("role", "chat"),
                     owner=row.get("owner", "web"), epoch=row.get("epoch", 1),
                     active=stream.active if stream else None,
                     seq=len(stream.events) if stream else 0)
@@ -73,7 +77,9 @@ class Chat:
             return None
         return self.catalog.resolve(key).id
 
-    def create(self, title, context=None, *, model_id=None, role=None):
+    def create(self, title, context=None, *, model_id=None, role=None, agent_id=agents.DEFAULT_AGENT):
+        if agent_id not in agents.catalog():
+            raise ValueError("研究角色不可用")
         if context:
             label, data = resolve(self.store, context["kind"], context["id"])
             context = dict(context, label=label)
@@ -88,7 +94,7 @@ class Chat:
                         "review": "stock", "retrospective": "stock"}.get((context or {}).get("kind"), "chat")
         key = self.choose(role, model_id)
         return self.describe(self.store.put("sessions", uuid4().hex, dict(title=title, context=context,
-                                                                          role=role, model_id=key)))
+                                                                          role=role, agent_id=agent_id, model_id=key)))
 
     def check(self, key, owner, epoch):
         row = self.store.get("sessions", key)
@@ -116,14 +122,32 @@ class Chat:
         if stream.active:
             raise Conflict("该会话已有任务在执行")
         route = self.catalog.resolve(row.get("model_id")) if row.get("model_id") or not self.run else None
-        run = self.run or route.runner()
+        if not self.run and self.pool is None:
+            from .runtime_pool import RuntimePool
+            self.pool = RuntimePool()
+        run = self.run or route.runner(agent_id=row.get("agent_id"), pool=self.pool)
+        if (tasks.plan(message)["kind"] == "strategy" and row.get("agent_id")
+                and "stock_backtest" not in agents.catalog()[row["agent_id"]]["tools"]):
+            raise ValueError("此角色不允许策略验证，请新建投研助手或策略研究会话")
         content = prompt(self.store, row.get("context"), message)
-        self.store.put("turns", token, {"digest": digest})
+        task_state = tasks.Task(self.store, token, digest, message)
+        if not self.run and task_state.instruction():
+            content += "\n任务边界：" + task_state.instruction()
         stream.active = request
         stream.emit("user", message)
         started, usage = time.monotonic(), {}
 
+        evidence, final_text = [], []
+        first_text = None
+
         def emit(kind, text):
+            nonlocal first_text
+            if kind == "delta":
+                final_text.append(text)
+            elif kind in ("tool","evidence"):
+                final_text.clear()
+            if kind == "delta" and text and first_text is None:
+                first_text = max(0, round((time.monotonic() - started) * 1000))
             if kind == "session":
                 row = self.store.get("sessions", key)
                 self.store.put("sessions", key, dict(row, resume=text), row["rev"])
@@ -133,10 +157,26 @@ class Chat:
             elif kind in ("delta", "tool"):
                 stream.emit(kind, text)
             elif kind == "evidence":
-                stream.emit(kind, text["symbol"], rows=text["rows"], links=text.get("links", []))
+                evidence.append(text)
+                if any(r.get("state") in ("ok","partial") for r in text["rows"]):
+                    task_state.update(symbol=text["symbol"])
+                stream.emit(kind, text["symbol"], rows=text["rows"], links=text.get("links", []),
+                            **({"originals":text["originals"]} if "originals" in text else {}))
+
+        emit.activity = task_state.update
+        emit.quote_only = task_state.data["kind"] == "quote"
 
         async def execute():
-            await run(content, row.get("resume"), emit, stream.approve)
+            request_text = content
+            if task_state.data["kind"] == "strategy":
+                prepared = experiments.prepare(task_state.data, message)
+                self.experiments[task_state.data["id"]] = prepared
+                task_state.evidence = bool(prepared.get("definition") and not prepared["gaps"])
+                if prepared["definition"] or experiments.explicit_draft(message):
+                    emit.preview_only = True
+                    if not self.run:
+                        request_text += experiments.context(prepared)
+            await run(request_text, row.get("resume"), emit, stream.approve)
 
         def finished(task):
             status = "cancelled" if task.cancelled() else "error" if task.exception() else "done"
@@ -144,7 +184,20 @@ class Chat:
                        "error": "DSH 运行失败，请检查服务端模型配置、连接和审批超时"}[status]
             extra = {}
             try:
+                if status == "done" and task_state.data["kind"] == "strategy":
+                    item = self.experiments.get(task_state.data["id"])
+                    task_state.evidence = bool(item and item["definition"] and not item["gaps"])
+                if status == "done" and task_state.data["kind"] == "company":
+                    draft = drafts.compose(task_state.data, "".join(final_text), evidence)
+                    task_state.evidence = bool(draft)
+                    if draft:
+                        self.drafts[task_state.data["id"]] = draft
+                task_state.update(status=status)
+            except (ValueError, sqlite3.Error):
+                extra["progress_error"] = True
+            try:
                 if route:
+                    usage["first_text_ms"] = first_text
                     extra["usage"] = record(self.catalog, route, row.get("role", "chat"),
                                             started, status, usage, token)
             except (ValueError, sqlite3.Error):
@@ -178,3 +231,6 @@ class Chat:
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+        if self.pool is not None:
+            await self.pool.close()
+            self.pool = None

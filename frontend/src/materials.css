@@ -1,0 +1,5 @@
+.materials { display: flex; justify-content: flex-end; margin: 0 0 4px; }
+.materials > button { font-size: 12px; padding: 3px 6px; color: var(--muted, #606a70); }
+.material-item { padding-block: 12px; border-bottom: 1px solid var(--line); }
+.material-item h3 { overflow-wrap: anywhere; }
+.materials dialog { text-align: left; }

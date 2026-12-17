@@ -1,0 +1,9 @@
+{
+  "id": "industry-research",
+  "label": "行业研究",
+  "tools": [
+    "stock_lookup",
+    "stock_research"
+  ],
+  "children": []
+}

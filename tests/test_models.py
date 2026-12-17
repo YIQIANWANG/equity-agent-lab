@@ -33,7 +33,7 @@ class Models(unittest.TestCase):
         self.catalog = self.api.get("/api/models").json()
         self.desktop_id, self.stock_id = [m["id"] for m in self.catalog["models"]]
 
-    async def respond(self, prompt, resume, emit, approve, *, gpt=None, route=None, probe=False):
+    async def respond(self, prompt, resume, emit, approve, *, gpt=None, route=None, probe=False, agent_id=None, pool=None):
         self.calls.append((resume, gpt, route, probe))
         if probe:
             self.assertFalse(await approve("anything"))
@@ -42,7 +42,8 @@ class Models(unittest.TestCase):
             emit("session", "private-resume")
             emit("delta", "private-answer")
         if route:
-            emit("usage", dict(input_tokens=100, output_tokens=50, cost_usd=None))
+            emit("usage", dict(input_tokens=100, output_tokens=50, cost_usd=None,
+                               uncached_input_tokens=42, cache_read_tokens=58, cache_write_tokens=0))
 
     def post(self, path, expected=200, **body):
         response = self.api.post("/api/" + path, json=body)
@@ -62,6 +63,10 @@ class Models(unittest.TestCase):
         first = self.send(old)["usage"]
         self.assertEqual((first["role"], first["cost_usd"], first["estimated"]), ("stock", .0002, True))
         self.assertGreaterEqual(first["duration_ms"], 0)
+        self.assertEqual((first["uncached_input_tokens"],first["cache_read_tokens"],first["cache_write_tokens"]),
+                         (42,58,0))
+        self.assertLessEqual(0,first["first_text_ms"])
+        self.assertLessEqual(first["first_text_ms"],first["duration_ms"])
         self.send(old)
         self.post("models/defaults", rev=1, defaults=defaults)
         self.send(old, "second")

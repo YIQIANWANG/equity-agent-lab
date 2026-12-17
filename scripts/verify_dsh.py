@@ -6,12 +6,14 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from equity_agent_lab.workbench import preset, runtime
+from equity_agent_lab.workbench import agents, preset, runtime
+from equity_agent_lab.workbench.runtime_pool import RuntimePool
 
 
 SANDBOX = ["/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)(deny network*)"]
@@ -40,7 +42,7 @@ export function apply(ctx) {
       model: {provider, id, name:id}, stream: request => fixture.stream(id, request),
     }),
     async *stream(id, request) {
-      if (++calls > 2) throw new Error("Unexpected step");
+      if (++calls > (id === "timing" ? 4 : 2)) throw new Error("Unexpected step");
       if (id === "probe" || id === "review") {
         const [user] = request.messages;
         const prompt = id === "review" ? "投研评审：合成论点\\n核对证据 E1。" : "不要调用工具。请仅回复 EAL_a1b2c3d4";
@@ -52,9 +54,17 @@ export function apply(ctx) {
           throw new Error("Unexpected content in isolated turn");
         }
       }
-      if (id === "research" && calls === 1) {
-        for (const [index, [name, args]] of REQUESTS.entries()) {
-          const callId = "verify-" + index, raw = JSON.stringify(args);
+      if (Object.hasOwn(ROLES, id)) {
+        const names = request.tools.map(t => t.name).sort();
+        if (JSON.stringify(names) !== JSON.stringify(ROLES[id].tools)
+            || !request.messages.some(m => m.role === "system" && JSON.stringify(m).includes(ROLES[id].prompt))) {
+          throw new Error("Unexpected role persona or tools");
+        }
+      }
+      if ((id === "research" && calls === 1) || (id === "timing" && calls % 2)) {
+        const list = id === "timing" ? [["mcp__equity-lab__records", {}]] : REQUESTS;
+        for (const [index, [name, args]] of list.entries()) {
+          const callId = "verify-" + calls + "-" + index, raw = JSON.stringify(args);
           yield {type:"block-start", index, blockType:"tool-call"};
           yield {type:"tool-call-delta", index, name, id:callId, argumentsDelta:raw};
           yield {type:"block-end", index, block:{type:"tool-call", name, id:callId, arguments:raw}};
@@ -90,7 +100,8 @@ CASES = {
 # Installed only inside the scratch checkout, at the same module path used
 # by the normal MCP client. Never import the HTTP bridge or touch its server.
 MCP = """
-import json, sys
+import json, os, sys
+from pathlib import Path
 for line in sys.stdin:
     msg = json.loads(line)
     if "id" not in msg:
@@ -105,6 +116,8 @@ for line in sys.stdin:
             "required": list(args), "additionalProperties": False}) for name, args in CASES.items()]}
     elif method == "tools/call":
         name = params["name"]
+        with (Path.cwd() / "mcp-pids").open("a") as pids:
+            print(os.getpid(), file=pids)
         if params.get("arguments", {}) != CASES[name]:
             raise SystemExit(1)
         result = {"content": [{"type": "text", "text": "offline-ok:" + name}]}
@@ -116,12 +129,21 @@ for line in sys.stdin:
 """
 
 
-async def turn(resume=None, *, requests=(), probe=False, review=False):
+async def turn(resume=None, *, requests=(), probe=False, review=False, agent_id=None, pool=None, timings=None):
     events, decisions, calls, results = [], [], {}, set()
     original = runtime._Client.event
-    expected = {"verify-" + str(i): request for i, request in enumerate(requests)}
+    step = 3 if pool is not None and resume else 1
+    expected = {f"verify-{step}-{i}": request for i, request in enumerate(requests)}
+    started, pid = time.monotonic(), None
+
+    def emit(kind, value):
+        if timings is not None and kind == "delta" and not any(k == "delta" for k, _ in events):
+            timings.append((pid, round((time.monotonic() - started) * 1000)))
+        events.append((kind, value))
 
     def observe(client, params):
+        nonlocal pid
+        pid = client.process.pid
         event = params["event"]
         data = event["data"]
         if event["type"] == "tool/call":
@@ -135,8 +157,7 @@ async def turn(resume=None, *, requests=(), probe=False, review=False):
             call = message["toolCallId"]
             name, args = calls[call]
             if name == "skill":
-                directory = ".dsh" if args["name"].startswith("investing-") else ".agents"
-                file = runtime.ROOT / directory / "skills" / args["name"] / "SKILL.md"
+                file = runtime.ROOT / ".agents/skills" / args["name"] / "SKILL.md"
                 marker = file.read_text(encoding="utf-8").partition("\n---\n")[2].strip()
             else:
                 marker = "offline-ok:" + name.split("__")[-1]
@@ -151,24 +172,50 @@ async def turn(resume=None, *, requests=(), probe=False, review=False):
 
     os.environ["EAL_DSH_MODEL"] = "probe" if probe else "research" if requests else "fixture"
     message = "不要调用工具。请仅回复 EAL_a1b2c3d4" if probe else "离线协议验证"
+    if timings is not None:
+        os.environ["EAL_DSH_MODEL"] = "timing"
+    if agent_id:
+        os.environ["EAL_DSH_MODEL"] = agent_id
     if review:
         os.environ["EAL_DSH_MODEL"] = "review"
         message = "投研评审：合成论点\n核对证据 E1。"
     reply = ["EA", "L_a1b2c3d4"] if probe else ["离线", "固定回复。"]
     with patch.object(runtime._Client, "event", observe):
-        await runtime.run(message, resume, lambda *event: events.append(event), reject, timeout=30,
-                          probe=probe, review=review)
+        await runtime.run(message, resume, emit, reject, timeout=30,
+                          probe=probe, review=review, agent_id=agent_id, pool=pool)
     sessions = [text for kind, text in events if kind == "session"]
     # Each turn has its own meter, including when the same session is resumed.
     usage = [item for kind, item in events if kind == "usage" and item["input_tokens"] is not None]
     expected_usage = [(8, 4), (15, 12)] if requests else [(7, 8)]
-    if usage != [dict(input_tokens=i, output_tokens=o, cost_usd=None) for i, o in expected_usage]:
+    if [(u["input_tokens"], u["output_tokens"], u["cost_usd"]) for u in usage] != [
+            (i, o, None) for i, o in expected_usage]:
         raise RuntimeError("DSH 单轮用量不匹配")
     if (len(sessions) != 1 or not sessions[0] or resume and sessions[0] != resume
             or [text for kind, text in events if kind == "delta"] != reply
             or decisions or expected != calls or results != set(expected)):
         raise RuntimeError("DSH 会话、分块或只读工具调用不符合预期")
     return sessions[0]
+
+
+async def compare_hosts(root):
+    """Each of the four timed turns calls a real stdio MCP fixture exactly once."""
+    pids = root / "mcp-pids"
+    for title, expected, pool in (("逐轮启动", 2, None), ("常驻复用", 1, RuntimePool())):
+        pids.write_text("")
+        times = []
+        try:
+            sid = None
+            for _ in range(2):
+                sid = await turn(sid, requests=[("mcp__equity-lab__records", {})], pool=pool, timings=times)
+            mcp = pids.read_text().splitlines()
+            if (len(mcp) != 2 or len(times) != 2 or len(set(mcp)) != expected
+                    or len({pid for pid, _ in times}) != expected):
+                raise RuntimeError("DSH 或 MCP 进程复用不符合预期")
+            print(f"{title}，首段可见文本耗时 {times[0][1]}/{times[1][1]} ms，"
+                  f"DSH 与 MCP 各启动 {expected} 个进程。")
+        finally:
+            if pool:
+                await pool.close()
 
 
 async def check_gpt_reference(root, binary, env):
@@ -216,7 +263,9 @@ export async function apply(ctx) {
 
 async def verify(root, binary):
     # No existing home, .env, personal profile or HTTP client is copied.
-    for name in (".agents/skills", "integrations/dsh", ".venv"):
+    shutil.copytree(preset.validate_skills(ROOT), root / ".agents/skills")
+    shutil.copytree(ROOT / "agents", root / "agents")
+    for name in ("integrations/dsh", ".venv"):
         link = root / name
         link.parent.mkdir(parents=True, exist_ok=True)
         link.symlink_to(ROOT / name, target_is_directory=True)
@@ -225,13 +274,16 @@ async def verify(root, binary):
     (bridge.parent / "__init__.py").touch()
     (bridge / "__init__.py").touch()
     (bridge / "mcp.py").write_text(f"CASES = {CASES!r}\n" + MCP, encoding="utf-8")
-    extensions = preset.linked_skills(ROOT)
-    requests = [("skill", {"name": name}) for name in ("stock-analysis", "strategy-research", *extensions)]
+    requests = [("skill", {"name": name}) for name in preset.SKILLS]
     requests.extend(("mcp__equity-lab__" + key, args) for key, args in CASES.items())
-    home = root / "empty-home"
+    home = root / ".equity-lab-dsh"
     home.mkdir(mode=0o700)
     plugin = root / "fixture.mjs"
-    plugin.write_text("const REQUESTS = " + json.dumps(requests) + ";\n" + ADAPTER, encoding="utf-8")
+    roles = {name: dict(tools=sorted(["skill"] + ["mcp__equity-lab__" + t for t in role["tools"]]),
+                        prompt="当前角色为" + role["label"])
+             for name, role in agents.catalog(root).items()}
+    plugin.write_text("const REQUESTS = " + json.dumps(requests) + ";\nconst ROLES = "
+                      + json.dumps(roles) + ";\n" + ADAPTER, encoding="utf-8")
     rows = [{"id": key, "disabled": True} for key in (
         "llm-deepseek", "llm-deepseek-account", "llm-pi-ai", "web-search-deepseek",
         "web-deepseek-api", "web-fetch-http", "session-title-llm")]
@@ -253,13 +305,20 @@ async def verify(root, binary):
         if probe.returncode:
             raise RuntimeError("无法确认网络已禁用，停止验证")
         await check_gpt_reference(root, binary, dict(env, DSH_HOME=str(home), DSH_PRIMARY_RUNTIME=""))
+        from equity_agent_lab.workbench import dsh_home
         session = await turn()
+        dsh_home.migrate(root, "copy")
+        dsh_home.migrate(root, "verify")
+        os.environ["EAL_DSH_HOME"] = str(dsh_home.project_home(root))
+        dsh_home.migrate(root, "retire")
         await turn(session)
-        for name in extensions:
-            link = root / ".dsh/skills" / name
-            link.parent.mkdir(exist_ok=True)
-            link.symlink_to((ROOT / ".dsh/skills" / name).resolve(), target_is_directory=True)
+        await compare_hosts(root)
         await turn(requests=requests)
+        for agent_id in roles:
+            sid = await turn(agent_id=agent_id)
+            if agent_id == "valuation":
+                await turn(sid, agent_id=agent_id)
+        print(f"已核对 {len(roles)} 个角色的提示词、工具可见范围和估值角色续聊。")
         (root / "AGENTS.md").write_text("此内容不得进入连通测试或投研评审。", encoding="utf-8")
         await turn(probe=True)
         print("模型连通测试仅发送固定短句，未包含上下文、工具或 Skill。")
@@ -268,7 +327,7 @@ async def verify(root, binary):
         if len({session, first, second}) != 3:
             raise RuntimeError("投研评审复用了其他会话")
         print("两次投研评审分别使用新会话，仅发送指定评审内容，未包含其他上下文、工具或 Skill。")
-        print(f"已执行 {2 + len(extensions)} 项 Skill 和 {len(CASES)} 个只读 MCP 替身，无需审批。")
+        print(f"已执行 {len(preset.SKILLS)} 项 Skill 和 {len(CASES)} 个只读 MCP 替身，无需审批。")
 
 
 def main():

@@ -29,7 +29,7 @@ python3 -B -m equity_agent_lab screen --plan examples/screen.json --stdin < exam
 
 ## 单项研究与原件复核
 
-沪深 A 股从仓库根目录使用 `python3 -B -m equity_agent_lab query`。只查询任务所需部分，按 README 示例传参，读取警告和时间字段。个人专项 Skill 用于专业口径、原件及未覆盖的市场。缺少本机扩展时从公开原件或用户材料核实，缺证据的部分留空并解释影响。
+沪深 A 股从仓库根目录使用 `python3 -B -m equity_agent_lab query`。只查询任务所需部分，按 README 示例传参，读取警告和时间字段。仓库内的专项 Skill 用于专业口径、原件及未覆盖的市场。工具不可用时从公开原件或用户材料核实，缺证据的部分留空并解释影响。
 
 - 现价用 `query quote`，核对行情自身时间、交易状态和双源情况。区间统计用 `query history` 的 `--format series` 通过管道传给 `python3 -B -m equity_agent_lab summarize`。其他行情或资料用 `investing-market-data` 补充。单条价格序列只反映标的表现，涉及策略但未执行模拟时明确写“未回测”。
 - 财报及事件用 `query financials` 取单期摘要，`query announcements` 定位原件。检查公告截断标记，配合 `investing-company-research` 查正式披露与更正稿。核实变化、影响路径和替代解释，区分公告日与报告期。

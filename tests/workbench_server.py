@@ -34,6 +34,19 @@ async def fixture_run(message, resume, emit, approve):
     emit("delta", "正在核对样本")
     await asyncio.sleep(.2)
     report = "https://static.cninfo.com.cn/fixture/report.pdf"
+    if message.startswith("用合成样本回测连续下跌"):
+        emit("delta", "请核对合成样本实验预览，未保存到策略库。")
+        return
+    if message.startswith("帮我分析合成公司 600001"):
+        emit("evidence", dict(symbol="600001.SH", rows=[dict(label="公告原件", state="ok", text="已取得")],
+             facts=[dict(kind="originals",text="合成公告已定位第 1 页",source="合成公告第 1 页",
+                         date="2025-01-15",url=None,state="ok"),
+                    dict(kind="financials",text="合成样本盈利改善",source="合成财务摘要",
+                         date="2025-01-16",url=None,state="ok")]))
+        emit("delta", "研究论点：合成公司盈利改善\n支持依据：合成财报显示利润上升\n"
+             "反方证据：现金流尚未同向改善\n失效条件：连续两期利润下滑\n"
+             "产业链：材料 | 生产 | 价格传导 | 成本待核")
+        return
     if message.startswith("数据核对"):
         emit("delta", f"\n[早于证据]({report})")
         for tool in ("strategies", "records", "sample", "replay"):
@@ -42,7 +55,20 @@ async def fixture_run(message, resume, emit, approve):
         news = "https://finance.eastmoney.com/a/fixture.html"
         unsafe = ["https://www.cninfo.com.cn.invalid/report", "http://www.cninfo.com.cn/report",
                   "https://user@stock.eastmoney.com/report", "javascript:fixture"]
-        emit("evidence", dict(symbol="600001.SH", links=[report, news, *unsafe], rows=[
+        filing = "https://static.cninfo.com.cn/finalpage/2025-01-15/100001.pdf"
+        correction = "https://static.cninfo.com.cn/finalpage/2025-01-17/100002.pdf"
+        originals = [
+            dict(title="合成公司年度报告", date="2025-01-15", url=filing, pages=[2, 7],
+                 state="verified", sha256="a" * 64, correction=False),
+            dict(title="合成公司年度报告更正", date="2025-01-17", url=correction, pages=[],
+                 state="conflict", sha256=None, correction=True),
+            dict(title="合成公司公告索引", date="2025-01-16", url=filing.replace("100001", "100003"),
+                 pages=[], state="index_only", sha256=None, correction=False),
+            dict(title="外站链接不作原件", date="2025-01-16", url=news, pages=[1],
+                 state="verified", sha256="b" * 64, correction=False),
+        ]
+        emit("evidence", dict(symbol="600001.SH", links=[report, news, filing, correction, *unsafe],
+                              originals=originals, rows=[
             dict(label="行情快照", state="ok", text="已取得"),
             dict(label="日线走势", state="partial", text="需复核"),
             dict(label="财务数据", state="ok", text="已取得"),

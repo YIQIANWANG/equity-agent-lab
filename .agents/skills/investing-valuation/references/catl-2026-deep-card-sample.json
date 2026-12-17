@@ -1,0 +1,69 @@
+{
+  "company": "宁德时代",
+  "code": "300750.SZ",
+  "card_title": "深度估值卡",
+  "price": "277.00",
+  "currency": "CNY",
+  "asof": "2026-10-16",
+  "market_cap": "12,817 亿",
+  "amount_unit": "亿元",
+  "shares": "46.27 亿股",
+  "basics": [
+    {"label": "TTM PE", "value": "15.1", "sub": "归母口径"},
+    {"label": "PB", "value": "3.4", "sub": "最新报告期"},
+    {"label": "ROA（TTM）", "value": "7.5%", "sub": "归母净利/期末总资产"},
+    {"label": "周期属性", "value": "弱周期", "sub": "门槛不调整"}
+  ],
+  "core": [
+    {"label": "股东穿透回报率", "value": "2.03%", "sub": "基于精算现金回报/现价（实效性门槛 3.65%）"},
+    {"label": "可持续经营盈利", "value": "697.43", "unit": "亿元/年", "sub": "正常化·2021–2025 跨周期均值"},
+    {"label": "显性期", "value": "5", "unit": "年", "sub": "DCF 成长证据下沿，18% → 永续 2%"}
+  ],
+  "models": [
+    {"title": "① 股东穿透回报", "value": "154.08", "unit": "门槛价（元/股）",
+     "rows": [["股息支付率", "50%"], ["注销回购", "0（近3年均值）"]]},
+    {"title": "② 盈利能力价值", "value": "213.95", "unit": "EPV（元/股）",
+     "rows": [["成长性溢价", "+29%"], ["隐含资本化率", "6.93%"]]},
+    {"title": "③ 成长定价 DCF", "value": "318", "unit": "每股（5年版，元）",
+     "rows": [["WACC（加权平均资本成本）", "11.68%"], ["g（永续增长率）", "2%"]]}
+  ],
+  "model_note": "① 注：注销回购取近 3 个完整财年已完成的均值；2026-07 起 200–400 亿注销式回购执行中（截至 9/24 约 31 亿），属 FY2026 窗口外、未计入。",
+  "quality": {
+    "credibility": {
+      "label": "穿透回报外推可信度",
+      "level": "中",
+      "axes": [
+        {"name": "收入稳定性", "level": 1},
+        {"name": "利润稳定性", "level": 2},
+        {"name": "利润现金含量", "level": 3},
+        {"name": "经营模式稳定性", "level": 2},
+        {"name": "经营杠杆稳定性", "level": 3}
+      ]
+    },
+    "traps": {
+      "title": "价值陷阱",
+      "hits": 0,
+      "risk": "低",
+      "items": [
+        {"name": "现金趋势", "hit": false},
+        {"name": "护城河", "hit": false},
+        {"name": "行业衰退", "hit": false},
+        {"name": "分配意愿", "hit": false},
+        {"name": "管理层", "hit": false}
+      ]
+    }
+  },
+  "price_axis": {
+    "title": "目标价位",
+    "markers": [
+      {"kind": "hurdle", "value": 154.08, "display": "154 ①"},
+      {"kind": "epv", "value": 213.95, "display": "214 ②"},
+      {"kind": "dcf", "value": 241.9, "display": "242"},
+      {"kind": "price", "value": 277.0, "display": "277 现价"},
+      {"kind": "dcf", "value": 318.0, "display": "318"},
+      {"kind": "dcf", "value": 350.1, "display": "350"},
+      {"kind": "dcf", "value": 399.9, "display": "400"}
+    ]
+  },
+  "footer": "来源：腾讯行情（2026-10-16）／宁德时代年报·中报／中债·美债收益率当日值｜模型演算，非预测，不构成投资建议"
+}

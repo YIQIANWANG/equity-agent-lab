@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { api, events, sessionPath, type ChatEvent, type Session, type ModelCatalog, type ModelRole } from './api'
+import { api, events, sessionPath, type AgentCatalog, type ChatEvent, type Session, type ModelCatalog, type ModelRole } from './api'
 
 const terminal = new Set(['done', 'cancelled', 'error'])
 type Connection = 'loading' | 'ready' | 'reconnecting' | 'offline'
@@ -22,6 +22,8 @@ export function useChat() {
   const [token, setToken] = useState('')
   const [desktop, setDesktop] = useState(false)
   const [catalog, setCatalog] = useState<ModelCatalog>()
+  const [agents, setAgents] = useState<AgentCatalog>()
+  const [nextAgent, setNextAgent] = useState('')
   const [role, setRole] = useState<ModelRole>('chat')
   const [override, setOverride] = useState('')
   const [sessions, setSessions] = useState<Session[]>([])
@@ -42,6 +44,9 @@ export function useChat() {
   const cursor = useRef(0)
   const pending = useRef<{ id: string; message: string; request_id: string } | null>(null)
   const session = sessions.find(item => item.id === current)
+  const agentId = session ? session.agent_id : nextAgent || agents?.default
+  const agent = agents?.items.find(item => item.id === agentId)
+  const legacyAgent = !!session && session.agent_id == null
   const selected = session ? session.model_id : override || catalog?.defaults[role]
   const model = catalog?.models.find(m => m.id === selected)
   const active = session?.active
@@ -52,6 +57,7 @@ export function useChat() {
     cursor.current = 0
     setRows([])
     setOverride('')
+    setNextAgent('')
     setRole('chat')
     if (!id) newConversation.current = true
     setError('')
@@ -63,11 +69,18 @@ export function useChat() {
     setCatalog(await api<ModelCatalog>('models', token))
   }
 
+  function chooseAgent(id: string) {
+    if (current || busy || !agents?.items.some(item => item.id === id)) return
+    newConversation.current = true
+    setNextAgent(id)
+  }
+
   function switchModel(id: string, nextRole = session?.role ?? role) {
     if (busy || observing || active) return
     if (session) {
       if (!window.confirm('切换将新建会话，保留输入草稿，不发送原会话历史或关联资料。继续吗？')) return
       select('')
+      if (agent) setNextAgent(agent.id)
       if (draft) setDrafts(prev => ({ ...prev, '': draft }))
     }
     setRole(nextRole === 'job' ? 'chat' : nextRole)
@@ -79,12 +92,14 @@ export function useChat() {
     setError('')
     try {
       const auth = await api<{token: string; desktop: boolean; model?: string}>('bootstrap', '')
-      const [list, options] = await Promise.all([
+      const [list, options, presets] = await Promise.all([
         api<Session[]>('sessions', auth.token), api<ModelCatalog>('models', auth.token),
+        api<AgentCatalog>('agents', auth.token).catch(() => undefined),
       ])
       setToken(auth.token)
       setDesktop(auth.desktop)
       setCatalog(options)
+      setAgents(presets)
       setSessions(list)
       if (auth.token !== token) {
         controller.current?.abort()
@@ -206,12 +221,14 @@ export function useChat() {
 
   function send() {
     const message = draft.trim()
-    if (!model || !message || active || observing || connection !== 'ready') return
+    if (!model || !message || (!agent && !legacyAgent) || active || observing || connection !== 'ready') return
     return act(async () => {
       let id = current
       let epoch = session?.epoch
       if (!id) {
-        const created = await api<Session>('sessions', token, { title: title(), model_id: model.id, role })
+        const created = await api<Session>('sessions', token, {
+          title: title(), model_id: model.id, role, agent_id: agentId,
+        })
         id = created.id
         epoch = created.epoch
         setSessions(list => [created, ...list])
@@ -266,6 +283,6 @@ export function useChat() {
   }
 
   return { token, discuss, sessions, session, rows, draft, setDraft, select, send, control, connect,
-    catalog, model, role: session?.role ?? role, switchModel, refreshModels,
+    agents, agent, legacyAgent, chooseAgent, catalog, model, role: session?.role ?? role, switchModel, refreshModels,
     desktop, observing, handoff, active, busy, connection, error, dismissError: () => setError('') }
 }

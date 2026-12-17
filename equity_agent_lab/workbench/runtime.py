@@ -1,4 +1,4 @@
-"""One opt-in DSH sdk-preset stdio process per workbench turn."""
+"""DSH stdio sessions. Interactive chat may opt into a bounded process pool."""
 import asyncio
 import hashlib
 import json
@@ -12,6 +12,7 @@ from typing import Optional
 from uuid import uuid4
 
 from .preset import SKILLS
+from .dsh_home import prepare, project_home
 
 
 _NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.:-]{0,127}")
@@ -30,7 +31,7 @@ _RESEARCH = {
 }
 _SECTIONS = {"quote": "行情快照", "history": "日线走势", "financials": "财务摘要",
              "announcements": "公告索引", "news": "新闻线索", "valuation": "静态市盈率",
-             "backtest": "历史回测"}
+             "originals": "公告原件", "backtest": "历史回测"}
 _STATES = {"ok": "已取得", "partial": "需复核", "unavailable": "未取得"}
 _ANNOUNCEMENT = re.compile(
     r"https://(?:static\.cninfo\.com\.cn/finalpage/[0-9]{4}-[0-9]{2}-[0-9]{2}/[0-9]+\.(?i:pdf)"
@@ -41,7 +42,7 @@ _NEWS = re.compile(r"https://(?:finance|stock|data|fund|bank|money|insurance)\.e
 
 
 def _links(parts, code):
-    for key, pattern in (("announcements", _ANNOUNCEMENT), ("news", _NEWS)):
+    for key, pattern in (("originals", _ANNOUNCEMENT), ("announcements", _ANNOUNCEMENT), ("news", _NEWS)):
         if key not in parts or parts[key]["status"] == "unavailable":
             continue
         for item in parts[key]["items"][:12]:
@@ -50,6 +51,29 @@ def _links(parts, code):
                 match = pattern.fullmatch(url)
                 if match and (key == "news" or match[1] in (None, code[:6])):
                     yield url
+
+
+def _originals(section, links):
+    from datetime import date
+    from .disclosure_research import _title
+    items = []
+    for row in section.get("items", [])[:8]:
+        try:
+            day = date.fromisoformat(row["date"]).isoformat()
+            state, pages, digest = row["state"], row["pages"], row["sha256"]
+            if (not _title(row["title"]) or row["url"] not in links
+                    or not _ANNOUNCEMENT.fullmatch(row["url"])
+                    or state not in ("verified", "conflict", "index_only")
+                    or not isinstance(pages, list) or len(pages) > 100
+                    or any(type(p) is not int or not 1 <= p <= 5000 for p in pages)
+                    or digest is not None and not re.fullmatch("[0-9a-f]{64}", digest)
+                    or state == "verified" and not (pages and digest)):
+                continue
+            items.append(dict(date=day, title=_title(row["title"]), url=row["url"], pages=pages,
+                              state=state, sha256=digest, correction=row.get("correction") is True))
+        except (TypeError, KeyError, ValueError):
+            continue
+    return items
 
 
 def _receipt(message, symbol):
@@ -65,7 +89,15 @@ def _receipt(message, symbol):
         rows = [dict(label=label, state=parts[key]["status"], text=_STATES[parts[key]["status"]])
                 for key, label in _SECTIONS.items() if key in parts]
         if rows:
-            return dict(symbol=code, rows=rows, links=list(_links(parts, code)))
+            receipt = dict(symbol=code, rows=rows, links=list(dict.fromkeys(_links(parts, code))))
+            if "queried_at" in report and "backtest" not in parts:
+                from . import facts
+                projected = facts.project(report)
+                if projected:
+                    receipt["facts"] = projected
+            if "originals" in parts:
+                receipt["originals"] = _originals(parts["originals"],receipt["links"])
+            return receipt
     except (KeyError, TypeError, ValueError, StopIteration, RecursionError):
         pass
     return None
@@ -78,11 +110,12 @@ def _launch(gpt=None, route=None):
     if os.environ.get("EAL_DSH_PATCH"):
         raise RuntimeError("请清除自定义补丁，使用项目研究预设")
     if gpt:
-        home = Path.home() / ".equity-lab-dsh"
-        home.mkdir(mode=0o700, exist_ok=True)
+        home = prepare(ROOT)
         provider, model = "openai", gpt["id"]
     elif route:
         provider, model, home = route
+        if home == project_home(ROOT):
+            home = prepare(ROOT)
     else:
         home = Path(os.environ.get("EAL_DSH_HOME", ""))
         provider = os.environ.get("EAL_DSH_PROVIDER", "").strip()
@@ -144,7 +177,7 @@ def _attempt_tokens(data):
     total = sample.get("totalTokens", known if len(cache) == 2 else None)
     if not _count(total) or total < known or (len(cache) == 2 and total != known):
         return None
-    return total - output, output
+    return total - output, output, source, sample.get("cacheReadTokens"), sample.get("cacheWriteTokens")
 
 
 class _Client:
@@ -180,12 +213,19 @@ class _Client:
         # Never present a subtotal as the full cost of an unfinished turn.
         counts = self.attempts.values()
         prompt = output = None
+        details = {}
         if self.attempts and None not in counts:
-            prompt, output = map(sum, zip(*counts))
+            inputs, outputs, *parts = zip(*counts)
+            prompt, output = sum(inputs), sum(outputs)
+            fields = ("uncached_input_tokens", "cache_read_tokens", "cache_write_tokens")
+            details = {name: sum(values) if None not in values else None
+                       for name, values in zip(fields, parts)}
             if not _count(prompt + output):
                 prompt = output = None
         # The SDK TokenUsage type does not include a billed amount.
         snapshot = dict(input_tokens=prompt, output_tokens=output, cost_usd=None)
+        if prompt is not None:
+            snapshot.update(details)
         if snapshot != self.last_usage:
             self.last_usage = snapshot
             self.emit("usage", snapshot.copy())
@@ -215,6 +255,9 @@ class _Client:
         kind, data = event["type"], event["data"]
         if kind in ("step/start", "llm/retry-started", "assistant/message", "assistant/attempt", "turn/end"):
             self._usage(kind, data, event.get("seq"))
+        activity = getattr(self.emit, "activity", None)
+        if activity and kind in ("step/start", "llm/retry-started", "tool/call"):
+            activity(tool=kind == "tool/call", model=kind != "tool/call")
         if kind == "tool/call":
             # Preserve the boundary between answers even for a redacted tool.
             name, key = data["name"], data.get("callId")
@@ -225,7 +268,7 @@ class _Client:
                 except (ValueError, TypeError, RecursionError):
                     args = None
                 if isinstance(args, dict):
-                    if name == "skill" and args.get("name") in (*SKILLS, "stock-analysis", "strategy-research"):
+                    if name == "skill" and args.get("name") in SKILLS:
                         self.calls[key] = (name, args["name"])
                         return
                     if name in _RESEARCH:
@@ -277,7 +320,7 @@ class _Client:
                 raise ValueError
             return frame["result"]
 
-    async def turn(self, params, prompt, resume, ready):
+    async def initialize(self, params, resume, ready):
         hello = await self.call("initialize", **params)
         if hello["serverInfo"]["name"] != "deepseek-harness-sdk-runtime":
             raise ValueError
@@ -285,6 +328,8 @@ class _Client:
         await asyncio.wait_for(ready.wait(), 5)
         if resume is not None:
             await self.call("session/resume", sessionId=self.session)
+
+    async def turn(self, prompt):
         receipt = await self.call("session/prompt", sessionId=self.session,
                                   contentBlocks=[{"type": "text", "text": prompt}])
         if not isinstance(receipt["messageId"], str) or not receipt["messageId"]:
@@ -293,6 +338,8 @@ class _Client:
         await self.call("session/wait", sessionId=self.session)
         if not self.completed:
             raise ValueError
+
+    async def shutdown(self):
         await self.call("shutdown")
         self.process.stdin.close()
         if await self.process.wait() != 0:
@@ -300,7 +347,7 @@ class _Client:
 
 
 async def run(prompt: str, resume: Optional[str], emit, approve, *, timeout=900, gpt=None, route=None,
-              probe=False, review=False) -> None:
+              probe=False, review=False, agent_id=None, pool=None) -> None:
     """Run a single user prompt, keeping DSH session history in its own home."""
     if not prompt.strip() or (resume is not None and not _NAME.fullmatch(resume)):
         raise ValueError("无效的 DSH 输入或会话编号")
@@ -315,17 +362,41 @@ async def run(prompt: str, resume: Optional[str], emit, approve, *, timeout=900,
     if root.is_symlink():
         raise ValueError("临时目录不能是软链接")
     root.mkdir(mode=0o700, exist_ok=True)
+    digest = hashlib.sha256(prompt.encode()).hexdigest() if review else None
+    overlay = build_patch(ROOT, gpt=gpt, probe=probe, review_sha256=digest, agent_id=agent_id,
+                          quote_only=getattr(emit, "quote_only", False) is True,
+                          preview_only=getattr(emit, "preview_only", False) is True)
+    if pool is not None and not (probe or review):
+        session = resume or "session-" + uuid4().hex
+        try:
+            await asyncio.wait_for(pool.turn(session, resume, root, overlay, args, env, params,
+                                              prompt, emit, approve), timeout)
+        except Exception:
+            raise RuntimeError("DSH 会话运行失败") from None
+        return
     with TemporaryDirectory(dir=root, prefix="dsh-") as temp:
         if probe or review:
             workspace = Path(temp) / "empty"
             workspace.mkdir()
             params["cwd"] = str(workspace)
         patch = Path(temp) / "research.patch.yml"
-        digest = hashlib.sha256(prompt.encode()).hexdigest() if review else None
-        patch.write_text(build_patch(ROOT, gpt=gpt, probe=probe, review_sha256=digest), encoding="utf-8")
+        patch.write_text(overlay, encoding="utf-8")
         env["TMPDIR"] = temp
         await _execute(args + ["--patch", str(patch)], env, params, prompt, resume, emit, approve, timeout,
                        probe=probe, review=review)
+
+
+async def _reap(process, monitor):
+    # The SDK is launched in a new process group. An MCP child can retain the
+    # pipes even after its parent has exited, so checking returncode is unsafe.
+    if monitor:
+        monitor.cancel()
+    with suppress(ProcessLookupError):
+        os.killpg(process.pid, signal.SIGKILL)
+    if monitor:
+        await asyncio.gather(monitor, return_exceptions=True)
+    with suppress(asyncio.TimeoutError, ConnectionError, ProcessLookupError):
+        await asyncio.wait_for(process.communicate(), 1)
 
 
 async def _execute(args, env, params, prompt, resume, emit, approve, timeout, *, probe=False, review=False):
@@ -343,14 +414,15 @@ async def _execute(args, env, params, prompt, resume, emit, approve, timeout, *,
         monitor = asyncio.create_task(_monitor(process.stderr, ready, marker))
         try:
             client = _Client(process, resume or "session-" + uuid4().hex, emit, deny if isolated else approve)
-            await asyncio.wait_for(client.turn(params, prompt, resume, ready), timeout)
+
+            async def once():
+                await client.initialize(params, resume, ready)
+                await client.turn(prompt)
+                await client.shutdown()
+
+            await asyncio.wait_for(once(), timeout)
         finally:
-            monitor.cancel()
-            await asyncio.gather(monitor, return_exceptions=True)
-            if process.returncode is None:
-                with suppress(ProcessLookupError):
-                    os.killpg(process.pid, signal.SIGKILL)
-                await process.communicate()
+            await _reap(process, monitor)
     except Exception:
         # Do not expose transport frames, tool payloads, provider errors or paths.
         raise RuntimeError("DSH 会话运行失败") from None

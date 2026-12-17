@@ -156,7 +156,8 @@ function Defaults({ catalog, busy, save }: { catalog: ModelCatalog; busy: boolea
 }
 
 function UsagePanel({ items }: { items: Usage[] }) {
-  function sum(field: 'input_tokens' | 'output_tokens' | 'cost_usd') {
+  function sum(field: 'input_tokens' | 'output_tokens' | 'cost_usd'
+      | 'uncached_input_tokens' | 'cache_read_tokens' | 'cache_write_tokens') {
     const values = items.flatMap(item => item[field] == null ? [] : [item[field]])
     if (!values.length) return '—'
     const total = values.reduce((a, b) => a + b)
@@ -171,17 +172,27 @@ function UsagePanel({ items }: { items: Usage[] }) {
         <span>输出 Token <b>{sum('output_tokens')}</b></span>
         <span>费用合计（美元） <b>{sum('cost_usd')}</b>{items.some(row => row.estimated) && ' 含估算'}</span>
       </div>
-      <div className="usage-scroll"><table>
-        <thead><tr>{['时间（上海）', '用途', '模型 / 提供方', '结果', '耗时', '输入', '输出', '费用（美元）'].map(s => <th key={s}>{s}</th>)}</tr></thead>
+      <div className="settings-totals input-totals" aria-label="输入 Token 明细">
+        <span>未缓存输入 <b>{sum('uncached_input_tokens')}</b></span>
+        <span>缓存读取 <b>{sum('cache_read_tokens')}</b></span>
+        <span>缓存写入 <b>{sum('cache_write_tokens')}</b></span>
+      </div>
+      <div className="usage-scroll"><table aria-label="模型调用明细">
+        <thead><tr>{['时间（上海）', '用途', '模型 / 提供方', '结果', '总耗时', '首字延迟',
+          '输入合计', '未缓存输入', '缓存读取', '缓存写入', '输出', '费用（美元）'].map(s => <th key={s}>{s}</th>)}</tr></thead>
         <tbody>{items.map((row, i) => <tr key={i}>
           <td>{stamp(row.at)}</td><td>{usageRoles[row.role]}</td>
           <td>{row.model} · {row.provider}</td>
           <td>{states[row.status]}</td><td>{row.duration_ms} ms</td>
-          <td>{count(row.input_tokens)}</td><td>{count(row.output_tokens)}</td>
+          <td>{row.first_text_ms == null ? '—' : row.first_text_ms + ' ms'}</td>
+          <td>{count(row.input_tokens)}</td><td>{count(row.uncached_input_tokens)}</td>
+          <td>{count(row.cache_read_tokens)}</td><td>{count(row.cache_write_tokens)}</td>
+          <td>{count(row.output_tokens)}</td>
           <td>{row.cost_usd == null ? '—' : (row.estimated ? '估算 ' : '') + dollars(row.cost_usd)}</td>
         </tr>)}</tbody>
       </table></div>
-      <p>仅汇总当前列表中有记录的数值。缺失项显示为 —。估算按输入、输出单价计算，未扣缓存折扣。</p>
+      <p>首字延迟为本轮开始到首段回复文本的时间。输入合计已含缓存读取和写入。各项分别汇总已知值，缺失显示为 —。</p>
+      <p>费用仅供参考，按输入、输出单价估算时未扣缓存折扣，实际费用以服务商账单为准。</p>
     </>}
   </section>
 }

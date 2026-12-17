@@ -4,6 +4,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 from html import escape
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -151,6 +152,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="检查 JSON 和已生成的图是否一致，不改动文档")
     args = parser.parse_args()
+    browser = os.environ.get("CHROME") or CHROME
+    if sys.platform == "darwin":
+        import pwd
+        if Path.home().resolve() != Path(pwd.getpwuid(os.getuid()).pw_dir).resolve():
+            if Path(browser).resolve().name not in {"headless_shell", "chrome-headless-shell"}:
+                raise SystemExit("临时 HOME 不能启动系统浏览器。请用 CHROME 指定 Chromium Headless Shell。")
     data = json.loads((DOCS / "architecture.json").read_text(encoding="utf-8"))
     svg = render(data).encode("utf-8")
     scratch = ROOT / "tmp"
@@ -161,7 +168,8 @@ def main():
         root = Path(folder).resolve()
         source, image = root / "diagram.svg", root / "diagram.png"
         source.write_bytes(svg)
-        subprocess.run([os.getenv("CHROME", CHROME), "--headless", "--disable-gpu", "--disable-extensions",
+        subprocess.run([browser, "--headless", "--use-mock-keychain", "--password-store=basic",
+                        "--disable-gpu", "--disable-extensions",
                         "--disable-background-networking", f"--user-data-dir={root / 'profile'}",
                         "--window-size=1680,1144", "--force-device-scale-factor=1.5",
                         f"--screenshot={image}", source.as_uri()], check=True, timeout=45, capture_output=True)

@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from ..periodic import list_records, read_record, run_job
 from ..periodic.history import is_synthetic
 from .chat import Chat
+from . import agents, tasks, archive, task_reviews, followup
 from . import (chains, dashboard, desktop, events, jobs, lab, models, paper, pools, reports, retrospectives, reviews,
                stock_research, theses, validation, watch)
 from .store import Conflict, Store
@@ -37,6 +38,7 @@ class Reference(Input):
 
 
 class Session(Input):
+    agent_id: Key = agents.DEFAULT_AGENT
     title: str = Field(min_length=1, max_length=100)
     context: Optional[Reference] = None
     model_id: Optional[Key] = None
@@ -139,6 +141,15 @@ def create_app(root=ROOT, run=None, *, bridge=None):
     async def bootstrap():
         return {"token": token, "desktop": bridge, "model": catalog.pin}
 
+    tasks.register(app, chat)
+    archive.register(app, chat)
+
+    @app.get("/api/agents")
+    async def available_agents():
+        return dict(default=agents.DEFAULT_AGENT, items=[
+            {k: item[k] for k in ("id", "label", "tools", "children")}
+            for item in agents.catalog().values()])
+
     @app.get("/api/sessions")
     async def sessions():
         return [chat.describe(row) for row in store.all("sessions")]
@@ -146,7 +157,7 @@ def create_app(root=ROOT, run=None, *, bridge=None):
     @app.post("/api/sessions")
     async def create(body: Session):
         return chat.create(body.title, body.context.model_dump(exclude_none=True) if body.context else None,
-                           model_id=body.model_id, role=body.role)
+                           model_id=body.model_id, role=body.role, agent_id=body.agent_id)
 
     @app.post("/api/sessions/{key}/turns")
     async def send(key: Key, body: Turn):
@@ -240,6 +251,8 @@ def create_app(root=ROOT, run=None, *, bridge=None):
     reports.register(app, store, chat)
     theses.register(app, store)
     reviews.register(app, panel)
+    task_reviews.register(app, panel)
+    followup.register(app, chat)
     retrospectives.register(app, store)
     chains.register(app, store)
     events.register(app, store)

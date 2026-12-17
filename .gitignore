@@ -1,6 +1,5 @@
-# Local DSH state and links to private skills. Project skills live in .agents/skills/.
+# Local DSH state. Project skills are tracked in .agents/skills/.
 /.dsh/
-/.agents/skills/investing-*
 .npm-cache/
 node_modules/
 

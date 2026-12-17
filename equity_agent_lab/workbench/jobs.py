@@ -164,6 +164,21 @@ class Scheduler:
             self.update(row, status="failed", error=stage)
 
 
+def job_id(body: Job):
+    return fingerprint(["screen-v1", body.plan, body.window_days, body.at])
+
+
+def create_job(store, chat, body: Job):
+    screening.check(body.plan, body.window_days)
+    config = body.model_dump()
+    if body.analyze:
+        config["model_id"] = chat.choose("job", body.model_id)
+    elif body.model_id:
+        raise ValueError("未启用后续分析，不能指定模型")
+    key = job_id(body)
+    return store.put("jobs", key, dict(config, enabled=False, enabled_from=None))
+
+
 def register(app, scheduler):
     store = scheduler.store
 
@@ -173,14 +188,7 @@ def register(app, scheduler):
 
     @app.post("/api/jobs")
     async def create(body: Job):
-        screening.check(body.plan, body.window_days)
-        config = body.model_dump()
-        if body.analyze:
-            config["model_id"] = scheduler.chat.choose("job", body.model_id)
-        elif body.model_id:
-            raise ValueError("未启用后续分析，不能指定模型")
-        key = fingerprint(["screen-v1", body.plan, body.window_days, body.at])
-        return store.put("jobs", key, dict(config, enabled=False, enabled_from=None))
+        return create_job(store, scheduler.chat, body)
 
     @app.post("/api/jobs/{key}/model")
     async def change_model(key: str, body: ChangeModel):

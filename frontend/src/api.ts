@@ -1,5 +1,9 @@
 export type SessionContext = { kind: 'strategy' | 'record' | 'watch' | 'report' | 'thesis' | 'chain' | 'brief' | 'lab' | 'pool' | 'review' | 'retrospective'; id: string; label: string; rev?: number }
 export type ModelRole = 'chat' | 'stock' | 'strategy' | 'job'
+export type AgentCatalog = {
+  default: string
+  items: { id: string; label: string; tools: string[]; children: string[] }[]
+}
 export type ModelOption = {
   id: string; model: string; provider: string; mode: 'desktop' | 'dsh'
   source: 'builtin' | 'file' | 'user'; input_rate: number | null; output_rate: number | null
@@ -11,12 +15,18 @@ export type ModelCatalog = {
 export type Usage = {
   model: string; provider: string; role: ModelRole | 'test' | 'review' | 'dashboard'
   status: 'done' | 'error' | 'cancelled'; at: string; duration_ms: number
+  first_text_ms: number | null; uncached_input_tokens: number | null
+  cache_read_tokens: number | null; cache_write_tokens: number | null
   input_tokens: number | null; output_tokens: number | null; cost_usd: number | null; estimated: boolean
 }
 export type Session = {
   id: string; title: string; seq: number; active: string | null; context?: SessionContext | null
-  model_id?: string | null; role?: ModelRole
+  model_id?: string | null; role?: ModelRole; agent_id: string | null
   owner: 'web' | 'desktop'; epoch: number
+}
+export type Original = {
+  title: string; date: string; url: string; pages: number[]
+  state: 'verified' | 'index_only' | 'conflict'; sha256: string | null; correction: boolean
 }
 export type ChatEvent = {
   seq: number
@@ -24,10 +34,28 @@ export type ChatEvent = {
   type: 'user' | 'delta' | 'tool' | 'evidence' | 'approval' | 'decision' | 'done' | 'cancelled' | 'error'
   rows?: {label: string; state: 'ok' | 'partial' | 'unavailable'; text: string}[]
   links?: string[]
+  originals?: Original[]
   text: string
   approval_id?: string
   usage?: Usage
   usage_error?: boolean
+  progress_error?: boolean
+}
+
+const evidenceHosts = new Set([
+  'static.cninfo.com.cn', 'www.cninfo.com.cn',
+  'finance.eastmoney.com', 'stock.eastmoney.com', 'data.eastmoney.com',
+  'fund.eastmoney.com', 'bank.eastmoney.com', 'money.eastmoney.com', 'insurance.eastmoney.com',
+])
+
+export function safeEvidenceUrl(raw: string) {
+  if (!/^https:\/\//i.test(raw) || /[\s\\]/.test(raw)) return false
+  try {
+    const url = new URL(raw)
+    return url.protocol === 'https:' && !url.username && !url.password && !url.port && evidenceHosts.has(url.hostname)
+  } catch {
+    return false
+  }
 }
 
 async function request(path: string, token: string, body?: object, signal?: AbortSignal) {
@@ -45,8 +73,8 @@ async function request(path: string, token: string, body?: object, signal?: Abor
   return response
 }
 
-export async function api<T>(path: string, token: string, body?: object): Promise<T> {
-  return (await request(path, token, body)).json()
+export async function api<T>(path: string, token: string, body?: object, signal?: AbortSignal): Promise<T> {
+  return (await request(path, token, body, signal)).json()
 }
 
 export const sessionPath = (id: string) => 'sessions/' + encodeURIComponent(id)

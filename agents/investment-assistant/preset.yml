@@ -1,0 +1,21 @@
+{
+  "id": "investment-assistant",
+  "label": "投研助手",
+  "tools": [
+    "stock_lookup",
+    "stock_research",
+    "strategies",
+    "sample",
+    "replay",
+    "stock_backtest",
+    "records"
+  ],
+  "children": [
+    "equity-research",
+    "strategy-research",
+    "financial-analysis",
+    "industry-research",
+    "valuation",
+    "risk-review"
+  ]
+}

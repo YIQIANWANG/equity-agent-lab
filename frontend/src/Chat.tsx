@@ -7,7 +7,9 @@ import {
 import { useChat } from './useChat'
 import { ContextStrip } from './Results'
 import { ArchiveDialog } from './Reports'
-import type { ModelRole, ChatEvent } from './api'
+import { Materials } from './Materials'
+import { ResearchTask } from './ResearchTask'
+import { safeEvidenceUrl, type ModelRole, type ChatEvent, type Original } from './api'
 
 const starters = [
   { icon: ChartCandlestick, label: '个股分析', text: '分析贵州茅台，结合行情、走势、财报、公告和新闻，解释估值与主要风险。请注明来源、时点和证据缺口。' },
@@ -56,12 +58,18 @@ function TurnUsage({ event }: { event: ChatEvent }) {
   const u = event.usage
   if (event.usage_error) return <small className="turn-usage">用量暂未记录</small>
   if (!u) return null
-  const cost = u.cost_usd == null ? '费用未知' : (u.estimated ? '估算 ' : '') +
+  const cost = u.cost_usd == null ? '费用 —' : (u.estimated ? '估算 ' : '') +
     '$' + (u.cost_usd > 0 && u.cost_usd < 0.000001 ? '<0.000001' : Number(u.cost_usd.toFixed(6)))
   return <small className="turn-usage">
-    <span>{u.model} · {(u.duration_ms / 1000).toFixed(1)} 秒</span>
+    <span>{u.model} · 总耗时 {(u.duration_ms / 1000).toFixed(1)} 秒</span>
+    <span>首字 {u.first_text_ms == null ? '—' : u.first_text_ms + ' ms'}</span>
     <span>输入 {u.input_tokens ?? '—'} / 输出 {u.output_tokens ?? '—'} Token</span>
     <span>{cost}</span>
+    <span className="turn-input">
+      <span>未缓存输入 {u.uncached_input_tokens ?? '—'}</span>
+      <span>缓存读取 {u.cache_read_tokens ?? '—'}</span>
+      <span>缓存写入 {u.cache_write_tokens ?? '—'}</span>
+    </span>
   </small>
 }
 
@@ -72,20 +80,34 @@ const toolLabels = new Map([
   ['mcp__equity-lab__replay', '复算合成组合样本'],
 ])
 
-const evidenceHosts = new Set([
-  'static.cninfo.com.cn', 'www.cninfo.com.cn',
-  'finance.eastmoney.com', 'stock.eastmoney.com', 'data.eastmoney.com',
-  'fund.eastmoney.com', 'bank.eastmoney.com', 'money.eastmoney.com', 'insurance.eastmoney.com',
-])
+// Match the runtime's PDF allowlist and require provenance on this specific event.
+const filingPdf = /^https:\/\/static\.cninfo\.com\.cn\/finalpage\/\d{4}-\d{2}-\d{2}\/\d+\.[Pp][Dd][Ff]$/
 
-function safeEvidenceUrl(raw: string) {
-  if (!/^https:\/\//i.test(raw) || /[\s\\]/.test(raw)) return false
-  try {
-    const url = new URL(raw)
-    return url.protocol === 'https:' && !url.username && !url.password && !url.port && evidenceHosts.has(url.hostname)
-  } catch {
-    return false
-  }
+function OriginalSource({ item, links }: { item: Original; links?: string[] }) {
+  const url = links?.includes(item.url) && filingPdf.test(item.url) && safeEvidenceUrl(item.url) ? item.url : null
+  const pages = [...new Set(item.pages.filter(n => Number.isSafeInteger(n) && n > 0 && n <= 5000))]
+  const digest = url && item.sha256 && /^[\da-f]{64}$/i.test(item.sha256) ? item.sha256 : null
+  const verified = item.state === 'verified' && url && digest && pages.length > 0
+  const conflict = item.state === 'conflict'
+  return <article className="original-source">
+    <div className="original-heading">
+      <time>{item.date}</time>
+      <span className={conflict ? 'unavailable' : verified ? 'ok' : 'partial'}>
+        {conflict ? '原件存在冲突，需复核' : verified ? '证券代码和主题词已定位' : item.state === 'index_only' ? '仅有索引，原件未核对' : '原件核对失败'}
+      </span>
+      {item.correction && <span className="partial">更正或修订线索</span>}
+    </div>
+    <div className="original-links">
+      <span>{item.title}</span>
+      {url && (pages.length > 0 && digest && item.state !== 'index_only'
+        ? pages.map(page => <a key={page} href={url + '#page=' + page} target="_blank" rel="noopener noreferrer">
+            第 {page} 页</a>)
+        : <a href={url} target="_blank" rel="noopener noreferrer">查看 PDF</a>)}
+    </div>
+    {digest && <details>
+      <summary>SHA-256　{digest.slice(0, 12)}…</summary><code>{digest}</code>
+    </details>}
+  </article>
 }
 
 // Keep the source text intact for archiving. HTML, images and unverified links remain text.
@@ -183,6 +205,11 @@ function Transcript({ chat }: { chat: Chat }) {
             <strong><ChartCandlestick />{text} · 数据查询结果</strong>
             <ul>{event.rows?.map(row => <li key={row.label}>{row.label}
               <span className={row.state}>{row.text}</span></li>)}</ul>
+            {!!event.originals?.length && <section aria-label="公告原件">
+              <p>日期采用公告披露日，日内可得时刻未知。定位标记不代表已核实公告全文。</p>
+              {event.originals.map((item, index) =>
+                <OriginalSource key={index} item={item} links={event.links} />)}
+            </section>}
           </section>
         }
         if (type === 'approval') {
@@ -213,10 +240,12 @@ function Transcript({ chat }: { chat: Chat }) {
 
 
 export function ChatView({ chat, open }: { chat: Chat; open: (id: string) => void }) {
-  const { active, busy, connection, session, observing } = chat
+  const { active, busy, connection, session, observing, agents, agent, legacyAgent } = chat
   const input = useRef<HTMLTextAreaElement>(null)
+  const [archiveRevision, reloadArchive] = useState(0)
   const empty = !chat.rows.length && !active
   const locked = !!active || busy || observing || connection !== 'ready'
+  const missingAgent = !agent && !legacyAgent
   useEffect(() => {
     const field = input.current!
     field.style.height = 'auto'
@@ -236,9 +265,16 @@ export function ChatView({ chat, open }: { chat: Chat; open: (id: string) => voi
               ? <button onClick={chat.connect}><RotateCw />重新连接</button>
               : <button aria-label="关闭提示" onClick={chat.dismissError}><X /></button>}
           </div>}
+          {connection === 'ready' && missingAgent && <div className="problem" role="alert">
+            <CircleAlert /><span>{!agents ? '未能加载 Agent 预设，请重新连接。'
+              : session ? '此会话绑定的 Agent 已不可用，请新建会话。' : '请为新会话选择可用的 Agent。'}</span>
+            {!agents && <button onClick={chat.connect}><RotateCw />重新连接</button>}
+          </div>}
           {chat.catalog && !chat.model && <p className="model-hint">
             {session ? '此会话没有可用的模型绑定。请选择模型开启新会话。' : '请选择模型，或前往'}
             <a href="#settings">模型与服务</a></p>}
+          {session && !active && <Materials key={session.id} token={chat.token} session={session} refresh={() => reloadArchive(n => n+1)} />}
+          <ResearchTask archiveRevision={archiveRevision} key={session?.id ?? 'new'} chat={chat} />
           <form className="composer" onSubmit={event => { event.preventDefault(); void chat.send() }}>
             <textarea ref={input} aria-label="消息" rows={1} value={chat.draft} readOnly={busy} disabled={observing}
               placeholder={observing ? '工作台接手后可继续提问…'
@@ -251,11 +287,19 @@ export function ChatView({ chat, open }: { chat: Chat; open: (id: string) => voi
               }} />
             <div className="composer-bottom">
               <div className="agent"><Mark />
-                <select aria-label="研究角色" disabled={locked} value={chat.role}
+                <select className="agent-preset" aria-label="Agent 预设"
+                  title={session ? '此会话已绑定 Agent，切换角色请新建会话' : '选择本次研究的 Agent，发送后绑定到会话'}
+                  disabled={locked || !!session || !agents?.items.length} value={agent?.id ?? ''}
+                  onChange={e => chat.chooseAgent(e.target.value)}>
+                  {!agent && <option value="" disabled>{legacyAgent ? '原版投研助手' : '选择 Agent'}</option>}
+                  {agents?.items.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+                </select>
+                <select aria-label="模型用途" title="按用途选择默认模型，保持当前 Agent"
+                  disabled={locked} value={chat.role}
                   onChange={e => chat.switchModel('', e.target.value as ModelRole)}>
-                  <option value="chat">通用</option><option value="stock">股票分析</option>
-                  <option value="strategy">策略研究</option>
-                  {chat.role === 'job' && <option value="job" disabled>定时任务</option>}
+                  <option value="chat">通用模型</option><option value="stock">股票模型</option>
+                  <option value="strategy">策略模型</option>
+                  {chat.role === 'job' && <option value="job" disabled>任务模型</option>}
                 </select>
                 <select aria-label="对话模型" value={chat.model?.id ?? ''}
                   disabled={locked || !chat.catalog?.models.length}
@@ -271,7 +315,7 @@ export function ChatView({ chat, open }: { chat: Chat; open: (id: string) => voi
                 ? <button type="button" className="send stop" aria-label="停止生成" title="停止生成"
                     onClick={() => chat.control()} disabled={busy || observing}><Square fill="currentColor" /></button>
                 : <button type="submit" className="send" aria-label="发送" title="发送"
-                    disabled={busy || observing || !chat.model || !chat.draft.trim() || connection !== 'ready'}><ArrowUp /></button>}
+                    disabled={locked || missingAgent || !chat.model || !chat.draft.trim()}><ArrowUp /></button>}
             </div>
           </form>
           {empty && !session?.context && !observing && <div className="starters">

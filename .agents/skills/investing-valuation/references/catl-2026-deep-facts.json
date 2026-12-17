@@ -1,0 +1,190 @@
+{
+  "company": "宁德时代",
+  "code": "300750.SZ",
+  "market": "CN",
+  "report_currency": "CNY",
+  "quote_currency": "CNY",
+  "amount_unit": "亿元",
+  "anchor": {
+    "price_asof": "2026-10-16",
+    "report_cutoff": "2026H1",
+    "ttm_window": "2025H2+2026H1",
+    "note": "2026-10-17 为周六休市，最新收盘为 2026-10-16；财务口径＝2026 中报＋2025 年报"
+  },
+  "quote": {
+    "price": "277.00",
+    "shares": "46.27",
+    "market_cap": "12817.48163022",
+    "asof": "2026-10-16",
+    "source": "腾讯行情 qt.gtimg.cn（2026-10-16 A股收盘 277.00 元）；整体市值＝277.00×4,627,249,686 股＝12,817.48 亿元（总股本含 H 股，2026 中报口径）；引擎统一股本 46.27 亿股（price×shares＝12,816.79 亿元，与市值差 0.005%，在门禁 0.01% 容差内）"
+  },
+  "bridge": {
+    "cash": "3720.53",
+    "trading_assets": "681.58",
+    "interest_debt": "1506.62",
+    "netcash": "2895.0",
+    "minority": "346.01522",
+    "shares": "46.27",
+    "asof": "2026-06-30",
+    "source": "宁德时代 2026 年中报：货币资金 3,720.53＋交易性金融资产 681.58−有息负债 1,506.62＝2,895.49 亿元（引擎取整亿 2,895.0）；少数股东权益 346.01522 亿元"
+  },
+  "wacc": {
+    "rf": "0.051",
+    "erp": "0.051",
+    "beta": "1.5068",
+    "beta_window": "近 5 年（＝显性期同长）",
+    "kd_pretax": "0.021148",
+    "tax_effective": "0.1567",
+    "we": "0.899401",
+    "wd": "0.100599",
+    "asof": "2026-10-16",
+    "source": "Rf＝十年期美债最近收盘 5.10%；ERP 5.1%；β＝自行回归近 5 年 1.5068；Kd 实际成本法 2.1148%；有效税率 15.67%；市值权重 E 89.9401%／D 10.0599%"
+  },
+  "tax_normalization": "0.15",
+  "dcf": {
+    "fcff0": "820.0",
+    "years": 5,
+    "g_start": "0.18",
+    "g": "0.02",
+    "source": "FCFF TTM＝1,347.5＋29.5×0.843−97×0.843−472.0≈820 亿元；显性期 5 年（证据带 5~10 年取下沿）；路径 18%→永续 2%"
+  },
+  "epv": {
+    "history": [
+      {"year": 2021, "revenue": 1303.5581, "ebit": 198.2373, "net_income": 159.3132},
+      {"year": 2022, "revenue": 3285.94, "ebit": 368.2198, "net_income": 307.2916},
+      {"year": 2023, "revenue": 4009.17, "ebit": 537.183, "net_income": 441.2125},
+      {"year": 2024, "revenue": 3620.126, "ebit": 640.518, "net_income": 507.4468},
+      {"year": 2025, "revenue": 4237.018, "ebit": 895.18636, "net_income": 722.01282}
+    ],
+    "normalization": {
+      "method": "avg_margin",
+      "window": null,
+      "current_revenue": "5217.321",
+      "normalized_net_income": null,
+      "one_off_adjustments": [],
+      "tax_rate": "0.15",
+      "da": "269.36655",
+      "maintenance_capex": null
+    },
+    "source": "2021–2025 年报经营利润率均值 15.7266%×TTM 收入 5,217.321 亿元；正常税率 15%（项目口径）；D&A 269.36655（维护性 capex 缺省＝D&A，假设级）"
+  },
+  "penetration": {
+    "profit": {
+      "amount": "722.01282",
+      "period": "FY2025",
+      "source": "宁德时代 2025 年年度报告·合并利润表·归属于母公司股东的净利润 722.01 亿元（72,201,282 千元，+42.28%）"
+    },
+    "rf": {
+      "pct": "1.6480",
+      "asof": "2026-10-16",
+      "source": "中债国债收益率曲线 10 年期 1.6480%（2026-10-16；中债官网/东方财富双源一致）"
+    },
+    "payout": {
+      "years": [
+        {"year": 2023, "dividends": "220.60006115", "profit": "441.21248", "source": "《2023年度利润分配预案》公告：22,060,006,114.97 元（年度 20.11＋特别 30.17 元/10 股）；归母 441.21 亿元"},
+        {"year": 2024, "dividends": "253.72340792", "profit": "507.44682", "source": "《2024年度利润分配预案》：归母 50%＝25,372,340,791.99 元（含 2025 年 1 月实施特别分红 53.97 亿元）；归母 507.45 亿元"},
+        {"year": 2025, "dividends": "361.00640884", "profit": "722.01282", "source": "2025 年年报：2025 年度分配额＝归母 50% 即 36,100,640,883.92 元（中期 45.68 亿元＋年末及特别 315.32 亿元）；归母 722.01 亿元"}
+      ],
+      "source": "宁德时代 2023/2024/2025 年度利润分配方案公告及年度报告（三年均按归母净利润 50% 实施）"
+    },
+    "tax": {
+      "pct": "0",
+      "condition": "内地个人投资者、经公开市场持有 A 股、持股期限超过 1 年（股息红利所得暂免个人所得税）",
+      "source": "财税〔2015〕101 号差别化政策；沿用本项目既有口径"
+    },
+    "buybacks": {
+      "assumed_zero": true,
+      "reason": "经核 2023–2025 年公告：2023-10-31 与 2025-04-07 两期回购方案用途均为股权激励/员工持股（非注销型，后者完成 43.86 亿元）；近三年无已完成的注销型回购。2026-07-24 起 200–400 亿元注销式回购尚在执行（截至 9/24 约 31 亿元），属 FY2026 窗口外未计入"
+    },
+    "quality": {
+      "credibility": "中",
+      "payout_willingness": "强",
+      "cyclicality": "弱周期",
+      "traps": {
+        "cash_deterioration": false,
+        "moat_erosion": false,
+        "industry_decline": false,
+        "payout_doubt": false,
+        "management_damage": false
+      },
+      "source": "底稿：五维可信度（收入波动率约32%低/利润调整10.7%中/粗精算差异0.79pct高/经营模式有调整中/收入敏感性约0.07正常）→综合中；五项价值陷阱逐一核查0项；周期：弱周期（成长制造业，受供需、价格竞争及原材料周期影响），不适用强周期位置调整"
+    },
+    "cash_years": [
+      {
+        "year": 2024,
+        "receipt_cash": "4175.25378",
+        "tax_refunds": "105.06188",
+        "asset_disposals": "0.7511",
+        "investment_income": "76.78012",
+        "nonrecurring_in_base": "0",
+        "supplier_cash": "2854.55632",
+        "employee_cash": "254.99653",
+        "cash_taxes": "285.29188",
+        "cash_interest": "32.51374885",
+        "cash_operating_expenses": "79.37907",
+        "capex_cash": "311.79943",
+        "acquisitions_cash": "2.44022",
+        "other_necessary_cash": "0",
+        "delta_advances": "38.52094",
+        "source": "宁德时代 2024 年年度报告（及 2025 年报比较列）：合并现金流量表（实收实付逐项勾稽）",
+        "reconciled": true
+      },
+      {
+        "year": 2025,
+        "receipt_cash": "4777.96524",
+        "tax_refunds": "76.88313",
+        "asset_disposals": "2.11949",
+        "investment_income": "138.43399",
+        "nonrecurring_in_base": "0",
+        "supplier_cash": "3003.81833",
+        "employee_cash": "327.89183",
+        "cash_taxes": "344.58707",
+        "cash_interest": "26.79934642",
+        "cash_operating_expenses": "92.2799",
+        "capex_cash": "423.44558",
+        "acquisitions_cash": "20.53675",
+        "other_necessary_cash": "0",
+        "delta_advances": "213.98931",
+        "source": "宁德时代 2025 年年度报告：合并现金流量表及附注 66（实收实付逐项勾稽；含预收保守剔除）",
+        "reconciled": true
+      }
+    ]
+  },
+  "basics": {
+    "pe_ttm": "15.08",
+    "pb": "3.44",
+    "roa_ttm": "0.0746",
+    "cycle": "弱周期",
+    "cycle_note": "门槛不调整",
+    "asof": "2026-10-16",
+    "source": "PE/PB＝腾讯行情 2026-10-16（PE 归母 TTM 约 850 亿元口径）；ROA＝TTM 归母 850.00 亿元（722.01＋432.84−304.85）÷2026H1 末总资产 11,388.81 亿元＝7.46%；周期属性＝弱周期"
+  },
+  "card_quality": {
+    "credibility": {
+      "label": "穿透回报外推可信度",
+      "level": "中",
+      "axes": [
+        {"name": "收入稳定性", "level": 1},
+        {"name": "利润稳定性", "level": 2},
+        {"name": "利润现金含量", "level": 3},
+        {"name": "经营模式稳定性", "level": 2},
+        {"name": "经营杠杆稳定性", "level": 3}
+      ],
+      "source": "五维：收入 5 年 CV≈32%（低）／利润调整 10.7%（中）／|HH| 0.79pct（高）／经营模式有调整（中）／λ 可靠性正常（高）→ 综合中"
+    },
+    "traps": {
+      "title": "价值陷阱",
+      "hits": 0,
+      "risk": "低",
+      "items": [
+        {"name": "现金趋势", "hit": false},
+        {"name": "护城河", "hit": false},
+        {"name": "行业衰退", "hit": false},
+        {"name": "分配意愿", "hit": false},
+        {"name": "管理层", "hit": false}
+      ],
+      "source": "底稿五项逐一核查：均未命中"
+    }
+  },
+  "card_note": "① 注：注销回购取近 3 个完整财年已完成的均值；2026-07 起 200–400 亿注销式回购执行中（截至 9/24 约 31 亿），属 FY2026 窗口外、未计入。"
+}

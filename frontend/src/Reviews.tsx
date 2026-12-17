@@ -11,7 +11,7 @@ const states = { running: '评审中', ready: '待确认', confirmed: '已确认
 const decisions = { retain: '保留判断', revise: '需要修订', defer: '暂缓判断' }
 type Role = keyof typeof roles
 type Evidence = Thesis['support'][number] & { id: string; side: 'support' | 'opposition' }
-type Material = Pick<Thesis, 'title' | 'version' | 'updated' | 'hypothesis' | 'invalid_if' | 'support_gap' | 'opposition_gap'>
+export type Material = Pick<Thesis, 'title' | 'version' | 'updated' | 'hypothesis' | 'invalid_if' | 'support_gap' | 'opposition_gap'>
   & { evidence: Evidence[] }
 type Result = {
   opinions: { role: Role; stance: keyof typeof stances; reason: string; refs: string[]; gap: string }[]
@@ -82,7 +82,7 @@ function Fact({ item }: { item: Evidence }) {
   </div>
 }
 
-function Materials({ item }: { item: Material }) {
+export function Materials({ item }: { item: Material }) {
   return <div className="review-stack">
     <div><strong>{item.title} · v{item.version}</strong><small>保存于 {stamp(item.updated)}（上海时间）</small></div>
     <div><h3>核心假设</h3><p>{item.hypothesis}</p></div>

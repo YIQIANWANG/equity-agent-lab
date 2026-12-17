@@ -55,7 +55,9 @@ function App() {
   const watch = hash.match(/^watch\/([a-zA-Z0-9_.-]{1,80})(?:\/([0-9]+))?$/)
   const watchId = watch?.[1]
   const reportId = hash.match(/^reports\/([a-zA-Z0-9_-]{1,80})$/)?.[1]
-  const section = hash.startsWith('chains/') ? 'chains' : hash.startsWith('theses/') ? 'theses'
+  const strategyId = hash.match(/^strategies\/([a-f0-9]{64})$/)?.[1]
+  const jobId = hash.match(/^jobs\/([a-f0-9]{64})$/)?.[1]
+  const section = jobId ? 'jobs' : strategyId ? 'strategies' : hash.startsWith('chains/') ? 'chains' : hash.startsWith('theses/') ? 'theses'
     : hash.startsWith('reviews/') ? 'reviews'
     : hash.startsWith('retrospectives/') ? 'retrospectives'
     : hash.startsWith('events/') ? 'events' : hash.startsWith('lab/') ? 'lab'
@@ -141,7 +143,7 @@ function App() {
             {record ? <RecordDetail token={token} id={record} discuss={discuss} />
               : page.hash === 'settings' && chat.catalog ? <Settings token={token} catalog={chat.catalog}
                 connected={connection === 'ready'} refresh={chat.refreshModels} />
-              : page.hash === 'jobs' && chat.catalog ? <Jobs token={token} open={open} choose={choose} catalog={chat.catalog} />
+              : page.hash === 'jobs' && chat.catalog ? <Jobs token={token} open={open} choose={choose} catalog={chat.catalog} initialId={jobId} />
               : page.hash === 'reports' ? <Reports token={token} id={reportId} discuss={discuss} />
               : page.hash === 'theses' ? <Theses token={token} route={hash} discuss={discuss} />
               : page.hash === 'reviews' && chat.catalog ? <Reviews key={token} token={token} route={hash}
@@ -158,7 +160,7 @@ function App() {
               : page.hash === 'validation' ? <Validation token={token} open={open} />
               : page.hash === 'lab' ? <Lab key={token} token={token} route={hash}
                   connected={connection === 'ready'} discuss={discuss} />
-              : page.hash === 'strategies' ? <Strategies token={token} discuss={discuss} open={open} />
+              : page.hash === 'strategies' ? <Strategies token={token} discuss={discuss} open={open} initialId={strategyId} />
               : <Dashboard key={token} token={token} sessions={chat.sessions.length} catalog={chat.catalog}
                   connected={connection === 'ready'} discuss={discuss} />}
           </div>

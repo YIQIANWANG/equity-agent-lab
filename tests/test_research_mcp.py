@@ -90,6 +90,15 @@ class ResearchMCP(unittest.TestCase):
         self.assertNotIn("PRIVATE", result.stdout + result.stderr)
         return replies
 
+    def test_originals_only_accept_bounded_index_queries(self):
+        with patch("equity_agent_lab.workbench.originals.check",
+                   return_value=dict(status="unavailable", items=[], warnings=["无原件"])) as verify:
+            ok, invalid = self.rpc(call("stock_research", scope="originals", **WINDOW),
+                                   call("stock_research", scope="originals", url="https://evil.invalid/", **WINDOW))
+        verify.assert_called_once()
+        self.assertIn("无原件",ok["result"]["content"][0]["text"])
+        self.assertTrue(invalid["result"]["isError"])
+
     def test_end_to_end_research_and_real_backtest(self):
         # Shape a public-source response from the repository's synthetic daily bars.
         bars = json.loads((ROOT / "examples/backtest.json").read_text())

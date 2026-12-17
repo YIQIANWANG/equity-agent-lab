@@ -5,16 +5,16 @@ import { StrategyEditor, StrategyRules, type Spec } from './StrategyEditor'
 import './strategies.css'
 
 type Result = {id:string; method:string; saved_at:string; synthetic?:boolean}
-export type PageProps = {token:string; discuss:(kind:string,id:string)=>void; open:(id:string)=>void}
+export type PageProps = {token:string; discuss:(kind:string,id:string)=>void; open:(id:string)=>void; initialId?: string}
 
-export function Strategies({token,discuss,open}:PageProps) {
+export function Strategies({token,discuss,open,initialId}:PageProps) {
   const [items,setItems] = useState<Spec[]>([])
-  const [id,select] = useState('')
+  const [id,select] = useState(initialId ?? '')
   const [results,setResults] = useState<Result[]>([])
   const [edit,setEdit] = useState<'create'|'version'|null>(null)
   const [error,fail] = useState('')
   const [saving,setSaving] = useState(false)
-  const s = items.find(row=>row.id===id) ?? items[0]
+  const s = id ? items.find(row=>row.id===id) : items[0]
   useEffect(()=>{
     if (token) api<Spec[]>('strategies',token).then(setItems).catch(e=>fail(e.message))
   },[token])
@@ -25,6 +25,7 @@ export function Strategies({token,discuss,open}:PageProps) {
       .catch(e=>{if(current)fail(e.message)})
     return ()=>{current=false}
   },[token,s])
+  if(!s && items.length) return <p role="alert">找不到对应的策略版本。<a href="#strategies">返回策略管理</a></p>
   if(!s) return <p>{error || '正在读取策略…'}</p>
   const version = edit==='create' ? 1 : Math.max(...items.filter(x=>x.name===s.name).map(x=>x.version))+1
   async function save(body:object) {

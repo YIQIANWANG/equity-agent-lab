@@ -1,7 +1,7 @@
 """Local JSON records with atomic compare-and-swap across service workers."""
 import json
 import sqlite3
-from contextlib import closing
+from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -27,8 +27,37 @@ class Store:
                 kind TEXT, id TEXT, rev INTEGER, updated TEXT, body TEXT,
                 PRIMARY KEY(kind,id))""")
 
+    _tx = None
+
+    @contextmanager
+    def connection(self):
+        if self._tx is not None:
+            yield self._tx
+        else:
+            with closing(sqlite3.connect(self.path)) as conn, conn:
+                yield conn
+
+    @contextmanager
+    def atomic(self, *, dry_run=False):
+        """A separate view avoids sharing the transaction across concurrent requests."""
+        if self._tx is not None:
+            raise Conflict("事务已开启")
+        with self.connection() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            view = object.__new__(Store)
+            view.root, view.path, view._tx = self.root, self.path, conn
+            yield view
+            if dry_run:
+                conn.rollback()
+
+    def session_turns(self, key):
+        with self.connection() as conn:
+            return [json.loads(row[0]) for row in conn.execute(
+                "SELECT body FROM records WHERE kind='turns' AND id>=? AND id<? ORDER BY updated DESC",
+                (key+"/", key+"0"))]
+
     def find(self, kind, key):
-        with closing(sqlite3.connect(self.path)) as conn:
+        with self.connection() as conn:
             row = conn.execute("SELECT body FROM records WHERE kind=? AND id=?", (kind, key)).fetchone()
             return json.loads(row[0]) if row else None
 
@@ -38,8 +67,15 @@ class Store:
             raise ValueError("找不到记录")
         return record
 
+    def latest_turn(self, session_id):
+        # The slash terminating the session prefix sorts immediately before 0.
+        with self.connection() as conn:
+            row = conn.execute("SELECT body FROM records WHERE kind='turns' AND id>=? AND id<? "
+                               "ORDER BY updated DESC,id LIMIT 1", (session_id+"/", session_id+"0")).fetchone()
+            return json.loads(row[0]) if row else None
+
     def all(self, kind, *, limit=-1):
-        with closing(sqlite3.connect(self.path)) as conn:
+        with self.connection() as conn:
             rows = conn.execute("SELECT body FROM records WHERE kind=? ORDER BY updated DESC,id LIMIT ?",
                                 (kind, limit))
             return [json.loads(row[0]) for row in rows]
@@ -48,7 +84,7 @@ class Store:
         """Read one SQLite snapshot. Only an explicit partial reader may skip damaged rows."""
         snapshot = {kind: [] for kind in kinds}
         placeholders = ",".join("?" for _ in kinds)
-        with closing(sqlite3.connect(self.path)) as conn:
+        with self.connection() as conn:
             rows = conn.execute(f"SELECT kind,id,rev,updated,body FROM records WHERE kind IN ({placeholders})",
                                 kinds)
             for kind, key, rev, stamp, payload in rows:
@@ -66,8 +102,8 @@ class Store:
 
     def put(self, kind, key, body, rev=0):
         """A body factory may validate related records under the same write lock."""
-        with closing(sqlite3.connect(self.path)) as conn, conn:
-            if callable(body):
+        with self.connection() as conn:
+            if callable(body) and self._tx is None:
                 conn.execute("BEGIN IMMEDIATE")
             stamp = now()
             values = body(stamp) if callable(body) else body

@@ -16,6 +16,7 @@ from uuid import uuid4
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from . import preset, runtime
+from .dsh_home import legacy_home, project_home
 from .store import Conflict, now
 
 ROLES = ("chat", "stock", "strategy", "job")
@@ -78,22 +79,26 @@ class Defaults(Input):
 
 
 class Route:
-    def __init__(self, spec, source, home):
+    def __init__(self, spec, source, home, *, identity_home=None):
         self.spec = spec
         self.source = source
         self.home = home
         self.mode = "desktop" if isinstance(spec, GPT) else "dsh"
         self.provider = "openai" if self.mode == "desktop" else spec.provider
         self.model = spec.model
-        identity = [self.mode, self.provider, self.model, str(home)]
+        identity = [self.mode, self.provider, self.model, str(identity_home or home)]
         self.id = hashlib.sha256(json.dumps(identity).encode()).hexdigest()[:32]
 
     def public(self):
         return dict(id=self.id, mode=self.mode, provider=self.provider, model=self.model,
                     source=self.source, input_rate=self.spec.input_rate, output_rate=self.spec.output_rate)
 
-    def runner(self, *, probe=False, review=False):
+    def runner(self, *, probe=False, review=False, agent_id=None, pool=None):
         run = partial(runtime.run, probe=probe, **({"review": True} if review else {}))
+        if pool is not None:
+            run = partial(run, pool=pool)
+        if agent_id is not None:
+            run = partial(run, agent_id=agent_id)
         if self.mode == "desktop":
             return partial(run, gpt=dict(id=self.model, contextWindow=self.spec.contextWindow,
                                          maxTokens=self.spec.maxTokens))
@@ -110,7 +115,9 @@ class Catalog:
         self.testing = set()
         flag = os.environ.get("EAL_DSH_ENABLED") if local else None
         self.disabled = flag not in (None, "1")
-        self.home = Path.home() / ".equity-lab-dsh"
+        self.home = project_home(store.root)
+        # Keep M15 model IDs stable for existing sessions, jobs and preferences.
+        self.identity_home = legacy_home()
         state = store.find("settings", "models") or {}
         self.rev = state.get("rev", 0)
         if not self.disabled:
@@ -130,7 +137,7 @@ class Catalog:
                     self._register(spec, "user")
 
     def _register(self, spec, source):
-        route = Route(spec, source, self.home)
+        route = Route(spec, source, self.home, identity_home=self.identity_home)
         if route.id in self.routes:
             raise ValueError("模型已存在")
         self.routes[route.id] = route
@@ -138,6 +145,7 @@ class Catalog:
     def _load(self, flag):
         if flag == "1":
             self.home = Path(os.getenv("EAL_DSH_HOME", ""))
+            self.identity_home = self.home
             if not self.home.is_absolute() or self.home.is_symlink() or not self.home.is_dir():
                 self.disabled = True
                 return
@@ -218,7 +226,10 @@ def measured(route, role, started, status, usage):
         estimated = True
     return dict(provider=route.provider, model=route.model, role=role, at=now(), status=status,
                 duration_ms=max(0, round((time.monotonic() - started) * 1000)),
-                input_tokens=incoming, output_tokens=outgoing, cost_usd=cost, estimated=estimated)
+                uncached_input_tokens=tokens("uncached_input_tokens"),
+                cache_read_tokens=tokens("cache_read_tokens"), cache_write_tokens=tokens("cache_write_tokens"),
+                first_text_ms=tokens("first_text_ms"), input_tokens=incoming, output_tokens=outgoing,
+                cost_usd=cost, estimated=estimated)
 
 
 def record(catalog, route, role, started, status, usage, key):
@@ -283,7 +294,7 @@ def register(app, chat, scheduler):
     async def add(body: Add):
         if not catalog.pin:
             raise Conflict("需要先在本机绑定桌面 GPT")
-        route = Route(GPT(**body.model_dump(exclude={"rev"})), "user", catalog.home)
+        route = Route(GPT(**body.model_dump(exclude={"rev"})), "user", catalog.home, identity_home=catalog.identity_home)
         if any((r.provider, r.model) == (route.provider, route.model) for r in catalog.routes.values()):
             raise Conflict("已存在相同的提供方与型号")
         if len(catalog.routes) >= 100:

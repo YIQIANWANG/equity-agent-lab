@@ -34,7 +34,7 @@ class Lookup(Input):
 
 class Research(Input):
     symbol: str
-    scope: Literal["overview", "quote", "history", "financials", "announcements", "news", "valuation"]
+    scope: Literal["overview", "quote", "history", "financials", "announcements", "originals", "news", "valuation"]
     start: Optional[Day] = None
     end: Optional[Day] = None
     period: Optional[Day] = None
@@ -182,7 +182,7 @@ def research(body: Research):
     end = market._day(body.end) if body.end else now.date()
     if end < FIRST_DAY:
         raise ValueError("截止日期超出可查询范围")
-    if body.start and scope not in ("overview", "history", "news", "announcements"):
+    if body.start and scope not in ("overview", "history", "news", "announcements", "originals"):
         raise ValueError("该查询不接受开始日")
     if body.period and scope != "financials":
         raise ValueError("指定报告期请使用 financials")
@@ -202,6 +202,11 @@ def research(body: Research):
         tasks["history"] = partial(_trend, symbol, first, _closed(end, now))
     if overview or scope in ("financials", "valuation"):
         tasks["financials"] = partial(disclosures.financials, symbol, end, period)
+    if scope == "originals":
+        from . import originals
+        first = market._day(body.start) if body.start else max(FIRST_DAY, end - timedelta(days=29))
+        _window(first, end, 90)
+        tasks["originals"] = partial(originals.check, symbol, first, end)
     if overview or scope in ("announcements", "news"):
         first = (market._day(body.start) if body.start and not overview
                  else max(FIRST_DAY, end - timedelta(days=29)))

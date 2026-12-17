@@ -1,0 +1,10 @@
+{
+  "id": "equity-research",
+  "label": "个股研究",
+  "tools": [
+    "stock_lookup",
+    "stock_research",
+    "records"
+  ],
+  "children": []
+}

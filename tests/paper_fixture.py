@@ -17,7 +17,7 @@ def paper_fixture():
     days = {date.fromisoformat(row["date"]) for row in history["data"]}
     start = datetime(2025, 1, 6, 8, tzinfo=SHANGHAI)
     end = datetime(2025, 1, 17, 16, tzinfo=SHANGHAI)
-    with patch.object(paper, "activate", side_effect=lambda *a: original_start(*a, now=start)), \
+    with patch.object(paper, "activate", side_effect=lambda *a, **kwargs: original_start(*a, now=kwargs.get('now', start))), \
          patch.object(paper, "advance", side_effect=lambda *a: original_end(*a, now=end)), \
          patch.object(market, "trading_days", return_value=days), \
          patch.object(market, "get_history", return_value=history):

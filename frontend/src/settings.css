@@ -48,6 +48,7 @@
 .role-models button { width: 100%; margin-top: 18px; }
 .settings-totals { display: flex; gap: 8px 26px; flex-wrap: wrap; color: #5c7476; font-size: 13px; margin: 16px 0; }
 .settings-totals b { font-size: 15px; font-weight: 600; color: var(--ink); margin-left: 6px; }
+.settings-totals.input-totals { padding: 10px 14px; background: #f2f8f6; border-radius: 9px; }
 .usage-scroll { overflow: auto; max-height: 340px; }
 .usage-scroll table { width: 100%; border-spacing: 0; white-space: nowrap; text-align: right; font-size: 13px; }
 .usage-scroll :is(td,th) { border-bottom: 1px solid var(--line); padding: 11px 10px; }

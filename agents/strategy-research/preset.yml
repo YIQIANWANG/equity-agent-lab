@@ -1,0 +1,14 @@
+{
+  "id": "strategy-research",
+  "label": "策略研究",
+  "tools": [
+    "stock_lookup",
+    "stock_research",
+    "strategies",
+    "sample",
+    "replay",
+    "stock_backtest",
+    "records"
+  ],
+  "children": []
+}

@@ -12,7 +12,7 @@ from unittest.mock import patch
 from lab_case import TestClient, create_app
 from job_fixture import sample_screen
 from equity_agent_lab.market import SHANGHAI
-from equity_agent_lab.workbench import jobs, runtime
+from equity_agent_lab.workbench import jobs, runtime, dsh_home
 
 BEFORE_CLOSE = datetime(2025, 1, 9, 14, tzinfo=SHANGHAI)
 
@@ -22,6 +22,7 @@ class JobModels(unittest.TestCase):
         stack = ExitStack()
         self.addCleanup(stack.close)
         self.root = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+        stack.enter_context(patch.object(Path, "home", return_value=self.root))
         data = self.root / "data"
         data.mkdir()
         (data / "desktop-gpt.json").write_text(json.dumps(
@@ -51,7 +52,7 @@ class JobModels(unittest.TestCase):
         self.api = self.server.enter_context(TestClient(self.app, base_url="http://127.0.0.1"))
         self.api.headers["X-Lab-Token"] = self.api.get("/api/bootstrap").json()["token"]
 
-    async def respond(self, prompt, resume, emit, approve, *, route=None, gpt=None, probe=False):
+    async def respond(self, prompt, resume, emit, approve, *, route=None, gpt=None, probe=False, agent_id=None, pool=None):
         self.calls.append(route[:2] if route else ("openai", gpt["id"]))
         emit("usage", dict(input_tokens=120, output_tokens=20, cost_usd=None))
         if self.fail_once:
@@ -128,6 +129,14 @@ class JobModels(unittest.TestCase):
         self.assertEqual(failed["status"], "failed")
         self.assertNotIn("private-provider-error", str(failed))
         self.post(path + "/model", rev=task["rev"], model_id=self.pin)
+        self.server.close()
+        old = dsh_home.legacy_home()
+        (old / "sessions").mkdir(parents=True)
+        (old / "sessions/fixture").touch()
+        dsh_home.migrate(self.root, "copy")
+        dsh_home.migrate(self.root, "retire")
+        self.start()
+        self.assertEqual(self.app.state.chat.catalog.resolve(self.other).home, self.root / "data/dsh-home")
         retry = "jobs/runs/" + failed["id"] + "/retry"
         self.post(retry, rev=failed["rev"])
         self.post(retry, 409, rev=failed["rev"])

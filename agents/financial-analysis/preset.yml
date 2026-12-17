@@ -1,0 +1,9 @@
+{
+  "id": "financial-analysis",
+  "label": "财务分析",
+  "tools": [
+    "stock_lookup",
+    "stock_research"
+  ],
+  "children": []
+}

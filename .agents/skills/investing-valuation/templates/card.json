@@ -1,0 +1,45 @@
+{
+  "name": "离线模板（非真实公司）",
+  "card_title": "快速估值卡",
+  "code": "OFFLINE TEST ONLY",
+  "date": "待补最新正式财报与行情",
+  "price": "10.00",
+  "price_unit": "测试币种",
+  "mktcap": "仅版式测试，不是公司数据",
+  "sections": [
+    {
+      "title": "穿透现金回报",
+      "bar": "#4a6fa5",
+      "metrics": [
+        {"label": "粗算穿透回报率", "value": null, "status": "unknown", "std": "归母利润×股息支付率×条件到手比例＋年均注销回购，再除整体市值"},
+        {"label": "精算穿透回报率", "value": null, "status": "unknown", "std": "原收支重建现金结余×支付率×条件到手比例＋年均注销回购，再除整体市值"},
+        {"label": "可支配现金结余基准", "value": null, "status": "unknown", "std": "原步骤3–8，默认近2年均值；不能用FCF替换"},
+        {"label": "股息支付率锚定", "value": null, "status": "unknown", "std": "有效承诺优先，否则近3年财年支付率均值；不含回购"},
+        {"label": "年均注销型回购", "value": null, "status": "unknown", "std": "近3年实际注销回购年均，未知不当0"},
+        {"label": "股息税率（条件）", "value": null, "status": "unknown", "std": "先确认居民、主体、渠道和适用条款"},
+        {"label": "无风险利率", "value": null, "status": "unknown", "std": "记录币种、期限、日期、来源；缺失不默选最低门槛"},
+        {"label": "目标回报率门槛", "value": null, "status": "unknown", "std": "港/A/美按原利率加点与最低值取高；周期修正另列"},
+        {"label": "价值陷阱风险", "value": null, "status": "unknown", "std": "五项全量核查；未查不当不存在"},
+        {"label": "外推可信度", "value": null, "status": "unknown", "std": "原五维评级；缺数据不能默认为中或高"}
+      ]
+    },
+    {
+      "title": "辅助财务指标（不接管核心判定）",
+      "bar": "#c9a86a",
+      "metrics": [
+        {"label": "PE（正式TTM）", "value": null, "status": "unknown", "std": "同币种利润与整体市值，亏损不作正常比较"},
+        {"label": "自由现金流收益率", "value": null, "status": "unknown", "std": "仅辅助指标，不是精算穿透回报率"}
+      ]
+    }
+  ],
+  "v_ratio": null,
+  "v_labels": ["精算基础门槛价未取得", "离线测试现价10.00"],
+  "pos_pct": null,
+  "pos_labels": ["低点未取得", "区间位置未知", "高点未取得"],
+  "verdict": "待补资料，暂不判定",
+  "verdict_sub": "仅离线版式模板，不是当前公司估值结果",
+  "verdict_color": "gray",
+  "quote": "",
+  "note": "正式结果由原体系计算器或核验后的完整11步底稿产生。缺AA仅粗算，不用FCF冒名精算；原矩阵空档/边界待裁决。",
+  "footer": "OFFLINE TEST ONLY｜不对外投递"
+}

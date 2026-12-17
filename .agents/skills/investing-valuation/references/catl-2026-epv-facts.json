@@ -1,0 +1,29 @@
+{
+  "_note": "宁德时代 · 标准 EPV 输入（企业口径定稿版；口径/窗口/基准全部定稿）。金额：亿元；股本：亿股；比率为小数。",
+  "company": "宁德时代（标准EPV·企业口径定稿）",
+  "currency": "元",
+  "anchor": "口径 2026-10-17 定稿；WACC/桥接与 DCF 同源（2026-09-30 锚）；财务口径 2021–2025 年报＋TTM；对照价 2026-10-16 卡 277.00",
+  "caliber": "enterprise",
+  "history": [
+    {"year": 2021, "revenue": 1303.5581, "ebit": 198.2373, "net_income": 159.3132},
+    {"year": 2022, "revenue": 3285.94, "ebit": 368.2198, "net_income": 307.2916},
+    {"year": 2023, "revenue": 4009.17, "ebit": 537.183, "net_income": 441.2125},
+    {"year": 2024, "revenue": 3620.126, "ebit": 640.518, "net_income": 507.4468},
+    {"year": 2025, "revenue": 4237.018, "ebit": 895.18636, "net_income": 722.01282}
+  ],
+  "normalization": {
+    "method": "avg_margin",
+    "window": null,
+    "current_revenue": 5217.321,
+    "normalized_net_income": null,
+    "one_off_adjustments": [],
+    "tax_rate": 0.15,
+    "da": 269.36655,
+    "maintenance_capex": null
+  },
+  "capital_cost": {"rf": 0.051, "erp": 0.051, "beta": 1.5068, "kd_pretax": 0.021148, "tax": 0.1567, "we": 0.899401},
+  "bridge": {"netcash": 2895.0, "minority": 346.01522, "shares": 46.27, "price": 277.00},
+  "g": 0.02,
+  "cost_grid": [0.07, 0.08, 0.09, 0.10, 0.11, 0.12, 0.13, 0.15],
+  "margin_grid": [0.8, 0.9, 1.0, 1.1, 1.2]
+}

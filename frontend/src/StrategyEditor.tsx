@@ -22,7 +22,7 @@ const costs: Record<string, string> = {
 }
 const priority = '空仓时需同时满足所有入场条件。持仓时先检查止损、止盈，再检查普通退出条件，命中任一项只卖出一次。'
 
-export function StrategyRules({ spec }: { spec: Spec }) {
+export function StrategyRules({ spec }: { spec: Omit<Spec, 'id'> }) {
   const { market, universe, factors, risk, execution, entry, exit, costs: fee } = spec
   const { consecutive_down: n, rsi_below: r, sma_cross_above: up } = entry
   const { holding_days: h, sma_cross_below: down } = exit

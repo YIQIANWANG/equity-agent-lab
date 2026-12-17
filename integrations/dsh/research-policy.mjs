@@ -4,7 +4,8 @@ import { createHash } from "node:crypto";
 export const name = "equity-research-policy";
 export const inject = ["tools", "skills"];
 
-const optionalSkills = new Set([
+const projectSkills = new Set([
+  "strategy-research", "stock-analysis",
   "investing-market-data", "investing-company-research", "investing-industry-research",
   "investing-valuation", "investing-options", "investing-commodity-futures",
 ]);
@@ -16,7 +17,7 @@ const queries = new Set([
 const denied = { kind: "deny", reason: "该操作不在工作台研究权限内。" };
 const inventory = new Set([...queries, "mcp__equity-lab__sample", "skill",
   "mcp__equity-lab__stock_lookup", "mcp__equity-lab__stock_research", "mcp__equity-lab__stock_backtest"]);
-const scopes = new Set(["overview", "quote", "history", "financials", "announcements", "news", "valuation"]);
+const scopes = new Set(["overview", "quote", "history", "financials", "announcements", "originals", "news", "valuation"]);
 
 function exact(items, allowed) {
   const names = new Set(items.map(item => item.name));
@@ -84,16 +85,45 @@ function isolatedTurn(ctx, reviewSha256) {
   process.stderr.write(reviewSha256 ? "EAL_REVIEW_READY_V1\n" : "EAL_PROBE_READY_V1\n");
 }
 
-export function apply(ctx, {investing = [], probe = false, reviewSha256} = {}) {
+function limitTurn(ctx) {
+  // One SDK process owns one session. Only the committed start of a new
+  // turn resets its counters, never a retry, a step or a tool batch.
+  let models = 0, tools = 0;
+  ctx.on("session/event", (_session, event) => {
+    if (event.type === "turn/start") models = tools = 0;
+  });
+  ctx.on("llm/stream", (_request, next) => {
+    // Tool failures can be converted to tool results. Also fail the next
+    // model step so an over-budget batch cannot become a successful answer.
+    if (tools > 24) throw new Error("EAL_TOOL_BUDGET");
+    if (++models > 12) throw new Error("EAL_MODEL_BUDGET");
+    return next();
+  }, true);
+  ctx.on("tools/execute", (_exec, next) => {
+    if (++tools > 24) throw new Error("EAL_TOOL_BUDGET");
+    return next();
+  }, true);
+}
+
+export function apply(ctx, {skills: names, tools, quoteOnly = false, previewOnly = false, probe = false, reviewSha256} = {}) {
   if (reviewSha256 !== undefined
       && (probe || typeof reviewSha256 !== "string" || !/^[0-9a-f]{64}$/.test(reviewSha256))) {
     throw new Error("投研评审模式或请求指纹无效。");
   }
   if (probe || reviewSha256) return isolatedTurn(ctx, reviewSha256);
-  if (!Array.isArray(investing) || !investing.every(name => optionalSkills.has(name))) {
-    throw new Error("工作台投资 Skill 清单无效。");
+  if (!Array.isArray(names) || !names.length || new Set(names).size !== names.length
+      || !names.every(name => projectSkills.has(name))) {
+    throw new Error("工作台项目 Skill 清单无效。");
   }
-  const skills = new Set(["strategy-research", "stock-analysis", ...investing]);
+  if (!Array.isArray(tools) || !tools.length || new Set(tools).size !== tools.length
+      || !tools.every(name => typeof name === "string" && inventory.has("mcp__equity-lab__" + name))) {
+    throw new Error("工作台角色工具清单无效。");
+  }
+  if (typeof quoteOnly !== "boolean" || typeof previewOnly !== "boolean" || (quoteOnly && previewOnly)) throw new Error("行情查询范围无效。");
+  limitTurn(ctx);
+  const skills = new Set(names);
+  const allowed = new Set(["skill", ...tools.map(name => "mcp__equity-lab__" + name)]);
+  const deny = [...inventory].filter(name => !allowed.has(name));
   // Session restoration uses the saved preset. Check what the agent actually
   // sees, not only what this launch requested, before a turn can start.
   ctx.on("agent/created", async ({ agent }) => {
@@ -101,8 +131,17 @@ export function apply(ctx, {investing = [], probe = false, reviewSha256} = {}) {
     if (!exact(ctx.tools.getAll(agent), inventory) || !exact(catalog, skills)) {
       throw new Error("工作台研究工具或项目 Skill 清单不匹配。");
     }
+    if (deny.length) {
+      agent.ctx.tools.restrict({deny});
+      if (!exact(ctx.tools.getAll(agent), allowed)) throw new Error("角色工具限制未生效。");
+    }
   });
-  ctx.on("tools/pre-execute", async ({ name, arguments: args }, next) =>
-    readOnly(name, args, skills) ? next() : denied, true);
+  ctx.on("tools/pre-execute", async ({ name, arguments: args }, next) => {
+    if (!allowed.has(name) || !readOnly(name, args, skills)) return denied;
+    if (previewOnly && (name !== "skill" || args?.name !== "strategy-research")) return denied;
+    if (quoteOnly && name !== "mcp__equity-lab__stock_lookup"
+        && !(name === "mcp__equity-lab__stock_research" && args.scope === "quote")) return denied;
+    return next();
+  }, true);
   process.stderr.write("EAL_POLICY_READY_V1\n");
 }

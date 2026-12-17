@@ -9,9 +9,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from equity_agent_lab.workbench import runtime
-from equity_agent_lab.workbench.preset import build_patch, desktop_gpt, linked_skills
-from scripts.link_investing import SKILLS, link_skills
+from equity_agent_lab.workbench import agents, runtime
+from equity_agent_lab.workbench.preset import SKILLS, build_patch, desktop_gpt
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -61,7 +60,7 @@ class ReviewRuntimeTests(unittest.IsolatedAsyncioTestCase):
 
             with patch.object(runtime, "ROOT", root), patch.object(runtime, "_execute", verify), \
                     patch.object(runtime, "_launch", return_value=([], {}, {})), \
-                    patch("equity_agent_lab.workbench.preset.linked_skills", side_effect=AssertionError):
+                    patch("equity_agent_lab.workbench.preset.validate_skills", side_effect=AssertionError):
                 await runtime.run(prompt, None, None, None, review=True)
             self.assertEqual(list((root / "tmp").iterdir()), [])
 
@@ -90,7 +89,7 @@ class PresetTests(unittest.TestCase):
             self.assertNotIn("baseURL", providers["openai"])
             self.assertNotIn("desktop-gpt.mjs", build_patch(ROOT))
 
-    def test_only_project_skills_explicit_links_and_non_desktop_stdio_are_composed(self):
+    def test_only_project_skills_and_non_desktop_stdio_are_composed(self):
         with patch.dict(os.environ, {"EAL_DSH_PATCH": "/untrusted", "API_KEY": "not-a-real-key"}):
             rendered = build_patch(ROOT)
         self.assertEqual(rendered, build_patch(ROOT))
@@ -110,12 +109,9 @@ class PresetTests(unittest.TestCase):
         self.assertEqual(preset["id"], "equity-research")
         plugins = {p["id"]: p for p in preset["plugins"]}
         self.assertEqual(set(plugins), {"persona", "skill-filesystem", "tool-skill", "time-context"})
-        extension = linked_skills(ROOT)
         roots = [str(ROOT / ".agents/skills")]
-        if extension:
-            roots.append(str(ROOT / ".dsh/skills"))
-        self.assertTrue(set(extension) <= set(SKILLS))
-        self.assertEqual(inserted["equity-research-policy"]["config"], {"investing": extension})
+        self.assertEqual(inserted["equity-research-policy"]["config"],
+                         {"skills": list(SKILLS), "tools": list(agents.TOOLS)})
         self.assertEqual(plugins["skill-filesystem"]["config"], {
             "includeDefaultRoots": False, "customSkillDirs": roots, "watch": False})
         for skill in ("stock-analysis", "strategy-research", "investing-industry-research",
@@ -125,49 +121,17 @@ class PresetTests(unittest.TestCase):
             "serverName": "equity-lab", "transport": "stdio", "command": str(ROOT / ".venv/bin/python"),
             "cwd": str(ROOT), "args": ["-B", "-m", "equity_agent_lab.workbench.mcp"]})
 
-    def test_fresh_checkout_and_only_explicitly_linked_investing_skills(self):
+    def test_fresh_checkout_never_reads_legacy_skill_links(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory) / "project"
-            root.mkdir()
-            for folder in (".agents", "integrations"):
-                (root / folder).symlink_to(ROOT / folder, target_is_directory=True)
-            self.assertEqual(linked_skills(root), [])
-            self.assertNotIn(str(root / ".dsh/skills"), build_patch(root))
-            source = Path(directory) / "personal"
-            for name in SKILLS:
-                item = source / name / "SKILL.md"
-                item.parent.mkdir(parents=True)
-                item.write_text(f"---\nname: {name}\ndescription: fixture\n---\nHello")
-            link_skills(source, root)
-            self.assertEqual(linked_skills(root), sorted(SKILLS))
-            self.assertIn(str(root / ".dsh/skills"), build_patch(root))
-            self.assertNotIn(str(source), build_patch(root))
-            (root / ".dsh/skills" / SKILLS[0]).unlink()
-            self.assertEqual(linked_skills(root), sorted(SKILLS[1:]))
-            (root / ".dsh/skills/unlisted.md").touch()
-            with self.assertRaises(ValueError):
-                build_patch(root)
-
-    def test_reject_wrong_target_frontmatter_or_redirected_skill_file(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            dest = root / ".dsh/skills"
-            dest.mkdir(parents=True)
-            target = root / SKILLS[1]
-            target.mkdir()
-            entry = target / "SKILL.md"
-            entry.write_text("---\nname: outside\n---\n")
-            link = dest / SKILLS[0]
-            link.symlink_to(target, target_is_directory=True)
-            with self.assertRaises(ValueError):
-                linked_skills(root)
-            link.rename(dest / SKILLS[1])
-            with self.assertRaises(ValueError):
-                linked_skills(root)
-            entry.unlink()
-            entry.symlink_to(ROOT / ".agents/skills/stock-analysis/SKILL.md")
-            with self.assertRaises(ValueError):
-                linked_skills(root)
+            shutil.copytree(ROOT / ".agents/skills", root / ".agents/skills")
+            shutil.copytree(ROOT / "integrations", root / "integrations")
+            clean = build_patch(root)
+            (root / ".dsh").mkdir()
+            (root / ".dsh/skills").symlink_to(root / "absent", target_is_directory=True)
+            self.assertEqual(build_patch(root), clean)
+            self.assertNotIn(str(root / ".dsh/skills"), clean)
+            self.assertNotIn(str(ROOT / ".agents/skills"), clean)
 
     def test_missing_project_content_never_falls_back_to_standard_preset(self):
         with tempfile.TemporaryDirectory() as directory, self.assertRaises(ValueError):
@@ -178,7 +142,7 @@ class PresetTests(unittest.TestCase):
             root = Path(directory)
             (root / "integrations").symlink_to(ROOT / "integrations", target_is_directory=True)
             gpt = dict(id="gpt-example", contextWindow=4096, maxTokens=1024)
-            with patch("equity_agent_lab.workbench.preset.linked_skills", side_effect=AssertionError), \
+            with patch("equity_agent_lab.workbench.preset.validate_skills", side_effect=AssertionError), \
                     patch.object(Path, "home", return_value=root):
                 overlay = build_patch(root, gpt=gpt, probe=True)
             self.assertNotIn("mcp-server-equity-lab", overlay)
@@ -211,13 +175,20 @@ const cases = {
 const prefix = "mcp__equity-lab__";
 const names = Object.keys(cases).map(x => prefix + x);
 const tools = [...names, "skill"].map(name => ({name}));
-const skills = ["strategy-research", "stock-analysis"].map(name => ({name}));
+const project = ["strategy-research", "stock-analysis"];
+const skills = project.map(name => ({name}));
 const ctx = {
   on: (name, callback) => handlers.set(name, callback),
   tools: {getAll: () => tools},
   skills: {list: async () => skills},
 };
-apply(ctx);
+for (const invalid of [undefined, [], ["unlisted"], ["stock-analysis","stock-analysis"]]) {
+  assert.throws(() => apply(ctx, {skills: invalid, tools:Object.keys(cases)}));
+}
+for (const invalid of [undefined, [], ["shell"], ["records", "records"], ["skill"], [["records"]]]) {
+  assert.throws(() => apply(ctx, {skills: project, tools:invalid}));
+}
+apply(ctx, {skills:project, tools:Object.keys(cases)});
 const created = () => handlers.get("agent/created")({ agent: {} });
 await created();
 tools.push({name:"bash"});
@@ -242,7 +213,7 @@ for (const [method,args] of Object.entries(cases)) {
   assert.equal(await gate(name, args, "ask"), "ask");
   assert.equal(await gate(name, {...args, path:"outside"}), "deny");
 }
-for (const scope of ["overview","quote","history","financials","announcements","news","valuation"]) {
+for (const scope of ["overview","quote","history","financials","announcements","originals","news","valuation"]) {
   assert.equal(await gate(prefix+"stock_research", {scope,symbol:"600519",period:"2024-12-31"}),"allow");
 }
 for (const name of ["", " ", "../other", "https://example.org", "example.org", null, 42]) {
@@ -256,10 +227,10 @@ for (const patch of [{strategy_id:"A".repeat(64)},{save:true},{symbol:"600519.HK
                      {start:"2026-01-01"},{end:"2025-01-00"}]) {
   assert.equal(await gate(prefix+"stock_backtest", {...backtest,...patch}),"deny");
 }
-const investing = ["investing-valuation", "investing-options"];
+const investing = ["investing-valuation", "investing-options", "investing-company-research",
+  "investing-market-data", "investing-commodity-futures", "investing-industry-research"];
 assert.equal(await gate("skill", {name:investing[0]}), "deny");
-assert.throws(() => apply(ctx, {investing:["outside"]}));
-apply(ctx, {investing});
+apply(ctx, {skills:[...project, ...investing], tools:Object.keys(cases)});
 await assert.rejects(created());
 skills.push(...investing.map(name => ({name})));
 await created();
@@ -273,6 +244,40 @@ assert.equal(await gate("skill", {name:"stock-analysis",path:"outside"}), "deny"
 assert.equal(await gate("mcp__equity-lab__sample", {mode:"online",strategy_id:"a".repeat(64)}), "deny");
 assert.equal(await gate("mcp__equity-lab__sample", {mode:"single",strategy_id:"../other"}), "deny");
 
+// Quote-only turns keep the role inventory, but cannot execute its other tools.
+const full = {skills:[...project, ...investing], tools:Object.keys(cases)};
+assert.throws(() => apply(ctx, {...full, quoteOnly:"true"}));
+apply(ctx, {...full, quoteOnly:true});
+await created();
+assert.equal(await gate("skill", {name:"stock-analysis"}), "deny");
+for (const [method,args] of Object.entries(cases)) {
+  assert.equal(await gate(prefix+method, args),
+    ["stock_lookup", "stock_research"].includes(method) ? "allow" : "deny");
+}
+for (const scope of ["overview","history","financials","announcements","originals","news","valuation"]) {
+  assert.equal(await gate(prefix+"stock_research", {...quote, scope}), "deny");
+}
+assert.equal(await gate(prefix+"stock_research", {...quote, symbol:"invalid"}), "deny");
+assert.equal(await gate(prefix+"stock_research", quote, "deny"), "deny");
+apply(ctx, {...full, previewOnly:true});
+await created();
+assert.equal(await gate("skill", {name:"strategy-research"}), "allow");
+assert.equal(await gate("skill", {name:"stock-analysis"}), "deny");
+for (const [method,args] of Object.entries(cases)) {
+  assert.equal(await gate(prefix+method, args), "deny");
+}
+// Restrict model-visible schema and independently gate direct execution.
+const role = {skills:[...project, ...investing], tools:["stock_lookup","stock_research"]};
+apply(ctx, role);
+const restrict = ({deny}) => {
+  for (const name of deny) tools.splice(tools.findIndex(item => item.name === name),1);
+};
+await handlers.get("agent/created")({agent: {ctx:{tools:{restrict}}}});
+assert.deepEqual(tools.map(t => t.name).sort(), ["skill", prefix+"stock_lookup", prefix+"stock_research"].sort());
+for (const [method,args] of Object.entries(cases)) {
+  assert.equal(await gate(prefix+method, args), role.tools.includes(method) ? "allow" : "deny");
+}
+assert.equal(await gate("skill", {name:"investing-valuation"}), "allow");
 apply(ctx, {probe:true});
 await assert.rejects(created());
 tools.length = 0;
@@ -323,5 +328,5 @@ assert.throws(() => attempt());
                                    env={"PATH": os.defpath}, timeout=10)
         self.assertEqual(completed.returncode, 0, completed.stderr)
         self.assertEqual(completed.stdout, "")
-        self.assertEqual(completed.stderr.splitlines(), ["EAL_POLICY_READY_V1"] * 2
+        self.assertEqual(completed.stderr.splitlines(), ["EAL_POLICY_READY_V1"] * 5
                          + ["EAL_PROBE_READY_V1", "EAL_REVIEW_READY_V1"])

@@ -133,17 +133,19 @@ function Execution({ run, open, choose, retry, busy, catalog, analyze }: Links &
   </article>
 }
 
-export function Jobs({ token, open, choose, catalog }: Links & { token: string; catalog: ModelCatalog }) {
+export function Jobs({ token, open, choose, catalog, initialId }: Links & {
+  token: string; catalog: ModelCatalog; initialId?: string
+}) {
   const [jobs, setJobs] = useState<Job[]>()
   const [runs, setRuns] = useState<Run[]>([])
-  const [id, select] = useState('')
+  const [id, select] = useState(initialId ?? '')
   const [creating, create] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, fail] = useState('')
   const [readError, setReadError] = useState('')
   const pending = useRef(new Map<string, string>())
   const sequence = useRef(0)
-  const current = jobs?.find(j => j.id === id) ?? jobs?.[0]
+  const current = id ? jobs?.find(j => j.id === id) : jobs?.[0]
   const history = runs.filter(r => r.job_id === current?.id)
     .sort((a, b) => b.updated.localeCompare(a.updated))
   const running = history.some(r => r.status === 'running')
@@ -224,7 +226,8 @@ export function Jobs({ token, open, choose, catalog }: Links & { token: string; 
       select(job.id)
       create(false)
       void refresh()
-    }} /> : !jobs ? (!readError && <p>正在读取任务…</p>) : !current ?
+    }} /> : !jobs ? (!readError && <p>正在读取任务…</p>) : !current && id ?
+      <p role="alert">找不到指定的任务。<a href="#jobs">返回任务列表</a></p> : !current ?
       <div className="panel empty-block"><CalendarClock /><strong>还没有定时任务</strong>
         <p>新建一个收盘选股计划，可以先手动执行一次，再决定是否启用。</p></div> :
       <div className="job-grid">

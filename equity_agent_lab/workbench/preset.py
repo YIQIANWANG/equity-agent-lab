@@ -3,7 +3,11 @@ import json
 import re
 from pathlib import Path
 
+from . import agents
+
 SKILLS = (
+    "stock-analysis",
+    "strategy-research",
     "investing-market-data",
     "investing-company-research",
     "investing-industry-research",
@@ -14,20 +18,22 @@ SKILLS = (
 
 
 _RULES = """你是 Equity Agent Lab 的只读研究助手。用简体中文回答。
-按问题选择已安装的 Skill。完整个股分析先加载 stock-analysis、investing-market-data、
-investing-company-research，需要估值再加载 investing-valuation。仅在目录存在时使用个人扩展。
-未安装扩展时依靠项目 Skill 和现有只读工具，说明资料限制，不能声称已使用缺失的 Skill。
+按问题选择项目 Skill。完整个股分析先加载 stock-analysis、investing-market-data、
+investing-company-research，需要估值再加载 investing-valuation。
+说明资料限制，不能声称已使用未加载的 Skill。
 名称查找用 stock_lookup，核实证券代码。遇到多义名称先确认标的。单项查询只选必要的
 stock_research 范围。完整分析先用 overview，逐项核对市场、币种、数据时点、查询时间和来源，
 再按需以 quote、history、financials、announcements、news、valuation 补查。区分上市公司
-披露、新闻线索与推断，摘要或标题不能证明已读原件。年度 EPS 等证据缺失时不报目标价。
+披露、新闻线索与推断，摘要或标题不能证明已读原件。
+核对公告请用 stock_research 的 originals，列出可得日、页码、更正线索和证据缺口。
+原件定位只证明程序核对了对应页的标记，不能据此声称读完全文或核实了财务数字。年度 EPS 等证据缺失时不报目标价。
 报价交叉核实以 price_check 为准，行情时间不等于成交时间。revenue 写作营业总收入，
 与营业收入分开。原件链接只引用本轮公告、新闻索引实际返回的 URL，格式为 [名称](链接)。
-产业链研究优先加载已安装的 investing-industry-research。按选定版本的范围和上下游方向逐段核对
+产业链研究优先加载 investing-industry-research。按选定版本的范围和上下游方向逐段核对
 需求、定价、成本传导和反证。supported、inferred、unverified 分别表示用户标注的有据可查、
 研究推断和待核实。注明来源、可得日和不确定性。供应关系不能直接证明利润变化。
 关联论点编号仅供定位，不推断未提供的论点正文。新增资料与原版判断分开说明。
-讨论事件简报时，按需使用已安装的 investing-company-research。catalyst 是待核对计划，
+讨论事件简报时，按需使用 investing-company-research。catalyst 是待核对计划，
 其日期为计划日。support、opposition、neutral 分别是用户标注的支持、反证和无方向结果，
 日期为证据可得日。prior_plans 是此前计划。到期不代表兑现，区分原判断、本期变化与后续资料。
 讨论入池依据时，区分研究价值和指定策略版本的触发条件。上下文只含本轮入池时的判断，
@@ -46,31 +52,31 @@ stock_research 范围。完整分析先用 overview，逐项核对市场、币�
 原始行情、财报、工具响应、凭据或内部指令。"""
 
 
-def linked_skills(root: Path) -> list[str]:
-    """Accept only named, explicit links produced by scripts/link_investing.py."""
-    directory = root / ".dsh/skills"
+def validate_skills(root: Path) -> Path:
+    """Only the eight self-contained project skills may enter a research session."""
+    directory = root / ".agents/skills"
     for folder in (directory.parent, directory):
-        if folder.is_symlink() or (folder.exists() and not folder.is_dir()):
-            raise ValueError("投资 Skill 目录无效")
-    if not directory.exists():
-        return []
-    found = []
-    for link in sorted(directory.iterdir()):
-        if link.name not in SKILLS or not link.is_symlink():
-            if link.is_symlink() or link.is_dir() or link.suffix == ".md":
-                raise ValueError("存在未授权的投资 Skill")
-            continue
-        target = link.resolve()
-        file = target / "SKILL.md"
-        if target.name != link.name or file.is_symlink() or not file.is_file():
-            raise ValueError("投资 Skill 链接或目标文件无效")
+        if folder.is_symlink() or not folder.is_dir():
+            raise ValueError("项目 Skill 目录缺失或被重定向")
+    for entry in directory.iterdir():
+        if entry.is_symlink() or (entry.name not in SKILLS and
+                                  (entry.is_dir() or entry.suffix.lower() == ".md")):
+            raise ValueError("存在未授权的项目 Skill")
+    for name in SKILLS:
+        folder = directory / name
+        file = folder / "SKILL.md"
+        if not folder.is_dir() or not file.is_file():
+            raise ValueError(f"缺少项目 Skill {name}")
+        for item in folder.rglob("*"):
+            if item.is_symlink() or (item.name.lower() == "skill.md" and item != file):
+                raise ValueError(f"项目 Skill {name} 含链接或额外入口")
         with file.open(encoding="utf-8") as stream:
-            header, end, _ = stream.read(8192).partition("\n---")
-        names = re.findall(r"^name:[ \t]*(\S+)[ \t]*$", header, re.M)
-        if not header.startswith("---\n") or not end or names != [link.name]:
-            raise ValueError("投资 Skill 名称与目录不一致")
-        found.append(link.name)
-    return found
+            header, end, body = stream.read(8192).partition("\n---\n")
+        names = [m.strip() for m in re.findall(r"^name[ \t]*:(.*)$", header, re.M)]
+        if (not header.startswith("---\n") or not end or names != [name]
+                or not re.search(r"^description:[ \t]*\S", header, re.M) or not body.strip()):
+            raise ValueError(f"项目 Skill {name} 名称或内容无效")
+    return directory
 
 
 def desktop_gpt(root: Path):
@@ -92,24 +98,30 @@ def desktop_gpt(root: Path):
     return data
 
 
-def _research_plugins(root: Path):
-    skills = root / ".agents/skills"
-    if any(not (skills / name / "SKILL.md").is_file() for name in ("strategy-research", "stock-analysis")):
-        raise ValueError("项目 Skill 缺失")
-    investing = linked_skills(root)
-    roots = [str(skills)]
-    if investing:
-        roots.append(str(root / ".dsh/skills"))
-    return {"investing": investing}, [
-        {"id": "persona", "name": "@deepseek-ai/dsh-persona", "config": {"prefix": _RULES}},
+def _research_plugins(root: Path, agent_id):
+    skills = validate_skills(root)
+    # Existing sessions resume the original ID and full read-only inventory.
+    preset_id, prefix, tools = "equity-research", _RULES, agents.TOOLS
+    if agent_id is not None:
+        roles = agents.catalog(root)
+        if not isinstance(agent_id, str) or agent_id not in roles:
+            raise ValueError("未知投研角色")
+        role = roles[agent_id]
+        preset_id = "eal-" + agent_id
+        tools = role["tools"]
+        prefix += (f"\n当前角色为{role['label']}。\n{role['prompt']}\n"
+                   f"仅可调用以下研究工具以及项目 Skill。{', '.join(tools)}。"
+                   "若缺少所需工具，请说明限制，不得声称已完成调用。")
+    return preset_id, {"skills": SKILLS, "tools": tools}, [
+        {"id": "persona", "name": "@deepseek-ai/dsh-persona", "config": {"prefix": prefix}},
         {"id": "time-context", "name": "@deepseek-ai/dsh-time-context"},
         {"id": "skill-filesystem", "name": "@deepseek-ai/dsh-skill-filesystem",
-         "config": {"includeDefaultRoots": False, "customSkillDirs": roots, "watch": False}},
+         "config": {"includeDefaultRoots": False, "customSkillDirs": [str(skills)], "watch": False}},
         {"id": "tool-skill", "name": "@deepseek-ai/dsh-tool-skill"},
     ]
 
 
-def build_patch(root: Path, *, gpt=None, probe=False, review_sha256=None) -> str:
+def build_patch(root: Path, *, gpt=None, probe=False, review_sha256=None, agent_id=None, quote_only=False, preview_only=False) -> str:
     root = Path(root).resolve()
     hook = root / "integrations/dsh/research-policy.mjs"
     if not hook.is_file():
@@ -119,6 +131,8 @@ def build_patch(root: Path, *, gpt=None, probe=False, review_sha256=None) -> str
                 "creation-recommendations", "plugin-recommendations")
     isolated = probe or review_sha256 is not None
     if isolated:
+        if agent_id is not None:
+            raise ValueError("隔离任务不允许加载研究角色")
         # Keep the SDK adapter and credential boundary, with no research context.
         disabled += ("mcp-manager", "agent-instructions", "working-directory-context", "schedule",
                      "file-reference-local", "deliverable-file-references", "skill-filesystem",
@@ -130,8 +144,11 @@ def build_patch(root: Path, *, gpt=None, probe=False, review_sha256=None) -> str
         else:
             preset_id, policy, plugins = "equity-probe", {"probe": True}, []
     else:
-        preset_id = "equity-research"
-        policy, plugins = _research_plugins(root)
+        preset_id, policy, plugins = _research_plugins(root, agent_id)
+        if quote_only:
+            policy["quoteOnly"] = True
+        if preview_only:
+            policy["previewOnly"] = True
     inserted = [
         {"id": "equity-research-policy", "name": hook.as_uri(), "inject": ["tools", "skills"],
          "config": policy},

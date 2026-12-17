@@ -239,8 +239,22 @@ class UsageTests(unittest.TestCase):
         self.client.event(dict(sessionId=owner, event=dict(seq=seq, type=kind, data=data)))
 
     def check(self, prompt=None, output=None):
-        self.assertEqual(self.events[-1], ("usage", dict(input_tokens=prompt,
-                                                        output_tokens=output, cost_usd=None)))
+        kind, data = self.events[-1]
+        self.assertEqual(kind, "usage")
+        self.assertEqual((data["input_tokens"], data["output_tokens"], data["cost_usd"]),
+                         (prompt, output, None))
+
+    def test_separate_cache_totals_and_unknown(self):
+        self.event(1, "assistant/message", usage=dict(inputTokens=10, outputTokens=3,
+                                                      cacheReadTokens=4, cacheWriteTokens=2))
+        self.assertEqual(self.events[-1][1], dict(input_tokens=16,output_tokens=3,cost_usd=None,
+                         uncached_input_tokens=10,cache_read_tokens=4,cache_write_tokens=2))
+        self.event(2, "assistant/message", step=2,
+                   usage=dict(inputTokens=1, cacheReadTokens=0, outputTokens=3, totalTokens=4))
+        self.check(17,6)
+        self.assertEqual(self.events[-1][1]["uncached_input_tokens"],11)
+        self.assertEqual(self.events[-1][1]["cache_read_tokens"],4)
+        self.assertIsNone(self.events[-1][1]["cache_write_tokens"])
 
     def test_usage_caches_retry_replay_and_multiple_steps(self):
         self.event(1, "step/start")

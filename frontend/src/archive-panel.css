@@ -1,0 +1,38 @@
+.archive-panel { padding-top: 16px; border-top: 1px solid var(--line); }
+.archive-panel fieldset { padding: 0; margin: 12px 0; border: 0; min-width: 0; display: grid; gap: 12px; }
+.archive-panel legend { padding: 0; }
+.archive-panel button { justify-self: start; padding: 9px 14px; font-size: 13px; }
+.archive-choices { display: flex; gap: 7px 11px; flex-wrap: wrap; }
+.archive-choices label, .archive-preview label {
+  display: inline-flex; align-items: center; gap: 7px; cursor: pointer; font-size: 13px;
+}
+.archive-choices label { background: #f1f7f5; padding: 7px 10px; border-radius: 8px; }
+.archive-choices label:has(input:disabled) { color: #6a7f80; cursor: default; }
+.archive-panel input[type=checkbox] { accent-color: var(--teal); width: 16px; height: 16px; margin: 0; flex: none; }
+.archive-field { display: grid; gap: 5px; color: #415f61; font-size: 13px; min-width: 0; }
+.archive-field :is(input, textarea, select), .archive-panel .fact-choice {
+  width: 100%; min-width: 0; padding: 8px 10px; font: inherit; font-size: 14px; color: var(--ink);
+  background: white; border: 1px solid #c9d9d7; border-radius: 8px; resize: vertical;
+}
+.archive-panel :is(input, textarea, select):focus-visible { outline: 2px solid #73c3b6; }
+.archive-panel .fact-choice { font-size: 12px; color: #2b685c; }
+.archive-panel [role=alert] { color: #a1372c; }
+.archive-panel fieldset > p { font-size: 13px; }
+.archive-preview { display: grid; gap: 10px; padding: 14px; background: #eff7f5; border-radius: 12px; }
+.archive-preview ul { margin: 0; padding-left: 18px; font-size: 13px; }
+.archive-links {
+  margin: 6px 0; padding: 10px 14px; border-radius: 10px; background: #eff7f5;
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; font-size: 13px;
+}
+.archive-links a { color: var(--teal); text-underline-offset: 3px; }
+.archive-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; padding-right: 10px; }
+.archive-actions > .quiet, .archive-actions > a { padding: 7px 10px; font-size: 13px; color: var(--teal); }
+.archive-actions .review-line label { min-width: 0; }
+.archive-actions .review-line button { justify-self: start; }
+.followup-actions { display: flex; border-radius: 10px; padding: 4px; background: #f1f6f4; }
+.followup-actions button { flex: 1; padding: 7px 4px; color: #476461; }
+.followup-actions button[aria-pressed=true] {
+  font-weight: 600; color: #096c5e; background: white; box-shadow: 0 1px 5px #19393615;
+}
+.followup-panel a { color: var(--teal); text-underline-offset: 3px; }
+.followup-panel .archive-preview { overflow-wrap: anywhere; }

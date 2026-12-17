@@ -1,0 +1,61 @@
+"""Offline checks of the actual workbench policy, without a model or user profile."""
+import os
+import shutil
+import subprocess
+import unittest
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+@unittest.skipUnless(shutil.which("node"), "Node is required for the DSH policy harness")
+class TurnBudgetTests(unittest.TestCase):
+    def test_budget_counts_dispatches_retries_and_parallel_batches_per_turn(self):
+        script = """
+import assert from "node:assert/strict";
+import { apply } from "./integrations/dsh/research-policy.mjs";
+const hooks = new Map();
+const ctx = {on: (key, handler) => hooks.set(key, handler)};
+apply(ctx, {tools:["records"], skills:["stock-analysis"]});
+const event = type => hooks.get("session/event")({}, {type});
+let models = 0, tools = 0;
+const stream = () => hooks.get("llm/stream")({}, () => ++models);
+const dispatch = async name => hooks.get("tools/execute")({name}, async () => ++tools);
+const start = () => event("turn/start");
+start();
+for (let i = 0; i < 12; i++) {
+  event(i % 2 ? "step/start" : "llm/retry-started");
+  assert.equal(stream(), i + 1);
+}
+assert.throws(stream, /EAL_MODEL_BUDGET/);
+assert.throws(stream, /EAL_MODEL_BUDGET/);
+assert.equal(models, 12);
+event("turn/end");
+start();
+assert.equal(stream(), 13);
+const calls = Array.from({length: 30}, (_, i) =>
+  dispatch(i % 2 ? "skill" : "mcp__equity-lab__records"));
+const results = await Promise.allSettled(calls);
+assert.equal(tools, 24);
+for (const x of results.slice(24)) assert.match(x.reason.message, /EAL_TOOL_BUDGET/);
+assert.throws(stream, /EAL_TOOL_BUDGET/);
+assert.equal(models, 13);
+event("step/start");
+await assert.rejects(dispatch("skill"), /EAL_TOOL_BUDGET/);
+event("turn/end");
+start();
+assert.equal(stream(), 14);
+assert.equal(await dispatch("skill"), 25);
+for (const config of [{probe:true}, {reviewSha256:"b".repeat(64)}]) {
+  hooks.clear();
+  apply(ctx, config);
+  assert.equal(hooks.has("session/event"), false);
+  assert.equal(hooks.has("tools/execute"), false);
+  assert.equal((await hooks.get("tools/pre-execute")({})).kind, "deny");
+}
+"""
+        test = subprocess.run([shutil.which("node"), "--input-type=module", "-"], cwd=ROOT,
+                              input=script, env={"PATH": os.defpath}, text=True,
+                              capture_output=True, timeout=10)
+        self.assertEqual(test.returncode, 0, test.stderr)

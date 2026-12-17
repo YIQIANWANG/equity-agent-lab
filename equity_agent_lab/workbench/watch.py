@@ -83,6 +83,16 @@ def _quote(row):
         raise ValueError("快照不可用或字段校验失败，未更新行情") from None
 
 
+def create_watch(store, body: Create):
+    code = market.parse_symbol(body.symbol).canonical
+    key = fingerprint(["watch", code])
+    previous = store.find("watch", key)
+    if previous and not previous.get("deleted"):
+        raise Conflict("该股票已在自选中")
+    record = {**body.model_dump(), "symbol": code, "events": []}
+    return store.put("watch", key, record, rev=previous["rev"] if previous else 0)
+
+
 def register(app, store):
     def current(key, rev):
         row = get_watch(store, key)
@@ -96,13 +106,7 @@ def register(app, store):
 
     @app.post("/api/watch")
     def create(body: Create):
-        code = market.parse_symbol(body.symbol).canonical
-        key = fingerprint(["watch", code])
-        previous = store.find("watch", key)
-        if previous and not previous.get("deleted"):
-            raise Conflict("该股票已在自选中")
-        record = {**body.model_dump(), "symbol": code, "events": []}
-        return store.put("watch", key, record, rev=previous["rev"] if previous else 0)
+        return create_watch(store, body)
 
     @app.post("/api/watch/{key}/update")
     def update(key: Key, body: Update):
