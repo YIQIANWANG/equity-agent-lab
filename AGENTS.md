@@ -30,6 +30,8 @@
 
 保持 Agent 编排、数据访问、确定性计算和结果保存相互独立。新增数据源时用合成样本验证异常路径，默认测试不得请求模型或公网。提交前在仓库根目录运行 `mkdir -p tmp && TMPDIR="$PWD/tmp" python3 -B -m unittest discover -s tests -v`。变更命令或能力时同步 README 中的状态和示例。
 
+每次开发完成前，对照本次改动检查 `CHANGELOG.md` 的 `[Unreleased]`。有用户可见的新增、改进、修复或升级要求时，补充或合并对应条目。没有用户可见变化时无需新增条目。日常开发不改版本号、不打标签、不发布。
+
 开发阶段的设计、测试与验收记录统一保存在本机 `data/development/`，按需创建。此目录由 Git 忽略，不提交其中的文件。
 
 架构发生变化时，同步更新 README 的“整体架构”和 `docs/architecture.json`。运行 `python3 -B scripts/render_architecture.py` 生成 SVG 与 PNG，使用 `--check` 核对一致性。不要手改生成文件。
