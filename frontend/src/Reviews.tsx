@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { ArrowLeft, ArrowUpRight, ChevronRight, MessageCircle, Plus, RefreshCw, ShieldCheck, Users } from 'lucide-react'
 import { api, type ModelCatalog } from './api'
 import { useResource } from './Results'
-import type { Thesis } from './Theses'
+import { sides, type Thesis } from './Theses'
 import './reviews.css'
 
 const roles = { bull: '多头', bear: '空头', industry: '行业', finance: '财务' }
@@ -10,8 +10,10 @@ const stances = { support: '支持', oppose: '反对', uncertain: '尚不确定'
 const states = { running: '评审中', ready: '待确认', confirmed: '已确认', failed: '评审失败', cancelled: '已停止' }
 const decisions = { retain: '保留判断', revise: '需要修订', defer: '暂缓判断' }
 type Role = keyof typeof roles
-type Evidence = Thesis['support'][number] & { id: string; side: 'support' | 'opposition' }
-export type Material = Pick<Thesis, 'title' | 'version' | 'updated' | 'hypothesis' | 'invalid_if' | 'support_gap' | 'opposition_gap'>
+type Evidence = Thesis['support'][number] & { id: string; side: typeof sides[number] }
+const directions = { support: '支持证据', opposition: '反对证据', context: '背景证据' }
+export type Material = Pick<Thesis, 'title' | 'version' | 'updated' | 'hypothesis' | 'invalid_if'
+  | 'support_gap' | 'opposition_gap' | 'support_note' | 'opposition_note'>
   & { evidence: Evidence[] }
 type Result = {
   opinions: { role: Role; stance: keyof typeof stances; reason: string; refs: string[]; gap: string }[]
@@ -77,7 +79,7 @@ function History({ token }: { token: string }) {
 
 function Fact({ item }: { item: Evidence }) {
   return <div className="review-fact">
-    <strong>{item.id} · {item.side === 'support' ? '支持证据' : '反对证据'}</strong>
+    <strong>{item.id} · {directions[item.side]}</strong>
     <p>{item.text}</p><small>可得日 {item.date} · {item.source}</small>
   </div>
 }
@@ -89,6 +91,8 @@ export function Materials({ item }: { item: Material }) {
     <div><h3>失效条件</h3><p>{item.invalid_if}</p></div>
     <div className="review-pair">
       {item.evidence.map(e => <Fact key={e.id} item={e} />)}
+      {item.support_note && <div className="review-fact"><strong>支持待核观点</strong><p>{item.support_note}</p></div>}
+      {item.opposition_note && <div className="review-fact"><strong>反方待核观点</strong><p>{item.opposition_note}</p></div>}
       {item.support_gap && <div className="review-fact"><strong>支持证据缺口</strong><p>{item.support_gap}</p></div>}
       {item.opposition_gap && <div className="review-fact"><strong>反对证据缺口</strong><p>{item.opposition_gap}</p></div>}
     </div>
@@ -106,7 +110,7 @@ function Start({ token, catalog, connected, selected }: Access & { catalog: Mode
   const route = !catalog.disabled && catalog.models.find(m => m.id === model)
   const item = theses.data?.items.find(t => t.id === selected)
   const active = reviews.data?.find(r => r.thesis_id === selected && (r.status === 'running' || r.status === 'ready'))
-  const evidence = item ? (['support', 'opposition'] as const).flatMap(side => item[side].map(e => ({ ...e, side })))
+  const evidence = item ? sides.flatMap(side => (item[side] ?? []).map(e => ({ ...e, side })))
     .map((e, i) => ({ ...e, id: 'E' + (i + 1) })) : []
   const enabled = connected && !busy && !!route && !!evidence.length && !active && !error
 

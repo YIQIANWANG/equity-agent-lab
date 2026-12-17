@@ -8,10 +8,16 @@ FIELDS = {"title", "excerpt", "hypothesis", "support", "opposition", "invalid_if
           "event_text", "chain_side", "chain_mechanism", "chain_uncertainty"}
 
 
-def _reference(facts, today):
+def _reference(facts, symbol, today):
     # A report can contain multiple judgments. Identify a specific lead, never
     # attribute the whole conclusion (or both sides) to the first source.
-    eligible = [f for f in facts if f["state"] in ("ok", "partial") and theses._day(f["date"]) <= today]
+    eligible = []
+    for fact in facts:
+        try:
+            _card(fact, symbol, today, lead=True)
+        except ValueError:
+            continue  # A bad unselected lead cannot veto the other sources.
+        eligible.append(fact)
     if not eligible:
         raise ValueError("没有可用的非冲突研究线索")
     card = max(eligible, key=lambda f: (f["date"], f["state"] == "ok"))
@@ -21,17 +27,31 @@ def _reference(facts, today):
     return card["date"], source
 
 
-def _evidence(side, value, draft, edits):
+def _card(fact, symbol, today, *, lead=False):
+    states = ("ok", "partial") if lead else ("ok",)
+    if not isinstance(fact, dict) or fact.get("state") not in states or fact.get("symbol", symbol) != symbol:
+        raise ValueError("只能选择当前标的已取得的证据")
+    item = theses.Evidence(text=fact.get("text"), source=fact.get("source"), date=fact.get("date"))
+    reports.check_research_text(item.text, item.source)
+    for text in (item.source, item.text):
+        codes = drafts.resolve_codes(text)
+        if codes is None or codes - {symbol}:
+            raise ValueError("证据包含冲突的证券代码")
+    if theses._day(item.date) > today:
+        raise ValueError("证据可得日不能晚于上海今天")
+    return item
+
+
+def _evidence(side, value, draft, edits, today):
     # Require an explicit, unambiguous match with the selected fact. Never
     # infer sentiment or reuse a nearby title's provenance for model prose.
     matches = [f for f in draft["facts"] if f["state"] == "ok" and value == f["text"]]
     if side in edits and len(matches) == 1:
-        fact = matches[0]
-        return [theses.Evidence(text=value, source=fact["source"], date=fact["date"])], ""
+        return [_card(matches[0], draft["symbol"], today)], ""
     return [], "待核观点，尚缺对应证据。" + value if value else "尚未提供可核对的证据。"
 
 
-def save(store, chat, session_id, turn, task_id, draft, selected: set[str], edits: dict) -> dict:
+def save(store, chat, session_id, turn, task_id, draft, selected: set[str], edits: dict, evidence=None) -> dict:
     """Called only after request authorization, from both dry-run and commit."""
     if not selected or selected - KINDS or edits.keys() - FIELDS:
         raise ValueError("请选择有效公司材料，不能添加未授权字段")
@@ -53,21 +73,35 @@ def save(store, chat, session_id, turn, task_id, draft, selected: set[str], edit
                 raise ValueError("材料包含冲突的证券代码")
         return value.strip()
 
+    facts = draft["facts"]
+    sides = {"support": [], "opposition": [], "context": []}
+    if evidence is not None:
+        for item in evidence:
+            if item.index >= len(facts):
+                raise ValueError("请选择原草稿中的证据")
+            sides[item.side].append(_card(facts[item.index], symbol, today))
     ids = {}
     if "report" in selected:
-        day, source = _reference(draft["facts"], today)
+        day, source = _reference([facts[item.index] for item in evidence] if evidence else facts, symbol, today)
         request = reports.Archive(session_id=session_id, turn=turn, title=field("title"),
                                   excerpt=field("excerpt"), evidence_date=day, source=source, authorized=True)
         saved = reports._archive(store, chat, request)
         ids["report"] = saved["id"]
     if "thesis" in selected:
-        support, support_gap = _evidence("support", field("support", optional=True), draft, edits)
-        opposition, opposition_gap = _evidence("opposition", field("opposition", optional=True), draft, edits)
+        notes = {}
+        for side in ("support", "opposition"):
+            value = field(side, optional=True)
+            if evidence is None:
+                sides[side], notes[side + "_gap"] = _evidence(side, value, draft, edits, today)
+            else:
+                # A model's interpretation is never promoted to evidence by selecting a related card.
+                notes[side + "_note"] = value
+                if not sides[side]:
+                    notes[side + "_gap"] = "尚未选择该方向的证据。"
         request = theses.Thesis(
             request_id=task_id, origin=theses.Origin(kind="report", id=saved["id"], version=saved["version"]),
             title=saved["title"], hypothesis=field("hypothesis"), invalid_if=field("invalid_if"),
-            review_on=field("review_on"), support=support, opposition=opposition,
-            support_gap=support_gap, opposition_gap=opposition_gap, authorized=True)
+            review_on=field("review_on"), **sides, **notes, authorized=True)
         ids["thesis"] = theses._save(store, request)["id"]
     if "event" in selected:
         event = draft.get("event")

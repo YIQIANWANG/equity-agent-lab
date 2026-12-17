@@ -15,6 +15,7 @@ _SOURCES = {
     "retrospectives": "判断复盘", "chains": "产业链", "reports": "研究报告",
     "pools": "入池记录", "pool_closures": "出池记录", "pool_links": "入池关联",
     "strategies": "策略版本", "lab": "策略实验", "paper": "模拟账户",
+    "dashboard_readings": "首页解读",
 }
 _INVALID = (ValueError, KeyError, TypeError, IndexError, AttributeError, ArithmeticError, RecursionError)
 _EVENT = {"catalyst": "催化剂计划", "opposition": "新增反证", "support": "新增支持证据", "neutral": "核对结果"}
@@ -263,11 +264,14 @@ def overview(store):
     _reviews(view, versions, current, changes, risks)
     _research(view, changes, risks)
     results = dashboard_results.collect(view)
+    # A reading never feeds its own next prompt or changes the dashboard digest.
+    readings = sorted(view.validated("dashboard_readings", dashboard_ai.reading),
+                      key=lambda item: (item["updated"], item["id"]), reverse=True)
     warnings = results["warnings"]
     for kind, label in _SOURCES.items():
         if any(source == kind for source, _ in view.skipped):
             warnings.append(f"部分{label}校验失败，对应条目或关联信息可能缺失。")
-    data = dict(as_of=at.isoformat(), since=view.since.isoformat(),
+    data = dict(as_of=at.isoformat(), since=view.since.isoformat(), readings=readings[:20],
                 due=sorted(due, key=lambda r: (r["due_on"], r["id"])),
                 risks=sorted(risks, key=_recent, reverse=True),
                 changes=sorted((r for r in changes if _local(r["updated"]).date() >= view.since),

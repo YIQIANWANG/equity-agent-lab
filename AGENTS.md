@@ -6,7 +6,7 @@
 
 - Equity Agent Lab 工作台是日常主入口，必须有自己的 AI 聊天界面。由后端接入 DSH 运行时，工作台负责会话、流式回复、工具进度、审批、停止和结果跳转。关闭 DSH Desktop 后，聊天、业务页面和已启用任务仍须可用。不要用 `dsh web` 代替工作台。
 - DSH Desktop 是可选的第二操作入口，保留对同一项目 Agent 的操作和维护能力。两个入口共用 Agent 定义、业务服务与研究记录。同一会话的写操作须经同一控制入口串行处理，避免重复执行。模型与凭据由后端的 DSH 运行环境管理，不能假设 Desktop 配置自动生效。
-- 工作台使用本地 FastAPI、SQLite、React 和 DSH SDK。按 README 的开发计划和 docs/acceptance.md 区分已验证能力与外部集成限制。工作台相关改动须使用 .venv 运行全量测试，并在 frontend/ 运行 npm run build。
+- 工作台使用本地 FastAPI、SQLite、React 和 DSH SDK。按 README 的开发计划和使用说明核对已交付能力与外部集成限制。工作台相关改动须使用 .venv 运行全量测试，并在 frontend/ 运行 npm run build。
 
 ## 研究约束
 
@@ -29,5 +29,7 @@
 ## 开发约定
 
 保持 Agent 编排、数据访问、确定性计算和结果保存相互独立。新增数据源时用合成样本验证异常路径，默认测试不得请求模型或公网。提交前在仓库根目录运行 `mkdir -p tmp && TMPDIR="$PWD/tmp" python3 -B -m unittest discover -s tests -v`。变更命令或能力时同步 README 中的状态和示例。
+
+开发阶段的设计、测试与验收记录统一保存在本机 `data/development/`，按需创建。此目录由 Git 忽略，不提交其中的文件。
 
 架构发生变化时，同步更新 README 的“整体架构”和 `docs/architecture.json`。运行 `python3 -B scripts/render_architecture.py` 生成 SVG 与 PNG，使用 `--check` 核对一致性。不要手改生成文件。

@@ -1,4 +1,4 @@
-// Run against the isolated fixture server only. See docs/acceptance.md.
+// Run against the isolated fixture server only. See scripts/test_browser.sh.
 const {chromium} = require('playwright')
 const assert = require('node:assert/strict')
 
@@ -174,7 +174,7 @@ async function main() {
       await companyDraft.getByText(text, {exact:true}).waitFor()
     }
     const draftFacts = companyDraft.getByRole('region', {name:'研究依据'})
-    assert.equal(await draftFacts.getByRole('article').count(), 2)
+    assert.equal(await draftFacts.getByRole('article').count(), 4)
     await draftFacts.getByText('合成财务摘要', {exact:true}).waitFor()
     await draftFacts.getByText('2025-01-15', {exact:true}).waitFor()
     await companyDraft.locator('summary').filter({hasText:'报告摘录'}).click()
@@ -639,6 +639,16 @@ async function main() {
     await show('解读结果')
     await show('首条材料需要复核')
     assert.equal(interpretations, 1)
+    await page.reload()
+    await show('首条材料需要复核')
+    assert.equal(interpretations, 1)
+    await by('重新生成').click()
+    await show('发送材料预览')
+    assert(!await homeApproval.isChecked())
+    assert(await by('生成解读').isDisabled())
+    await page.reload()
+    await show('首条材料需要复核')
+    assert.equal(interpretations, 1)
     for (const width of [1440,390,320]) {
       await page.setViewportSize({width,height:900})
       assert(await page.locator('.page-scroll').evaluate(el => el.scrollWidth <= el.clientWidth))
@@ -699,6 +709,13 @@ async function main() {
     await by('刷新').click()
     await risk.locator('a[href="' + new URL(postmortem).hash + '"]').waitFor()
     assert.equal(await page.getByText('首条材料需要复核').count(), 0)
+    await by('历史解读').click()
+    await show('首页材料已变化')
+    await show('首条材料需要复核')
+    assert.equal(await page.getByRole('link',{name:'核对 S1',exact:true}).getAttribute('href'), '#theses/'+revised.id)
+    assert.equal(await page.locator('.dash-facts').count(),0)
+    await by('返回当前材料').click()
+    assert.equal(await page.getByText('首条材料需要复核').count(),0)
     assert.equal(interpretations, 1)
     await page.goto(planBrief)
     await page.reload()
@@ -885,7 +902,17 @@ async function main() {
     assert(!await selectMaterial('产业链关系').isChecked())
     await selectMaterial('研究报告').check()
     await selectMaterial('投资论点').check()
-    await companyDraft.getByRole('combobox', {name:'选择支持依据来源'}).selectOption('合成样本盈利改善')
+    const direction = i => companyDraft.getByRole('combobox', {name:'证据方向 ' + i, exact:true})
+    assert.equal(await direction(1).inputValue(),'context')
+    assert.equal(await direction(4).count(),0)
+    await by('清空证据').click()
+    assert.equal(await direction(1).inputValue(),'')
+    await by('恢复默认背景').click()
+    await direction(2).selectOption('support')
+    await previewArchive.click()
+    await authorizeArchive.check()
+    await direction(3).selectOption('opposition')
+    assert.equal(await confirmArchive.count(),0)
     await previewArchive.click()
     await authorizeArchive.check()
     await companyDraft.getByLabel('报告标题', {exact:true}).fill('合成公司复核材料')
@@ -928,7 +955,10 @@ async function main() {
     await taskReview.getByText('合成公司复核材料 · v1').waitFor()
     await taskReview.getByText('多头、空头、行业、财务、风险').waitFor()
     await taskReview.getByText('最多调用 5 次').waitFor()
-    await taskReview.getByText('合成样本盈利改善', {exact:true}).waitFor()
+    for (const text of ['合成样本盈利改善','合成样本现金流下降','合成公告已定位第 1 页']) {
+      await taskReview.getByText(text, {exact:true}).waitFor()
+    }
+    assert.equal(await taskReview.getByText('合成新闻线索', {exact:true}).count(),0)
     assert(await by('开始评审').isDisabled())
     await allowReview.check()
     await input('评审模型').selectOption(alternate)
@@ -1063,11 +1093,17 @@ async function main() {
     const turnUsage = await page.locator('.turn-usage').last().textContent()
     assert.match(turnUsage, /首字 (?:[0-9]+ ms|—)/)
     for (const label of ['未缓存输入', '缓存读取', '缓存写入']) assert(turnUsage.includes(label))
+    assert(turnUsage.includes('单次输入峰值 100') && turnUsage.includes('70.00%'))
+    await page.locator('.turn-usage').last().getByRole('button',{name:'逐次用量'}).click()
+    const calls = page.getByRole('dialog',{name:'逐次用量'})
+    await calls.getByRole('table',{name:'逐次用量'}).waitFor()
+    assert((await calls.textContent()).includes('未命中输入 30'))
+    await by('关闭逐次用量').click()
     // Check genuine zeros, partial totals, and older rows with no cache breakdown.
     await page.route('**/api/usage', async route => {
       const response = await route.fetch()
       const { items } = await response.json()
-      const record = { ...items[0], duration_ms: 500, input_tokens: 100, output_tokens: 50 }
+      const record = { ...items[0], attempts: [], duration_ms: 500, input_tokens: 100, output_tokens: 50 }
       await route.fulfill({ response, json: { items: [
         { ...record, first_text_ms: 125, uncached_input_tokens: 60, cache_read_tokens: 40, cache_write_tokens: 0 },
         { ...record, first_text_ms: null, uncached_input_tokens: null, cache_read_tokens: null, cache_write_tokens: null },

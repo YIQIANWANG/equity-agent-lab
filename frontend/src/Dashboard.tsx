@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import {
   ArrowDownRight, ArrowUpRight, Blocks, CalendarCheck, ChevronDown, ChevronRight, CircleAlert,
   Clock3, Files, FlaskConical, MessageCircle, RefreshCw, ShieldAlert, Sparkles, WalletCards,
@@ -18,9 +18,14 @@ type Card = {
 }
 type Fact = Card & { ref: string; section: string }
 type Brief = { digest: string; facts: Fact[] }
-type Answer = { digest: string; insights: { ref: string; insight: string; question: string }[]; usage: Usage }
+type Source = Pick<Fact, 'ref' | 'id' | 'kind' | 'title' | 'label' | 'section' | 'updated' | 'synthetic'>
+type ReadingRecord = {
+  id: string; updated: string; digest: string; model: string; provider: string; model_id: string
+  insights: { ref: string; insight: string; question: string }[]; sources: Source[]
+}
+type Answer = { digest: string; insights: ReadingRecord['insights']; reading: ReadingRecord; usage: Usage }
 type Snapshot = Record<keyof typeof sections, Card[]> & {
-  as_of: string; since: string; warnings: string[]; brief: Brief
+  as_of: string; since: string; warnings: string[]; brief: Brief; readings: ReadingRecord[]
   strategies: { id: string; name: string; version: number }[]; version_count: number
 }
 type Props = {
@@ -37,9 +42,9 @@ const sections = {
 }
 const clock = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai', dateStyle: 'short', timeStyle: 'medium' })
 const stamp = (value: string) => clock.format(new Date(value))
-const href = (item: Card) => '#' + targets[item.kind] + '/' + encodeURIComponent(item.id)
-const label = (item: Card) => (item.synthetic ? '合成样本 · ' : '') + item.label
-const factLabel = (f: Fact) => f.section === f.label ? label(f) : f.section + ' · ' + label(f)
+const href = (item: Pick<Card, 'kind' | 'id'>) => '#' + targets[item.kind] + '/' + encodeURIComponent(item.id)
+const label = (item: Pick<Card, 'label' | 'synthetic'>) => (item.synthetic ? '合成样本 · ' : '') + item.label
+const factLabel = (f: Source) => f.section === f.label ? label(f) : f.section + ' · ' + label(f)
 const lead = ['due', 'risks', 'changes'] as const
 
 function ReturnValue({ item }: { item: Card }) {
@@ -86,107 +91,179 @@ function Group({ name, rows, since }: { name: keyof typeof sections; rows: Card[
   </section>
 }
 
-function Reading({ token, connected, catalog, brief, busy, pending, visible }: Pick<Props, 'token' | 'connected' | 'catalog'> & {
-  brief: Brief; busy: boolean; pending: (value: boolean) => void; visible: boolean
+// A ref such as S1 is local to a particular preview. Never resolve it against a different snapshot.
+function matches(record: ReadingRecord, brief: Brief) {
+  return record.digest === brief.digest && record.sources.length === brief.facts.length &&
+    record.sources.every((s, i) => {
+      const fact = brief.facts[i]
+      return s.ref === fact.ref && s.kind === fact.kind && s.id === fact.id && s.updated === fact.updated &&
+        s.label === fact.label && s.section === fact.section && s.title === fact.title && s.synthetic === fact.synthetic
+    })
+}
+
+function FactList({ facts }: { facts: Fact[] }) {
+  return <div className="dash-facts">
+    {facts.map(f => <article key={f.ref}>
+      <div className="dash-line"><b>{f.ref}</b><span>{factLabel(f)}</span><ReturnValue item={f} /></div>
+      <strong>{f.title}</strong><p>{f.detail}</p>
+      <small>{f.updated}{f.synthetic === false && ' · 无合成标记'}{f.return_pct === null && ' · 未附收益率'}</small>
+    </article>)}
+  </div>
+}
+
+function SavedReading({ record, brief, history }: { record: ReadingRecord; brief: Brief; history: boolean }) {
+  const same = matches(record, brief)
+  return <>
+    <div className="dash-line">
+      <small>已保存 · {stamp(record.updated)}（上海时间） · {record.provider} / {record.model}</small>
+      <a href="#settings">查看用量</a>
+    </div>
+    {!same && <p role="status" className="dash-changed">首页材料已变化。以下是当时的解读，引用沿用生成时的来源。原记录可能已有更新。</p>}
+    <div className="dash-answer" aria-live="polite">
+      {record.insights.map(row => {
+        const source = record.sources.find(item => item.ref === row.ref)
+        return <article key={row.ref}>
+          {source ? <a href={href(source)} aria-label={'核对 ' + row.ref}>
+            {row.ref} · {factLabel(source)} · {source.title}<ArrowUpRight /></a>
+            : <small>{row.ref} · 缺少当时的来源定位</small>}
+          <p>{row.insight}</p><small>待核对 · {row.question}</small>
+        </article>
+      })}
+    </div>
+    {history ? <details className="dash-sources">
+      <summary>生成时的来源 · {record.sources.length} 条</summary>
+      {record.sources.map(s => <div key={s.ref}>
+        <a href={href(s)}>{s.ref} · {factLabel(s)} · {s.title}<ArrowUpRight /></a>
+        <small>{stamp(s.updated)}（上海时间）{s.synthetic === false && ' · 无合成标记'}</small>
+      </div>)}
+    </details> : same && <details className="dash-sources">
+      <summary>查看解读材料 · {brief.facts.length} 条</summary>
+      <FactList facts={brief.facts} />
+    </details>}
+  </>
+}
+
+type View = 'closed' | 'current' | 'preview' | 'history'
+
+function Reading({ token, connected, catalog, data, refresh }: Pick<Props, 'token' | 'connected' | 'catalog'> & {
+  data: Snapshot; refresh: () => void
 }) {
+  const { brief } = data
+  const [records, update] = useState<ReadingRecord[]>(data.readings ?? [])
+  const current = records.find(row => matches(row, brief))
+  const [view, setView] = useState<View>(current ? 'current' : 'closed')
+  const [historyId, select] = useState(records[0]?.id)
   const [modelId, choose] = useState(catalog?.defaults.stock ?? '')
   const [authorized, authorize] = useState(false)
-  const [answer, show] = useState<Answer>()
+  const [busy, pending] = useState(false)
   const [error, fail] = useState('')
+  const submitted = useRef(false)
+  const history = view === 'history'
+  const visible = view !== 'closed'
+  const answer = history ? records.find(row => row.id === historyId) : current
   const model = !catalog?.disabled && catalog?.models.find(m => m.id === modelId)
-  const ready = connected && !!model && !busy && !error && !answer
-  useEffect(() => { if (!connected || !visible) authorize(false) }, [connected, visible])
+  const ready = view === 'preview' && connected && !!model && !busy && !error
+  useEffect(() => { if (!connected) authorize(false) }, [connected])
 
+  function open(next: View) {
+    authorize(false)
+    setView(next)
+  }
+  function showCurrent() {
+    open(current ? 'current' : brief.facts.length ? 'preview' : 'closed')
+  }
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!ready || !authorized) return
+    if (!ready || !authorized || submitted.current) return
     const form = event.currentTarget
+    submitted.current = true
     pending(true)
     authorize(false)
     try {
       const result = await api<Answer>('dashboard/interpret', token, {
         digest: brief.digest, model_id: modelId, request_id: crypto.randomUUID(), authorized,
       })
-      if (result.digest !== brief.digest || !result.insights.length ||
-          !result.insights.every(row => brief.facts.some(f => f.ref === row.ref))) {
-        throw new Error('返回的解读与本次材料不符，请刷新首页后核对。')
+      const saved = result.reading
+      if (!saved || result.digest !== brief.digest || !matches(saved, brief) || saved.model_id !== modelId ||
+          !saved.insights.length || !saved.insights.every(row => saved.sources.some(s => s.ref === row.ref))) {
+        throw new Error('返回的解读与本次材料或模型不符，请刷新首页后核对。')
       }
-      show(result)
+      update(rows => [saved, ...rows.filter(row => row.id !== saved.id)].slice(0, 20))
+      select(saved.id)
+      open('current')
       form.scrollIntoView({ block: 'start' })
     } catch (e) {
-      fail(e instanceof Error && !(e instanceof TypeError) ? e.message : '连接中断，本次调用可能已计费。请先查看用量。')
-    } finally { pending(false) }
+      fail(e instanceof Error && !(e instanceof TypeError) ? e.message : '连接中断，本次调用可能已计费。')
+    } finally {
+      submitted.current = false
+      pending(false)
+    }
   }
 
-  if (!visible) return null
-  return <section className="panel dash-reading" aria-label="AI 解读">
-    <form onSubmit={send}>
-      <div className="dash-line">
-        <h2><Sparkles />{answer ? '解读结果' : '发送材料预览'}</h2>
-        <label>解读模型<select aria-label="解读模型" value={model ? modelId : ''}
-          disabled={busy || !catalog?.models.length || catalog.disabled} onChange={e => {
-            authorize(false)
-            choose(e.target.value)
-            show(undefined)
-            fail('')
-          }}>
-          <option value="" disabled>请选择已配置的模型</option>
-          {catalog?.models.map(m => <option value={m.id} key={m.id}>{m.provider} / {m.model}</option>)}
-        </select></label>
-      </div>
-      {answer && <div className="dash-answer" aria-live="polite">
-        {answer.insights.map(row => {
-          const fact = brief.facts.find(f => f.ref === row.ref)!
-          return <article key={row.ref}>
-            <a href={href(fact)} aria-label={'核对 ' + row.ref}>{row.ref} · {factLabel(fact)} · {fact.title}<ArrowUpRight /></a>
-            <p>{row.insight}</p><small>待核对 · {row.question}</small>
-          </article>
-        })}
-        <small>仅基于以下材料生成，请核对原始记录。离开或刷新首页后清空解读。<a href="#settings">查看用量</a></small>
-      </div>}
-      <div className="dash-facts">
-        {brief.facts.map(f => <article key={f.ref}>
-          <div className="dash-line"><b>{f.ref}</b><span>{factLabel(f)}</span><ReturnValue item={f} /></div>
-          <strong>{f.title}</strong><p>{f.detail}</p>
-          <small>{f.updated}{f.synthetic === false && ' · 无合成标记'}{f.return_pct === null && ' · 未附收益率'}</small>
-        </article>)}
-      </div>
-      {!answer && <>
-        <p>仅发送以上 {brief.facts.length} 条材料。{model && <>调用 <b>{model.provider} / {model.model}</b> 一次，可能计费。</>}
-          本次解读不调用工具。DSH 专用目录可能保留会话。</p>
-        {!model && <p>请选择可用模型，或检查<a href="#settings">模型与服务</a>。</p>}
-        <div className="dash-line">
-          <label><input type="checkbox" checked={authorized} disabled={!ready}
-            onChange={e => authorize(e.target.checked)} />已核对材料并授权本次解读</label>
-          <button className="action primary" disabled={!ready || !authorized}>{busy ? '解读中…' : '生成解读'}</button>
-        </div>
-        {error && <p role="alert" className="problem">{error} <a href="#settings">查看用量</a></p>}
-      </>}
-    </form>
-  </section>
-}
-
-function Home({ token, connected, catalog, sessions, discuss, refresh }: Props & { refresh: () => void }) {
-  const { data, fallback } = useResource<Snapshot>('dashboard', token)
-  const [reading, toggle] = useState(false)
-  const [busy, pending] = useState(false)
-  if (fallback || !data) return fallback
-  const records = data.other.length + data.history.filter(row => row.kind === 'record').length
-  const noWork = !lead.some(key => data[key].length) && !data.history.length && !data.paper.length && !records
   return <>
     <div className="page-heading">
       <div><h1>研究概览</h1><small>上海时间 · {stamp(data.as_of)}</small></div>
       <div className="dash-line">
         <button className="quiet" onClick={refresh} disabled={busy}><RefreshCw />刷新</button>
-        <button className="action primary" disabled={busy || !data.brief.facts.length}
-          aria-expanded={reading} onClick={() => toggle(!reading)}><Sparkles />{reading ? '收起解读' : 'AI 解读'}</button>
+        {!!records.length && <button className="quiet" disabled={busy} onClick={() => history ? showCurrent() : open('history')}>
+          {history ? '返回当前材料' : '历史解读'}</button>}
+        <button className="action primary" disabled={busy || (!visible && !brief.facts.length)}
+          aria-expanded={visible} onClick={() => visible ? open('closed') : showCurrent()}>
+          <Sparkles />{visible ? '收起解读' : 'AI 解读'}</button>
       </div>
     </div>
     {!!data.warnings.length && <div className="dash-warning" role="alert">
       <CircleAlert /><div>{data.warnings.map((w, i) => <p key={i}>{w}</p>)}</div>
     </div>}
-    <Reading token={token} catalog={catalog} connected={connected} brief={data.brief}
-      visible={reading} busy={busy} pending={pending} />
+    {visible && <section className="panel dash-reading" aria-label="AI 解读">
+      <form onSubmit={send}>
+        {view === 'preview' ? <>
+          <div className="dash-line">
+            <h2><Sparkles />发送材料预览</h2>
+            {current && <button type="button" className="quiet" disabled={busy} onClick={showCurrent}>返回解读</button>}
+            <label>解读模型<select aria-label="解读模型" value={model ? modelId : ''}
+              disabled={busy || !catalog?.models.length || catalog.disabled} onChange={e => {
+                authorize(false)
+                choose(e.target.value)
+              }}>
+              <option value="" disabled>请选择已配置的模型</option>
+              {catalog?.models.map(m => <option value={m.id} key={m.id}>{m.provider} / {m.model}</option>)}
+            </select></label>
+          </div>
+          <FactList facts={brief.facts} />
+          <p>仅发送以上 {brief.facts.length} 条材料。{model && <>调用 <b>{model.provider} / {model.model}</b> 一次，可能计费。</>}
+            本次解读不调用工具。成功后解读与来源定位保存在本机，DSH 专用目录可能保留会话。</p>
+          {!model && <p>请选择可用模型，或检查<a href="#settings">模型与服务</a>。</p>}
+          <div className="dash-line">
+            <label><input type="checkbox" checked={authorized} disabled={!ready}
+              onChange={e => authorize(e.target.checked)} />已核对材料并授权本次解读</label>
+            <button className="action primary" disabled={!ready || !authorized}>{busy ? '解读中…' : '生成解读'}</button>
+          </div>
+          {error && <p role="alert" className="problem">{error} 请刷新首页核对已保存的解读和<a href="#settings">用量</a>。系统不会自动重发。</p>}
+        </> : answer && <>
+          <div className="dash-line">
+            <h2><Sparkles />{history ? '历史解读' : '解读结果'}</h2>
+            {history ? <label>选择记录<select aria-label="历史解读记录" value={historyId}
+              onChange={e => select(e.target.value)}>
+              {records.map(row => <option key={row.id} value={row.id}>
+                {stamp(row.updated)} · {row.model} · {matches(row, brief) ? '同批材料' : '历史材料'}
+              </option>)}
+            </select></label> : <button type="button" className="quiet" onClick={() => open('preview')}>重新生成</button>}
+          </div>
+          <SavedReading key={answer.id} record={answer} brief={brief} history={history} />
+        </>}
+      </form>
+    </section>}
+  </>
+}
+
+function Home({ token, connected, catalog, sessions, discuss, refresh }: Props & { refresh: () => void }) {
+  const { data, fallback } = useResource<Snapshot>('dashboard', token)
+  if (fallback || !data) return fallback
+  const records = data.other.length + data.history.filter(row => row.kind === 'record').length
+  const noWork = !lead.some(key => data[key].length) && !data.history.length && !data.paper.length && !records
+  return <>
+    <Reading token={token} catalog={catalog} connected={connected} data={data} refresh={refresh} />
     <div className="dash-priority">
       {lead.map(key => {
         const { title, icon: Icon } = sections[key]
@@ -224,6 +301,6 @@ function Home({ token, connected, catalog, sessions, discuss, refresh }: Props &
 export function Dashboard(props: Props) {
   const [revision, change] = useState(0)
   return <div className="dashboard">
-    <Home key={revision} {...props} refresh={() => change(n => n + 1)} />
+    <Home key={props.token + ':' + revision} {...props} refresh={() => change(n => n + 1)} />
   </div>
 }

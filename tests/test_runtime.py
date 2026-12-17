@@ -155,9 +155,12 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
             kind, sid = self.events[0]
             self.assertEqual(kind, "session")
             self.assertRegex(sid, "^session-[0-9a-f]{32}$" if mode == "new" else "^existing-session$")
+            usage = self.events[3][1]
+            self.assertIsNone(usage["input_tokens"])
+            self.assertIsNone(usage["attempts"][0]["step"])
             self.assertEqual(self.events[1:], [("tool", "mcp__equity-lab__records"),
                                                ("tool", "其他工具"),
-                                               ("usage", dict(input_tokens=None, output_tokens=None, cost_usd=None)),
+                                               ("usage", usage),
                                                ("delta", "甲"),
                                                ("delta", "乙"), ("delta", "丙")])
             self.assertEqual([args.args for args in self.approve.await_args_list],
@@ -244,17 +247,41 @@ class UsageTests(unittest.TestCase):
         self.assertEqual((data["input_tokens"], data["output_tokens"], data["cost_usd"]),
                          (prompt, output, None))
 
-    def test_separate_cache_totals_and_unknown(self):
+    def test_separate_cache_totals_and_unique_remainders(self):
         self.event(1, "assistant/message", usage=dict(inputTokens=10, outputTokens=3,
                                                       cacheReadTokens=4, cacheWriteTokens=2))
-        self.assertEqual(self.events[-1][1], dict(input_tokens=16,output_tokens=3,cost_usd=None,
-                         uncached_input_tokens=10,cache_read_tokens=4,cache_write_tokens=2))
+        first = self.events[-1][1]
+        self.check(16, 3)
+        self.assertEqual((first["uncached_input_tokens"], first["cache_read_tokens"], first["cache_write_tokens"]),
+                         (10, 4, 2))
+        self.assertEqual((first["cache_hit_pct"], first["non_hit_input_tokens"]), (25, 12))
+        self.assertFalse(first["cache_read_inferred"] or first["cache_write_inferred"])
         self.event(2, "assistant/message", step=2,
                    usage=dict(inputTokens=1, cacheReadTokens=0, outputTokens=3, totalTokens=4))
-        self.check(17,6)
-        self.assertEqual(self.events[-1][1]["uncached_input_tokens"],11)
-        self.assertEqual(self.events[-1][1]["cache_read_tokens"],4)
-        self.assertIsNone(self.events[-1][1]["cache_write_tokens"])
+        self.check(17, 6)
+        total = self.events[-1][1]
+        self.assertEqual((total["uncached_input_tokens"], total["cache_read_tokens"], total["cache_write_tokens"]),
+                         (11, 4, 2))
+        self.assertTrue(total["cache_write_inferred"])
+        self.assertEqual(total["cache_hit_pct"], 23.53)
+        self.assertEqual(len(first["attempts"]), 1)
+        self.assertEqual(total["attempts"][1]["cache_write_tokens"], 0)
+
+    def test_mixed_omitted_cache_buckets_recover_before_aggregation(self):
+        self.event(1, "assistant/message", usage=dict(inputTokens=3, outputTokens=1,
+                                                      cacheWriteTokens=197, totalTokens=201))
+        self.event(2, "assistant/message", step=2, usage=dict(inputTokens=2, outputTokens=6,
+                                                              cacheReadTokens=180, totalTokens=198))
+        self.event(3, "assistant/message", step=3, usage=dict(inputTokens=8, outputTokens=3, totalTokens=11))
+        row = self.events[-1][1]
+        self.check(400, 10)
+        self.assertEqual((row["cache_read_tokens"], row["cache_write_tokens"], row["uncached_input_tokens"]),
+                         (180, 207, 13))
+        self.assertEqual((row["cache_hit_pct"], row["non_hit_input_tokens"]), (45, 220))
+        self.assertTrue(row["cache_read_inferred"] and row["cache_write_inferred"])
+        self.assertEqual([(r["cache_read_tokens"], r["cache_write_tokens"]) for r in row["attempts"]],
+                         [(0, 197), (180, 10), (0, 0)])
+        self.assertEqual(row["attempts"][1]["cache_hit_pct"], 93.75)
 
     def test_usage_caches_retry_replay_and_multiple_steps(self):
         self.event(1, "step/start")
@@ -281,6 +308,13 @@ class UsageTests(unittest.TestCase):
         self.event(7, "assistant/message", step=2, stream=stream)
         self.event(8, "turn/end", reason={"kind": "completed"})
         self.check(17, 4)
+        total = self.events[-1][1]
+        self.assertIsNone(total["cache_read_tokens"])
+        self.assertIsNone(total["cache_write_tokens"])
+        self.assertIsNone(total["cache_hit_pct"])
+        self.assertIsNone(total["non_hit_input_tokens"])
+        self.assertEqual([(r["step"], r["retry"], r["status"], r["input_tokens"]) for r in total["attempts"]],
+                         [(1, 0, "failed", 5), (1, 1, "done", 7), (2, 0, "done", 5)])
         self.assertNotIn("private", repr(self.events))
 
     def test_no_partial_total_when_any_attempt_lacks_usage(self):
@@ -289,6 +323,22 @@ class UsageTests(unittest.TestCase):
         self.event(3, "assistant/message", usage=dict(inputTokens=4, outputTokens=5, totalTokens=9))
         self.event(4, "turn/end", reason={"kind": "completed"})
         self.check()
+        self.assertEqual([r["input_tokens"] for r in self.events[-1][1]["attempts"]], [None, 4])
+
+    def test_pending_attempt_clears_preceding_cache_subtotals(self):
+        self.event(1, "assistant/message", usage=dict(inputTokens=2, cacheReadTokens=4, outputTokens=1, totalTokens=7))
+        self.event(2, "step/start", step=2)
+        self.check()
+        total = self.events[-1][1]
+        self.assertIsNone(total["cache_read_tokens"])
+        self.assertIsNone(total["cache_hit_pct"])
+        self.assertEqual(total["attempts"][1]["status"], "unknown")
+
+    def test_interrupted_message_is_not_success_but_reported_usage_counts(self):
+        self.event(1, "assistant/message", interrupted=True,
+                   usage=dict(inputTokens=2, cacheReadTokens=6, outputTokens=1, totalTokens=9))
+        self.check(8, 1)
+        self.assertEqual(self.events[-1][1]["attempts"][0]["status"], "failed")
 
     def test_inconsistent_or_unsupported_counts_are_unknown(self):
         for seq, sample in enumerate([
@@ -304,3 +354,4 @@ class UsageTests(unittest.TestCase):
                 self.check()
         self.event(100, "assistant/message", usage=dict(inputTokens=0, outputTokens=0, totalTokens=0))
         self.check(0, 0)
+        self.assertIsNone(self.events[-1][1]["cache_hit_pct"])

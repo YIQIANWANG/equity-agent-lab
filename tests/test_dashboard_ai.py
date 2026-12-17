@@ -1,10 +1,11 @@
 """Offline checks for single-use, evidence-bound dashboard interpretation."""
 import asyncio
 import json
+import sqlite3
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import ExitStack
+from contextlib import closing, ExitStack
 from pathlib import Path
 from threading import Barrier, Event
 from unittest.mock import Mock, patch
@@ -70,7 +71,14 @@ class DashboardAI(unittest.TestCase):
         self.assertNotIn("private-", result.text)
         return result.json()
 
-    def test_only_preview_fields_go_to_an_isolated_turn_and_only_usage_is_logged(self):
+    def home(self):
+        result = self.api.get("/api/dashboard")
+        result.raise_for_status()
+        self.assertNotIn("private-", result.text)
+        return result.json()
+
+    def test_only_approved_fields_are_sent_and_structured_result_survives_lost_response(self):
+        self.assertEqual(self.home()["readings"], [])
         response = self.post()
         prompt, resume, options, allowed = self.calls[0]
         self.assertTrue(prompt.startswith("投研评审：首页解读\n"))
@@ -88,15 +96,37 @@ class DashboardAI(unittest.TestCase):
         self.assertEqual(self.api.get("/api/usage").json()["items"], [usage])
         self.assertEqual(self.store.all("sessions"), [])
         self.assertEqual(len(self.store.all("turns")), 1)
-        for text in ("private-", self.body["request_id"], self.answer["insight"], self.facts[0]["detail"]):
+        reading = response["reading"]
+        self.assertEqual(set(reading), {"id", "updated", "digest", "model", "provider", "model_id",
+                                        "insights", "sources"})
+        self.assertEqual((reading["model"], reading["provider"], reading["model_id"]),
+                         ("offline", "fixture", self.model))
+        self.assertEqual(reading["insights"], [self.answer])
+        self.assertEqual(reading["digest"], self.brief["digest"])
+        # Keep the complete preview's reference map, even if the model used only S1.
+        self.assertEqual(reading["sources"], [
+            {k: v for k, v in fact.items() if k not in ("detail", "return_pct")} for fact in self.facts])
+        saved, = self.store.all("dashboard_readings")
+        self.assertEqual(saved["sources"], reading["sources"])
+        self.assertEqual(saved["insights"], [self.answer])
+        self.assertEqual(saved["id"], reading["id"])
+        for text in ("private-", self.body["request_id"], self.api.headers["X-Lab-Token"],
+                     self.facts[0]["detail"], self.facts[1]["detail"], prompt.splitlines()[0]):
             self.assertNotIn(text.encode(), self.store.path.read_bytes())
         self.disconnect()
         self.connect()
+        before = self.store.path.read_bytes()
+        self.assertEqual(self.home()["readings"], [reading])
+        self.assertEqual(self.home()["readings"], [reading])
+        self.assertEqual(self.store.path.read_bytes(), before)
         self.post(409)
         self.post(409, model_id=self.gpt)
         self.assertEqual(len(self.calls), 1)
-        self.post(model_id=self.gpt, request_id=str(uuid4()))
+        new = self.post(model_id=self.gpt, request_id=str(uuid4()))["reading"]
         self.assertEqual(self.calls[-1][2]["gpt"]["id"], "gpt-fixture")
+        self.assertEqual(new["model_id"], self.gpt)
+        self.assertNotEqual(new["id"], reading["id"])
+        self.assertEqual(self.home()["readings"], [new, reading])
 
     def test_live_dashboard_drifts_on_new_evidence_and_only_current_summaries_are_sent(self):
         self.app.state.dashboard_ai.read_brief = self.read_brief
@@ -114,7 +144,7 @@ class DashboardAI(unittest.TestCase):
         self.post(409, digest=prior["digest"])
         self.assertEqual(self.calls, [])
         current = self.api.get("/api/dashboard").json()["brief"]
-        self.post(digest=current["digest"])
+        reading = self.post(digest=current["digest"])["reading"]
         prompt = self.calls[0][0]
         self.assertNotIn("不随材料发送", prompt)
         self.assertNotIn(thesis["id"], prompt)
@@ -122,6 +152,19 @@ class DashboardAI(unittest.TestCase):
         self.assertEqual(sent, [{k: v for k, v in f.items() if k not in ("kind", "id")}
                                 for f in current["facts"]])
         self.assertEqual({f["section"] for f in sent}, {"待复核论点", "风险线索"})
+        self.disconnect()
+        self.connect()
+        same = self.home()
+        self.assertEqual(same["brief"], current)
+        self.assertEqual(same["readings"], [reading])
+        self.api.post("/api/events", json=dict(
+            thesis_id=thesis["id"], kind="opposition", text="新增反证", date=today,
+            source="合成访谈摘要", authorized=True)).raise_for_status()
+        changed = self.home()
+        self.assertNotEqual(changed["brief"]["digest"], reading["digest"])
+        self.assertEqual(changed["readings"], [reading])
+        self.assertNotIn("新增反证", str(changed["readings"]))
+        self.assertEqual(len(self.calls), 1)
 
     def test_consent_scope_and_drift_fail_before_dispatch(self):
         result = self.api.post(PATH, json=self.body, headers={"X-Lab-Token": "invalid"})
@@ -139,10 +182,15 @@ class DashboardAI(unittest.TestCase):
         self.post(400)
         self.reader.return_value = dict(self.brief, facts=[dict(self.facts[0], detail="~/.credentials.yaml")])
         self.post(400)
+        for change in (dict(kind="unknown"), dict(id="../private-path"), dict(ref="S2"),
+                       dict(updated="2025-01-06"), dict(synthetic=1)):
+            self.reader.return_value = dict(self.brief, facts=[dict(self.facts[0], **change)])
+            self.post(400)
         self.reader.side_effect = ValueError("private-data")
         self.post(400)
         self.assertEqual(self.calls, [])
         self.assertEqual(self.store.all("usage") + self.store.all("turns"), [])
+        self.assertEqual(self.store.all("dashboard_readings"), [])
 
     def test_competing_posts_and_model_removal_while_running(self):
         started, release = Event(), Event()
@@ -165,11 +213,19 @@ class DashboardAI(unittest.TestCase):
                 self.post(409, request_id=str(uuid4()))
                 removal = self.api.post("/api/models/remove", json=dict(rev=1, id=model))
                 self.assertEqual(removal.status_code, 409)
+                # A new homepage version while the model is running must not relink S1.
+                replacement = [dict(self.facts[1], ref="S1")]
+                self.reader.return_value = dict(digest=fingerprint(replacement), facts=replacement)
             finally:
                 release.set()
             request.result()
         self.assertEqual(len(self.calls), 1)
         self.api.post("/api/models/remove", json=dict(rev=1, id=model)).raise_for_status()
+        reading, = self.home()["readings"]
+        self.assertEqual(reading["model_id"], model)
+        self.assertEqual(reading["model"], "gpt-extra")
+        self.assertEqual(reading["digest"], self.brief["digest"])
+        self.assertEqual(reading["sources"][0]["id"], self.facts[0]["id"])
 
     def test_racing_retries_only_bill_once(self):
         gate = Barrier(8)
@@ -182,6 +238,45 @@ class DashboardAI(unittest.TestCase):
             self.assertCountEqual(pool.map(run, range(8)), [200] + [409]*7)
         self.assertEqual(len(self.calls), 1)
         self.assertEqual(len(self.store.all("usage")), 1)
+        self.assertEqual(len(self.home()["readings"]), 1)
+
+    def test_recent_twenty_readings_are_newest_first_and_not_reused_as_model_input(self):
+        ordered = []
+        for i in range(21):
+            with patch("equity_agent_lab.workbench.store.now", return_value=f"2025-01-07T00:00:{i:02d}+00:00"):
+                ordered.append(self.post(request_id=str(uuid4()))["reading"])
+        self.assertEqual(self.home()["readings"], ordered[::-1][:20])
+        self.assertEqual(len(self.calls), 21)
+        self.assertEqual(len({prompt for prompt, *_ in self.calls}), 1)
+
+    def test_modified_insight_and_broken_rows_are_skipped_without_replay_or_leaks(self):
+        kept = self.post()["reading"]
+        damaged = self.post(request_id=str(uuid4()))["reading"]
+        broken = self.post(request_id=str(uuid4()))["reading"]
+        forged = self.store.get("dashboard_readings", damaged["id"])
+        forged["insights"][0]["insight"] = "private-forged"
+        with closing(sqlite3.connect(self.store.path)) as conn, conn:
+            conn.executemany("UPDATE records SET body=? WHERE kind='dashboard_readings' AND id=?",
+                             [(json.dumps(forged), damaged["id"]), ("private-broken", broken["id"])])
+        data = self.home()
+        self.assertEqual(data["readings"], [kept])
+        self.assertTrue(any("解读" in warning for warning in data["warnings"]))
+        self.assertEqual(len(self.calls), 3)
+
+    def test_failure_to_write_result_does_not_authorize_a_paid_retry(self):
+        put = self.store.put
+
+        def faulty(kind, *args, **kwargs):
+            if kind == "dashboard_readings":
+                raise sqlite3.OperationalError("private-storage-error")
+            return put(kind, *args, **kwargs)
+
+        with patch.object(self.store, "put", faulty):
+            self.post(400)
+        self.post(409)
+        self.assertEqual(len(self.calls), 1)
+        self.assertEqual(len(self.store.all("usage")), 1)
+        self.assertEqual(self.home()["readings"], [])
 
     def test_reject_forged_citations_sensitive_output_and_duplicate_fields(self):
         bad = dict(self.answer, insight="private-output")
@@ -199,6 +294,7 @@ class DashboardAI(unittest.TestCase):
             self.post(409, request_id=key)
         self.assertEqual(len(self.calls), len(replies))
         self.assertEqual([r["status"] for r in self.store.all("usage")], ["error"]*len(replies))
+        self.assertEqual(self.store.all("dashboard_readings"), [])
 
     def test_model_failures_or_interruptions_do_not_replay_or_expose_partial_output(self):
         async def fail(prompt, resume, emit, approve):
@@ -220,3 +316,4 @@ class DashboardAI(unittest.TestCase):
         self.assertTrue(all(r["input_tokens"] == 3 for r in usage))
         self.assertFalse(self.app.state.dashboard_ai.uses_model(self.model))
         self.assertNotIn("private-", str(self.store.all("turns") + usage))
+        self.assertEqual(self.store.all("dashboard_readings"), [])

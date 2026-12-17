@@ -93,6 +93,41 @@ class EvidenceFacts(unittest.TestCase):
                      dict(report(), queried_at="PRIVATE"), dict(report(), timezone="other")):
             self.assertEqual(facts.project(data), [])
 
+    def test_recomputes_yoy_and_fiscal_year_facts_from_exact_periods(self):
+        source = report()
+        row = source["sections"]["financials"]
+        row["current"] = dict(row["current"], period="2024-09-30", revenue=123, net_profit_parent=80)
+        row["prior"] = dict(row["current"], period="2023-09-30", notice_date="2023-10-12",
+                            revenue=100, net_profit_parent=100, update_date=DAY)
+        row["yoy"] = dict(revenue_pct=99999)
+        row["annual_period"] = "2023-12-31"
+        row["annuals"] = [dict(row["current"], period=f"{y}-12-31", revenue=r)
+                          for y,r in [(2023, 100), (2022, 0)]]
+
+        def cards():
+            return [c for c in facts.project(source) if c["kind"] == "financials"]
+
+        current, yoy, annual = cards()
+        self.assertIn("同比 23.00%", yoy["text"])
+        self.assertIn("同比 -20.00%", yoy["text"])
+        self.assertEqual(yoy["date"], DAY)
+        self.assertIn("2023-10-12", yoy["source"])
+        self.assertNotIn("PRIVATE", str(cards()))
+        self.assertIn("基期非正", annual["text"])
+        for key, value in (("symbol","600002.SH"), ("status","conflict"),
+                           ("source","other"), ("currency","USD")):
+            row["prior"][key] = value
+            self.assertEqual(cards(), [current, annual])
+            del row["prior"][key]
+        row["prior"]["period"] = "2023-06-30"
+        self.assertEqual(cards(), [current, annual])
+        row["annuals"][1]["period"] = "2021-12-31"
+        self.assertEqual(cards(), [current])
+        row["prior"].update(period="2023-09-30", update_date="2025-02-01")
+        self.assertEqual(cards(), [current])
+        row["prior"].update(update_date=DAY, revenue=float("nan"))
+        self.assertEqual(cards(), [current])
+
     def test_no_lookahead_or_inconsistent_valuation(self):
         for edits in (dict(update_date="2025-01-18"), dict(notice_date="2025-01-18"),
                       dict(period="2024-12-30"), dict(basic_eps="PRIVATE")):

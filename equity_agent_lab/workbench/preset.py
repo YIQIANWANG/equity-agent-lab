@@ -18,11 +18,11 @@ SKILLS = (
 
 
 _RULES = """你是 Equity Agent Lab 的只读研究助手。用简体中文回答。
-按问题选择项目 Skill。完整个股分析先加载 stock-analysis、investing-market-data、
-investing-company-research，需要估值再加载 investing-valuation。
+完整个股分析优先使用本轮附带的项目 Skill 要点，只在专项深挖或缺少要点时按需加载全文。
+公司研究用 stock-analysis、investing-market-data、investing-company-research，估值用 investing-valuation。
 说明资料限制，不能声称已使用未加载的 Skill。
 名称查找用 stock_lookup，核实证券代码。遇到多义名称先确认标的。单项查询只选必要的
-stock_research 范围。完整分析先用 overview，逐项核对市场、币种、数据时点、查询时间和来源，
+stock_research 范围。普通个股研究先用 brief，指定历史区间用 overview，逐项核对市场、币种、数据时点、查询时间和来源，
 再按需以 quote、history、financials、announcements、news、valuation 补查。区分上市公司
 披露、新闻线索与推断，摘要或标题不能证明已读原件。
 核对公告请用 stock_research 的 originals，列出可得日、页码、更正线索和证据缺口。
@@ -77,6 +77,21 @@ def validate_skills(root: Path) -> Path:
                 or not re.search(r"^description:[ \t]*\S", header, re.M) or not body.strip()):
             raise ValueError(f"项目 Skill {name} 名称或内容无效")
     return directory
+
+
+def company_methods(root: Path):
+    """Read only bounded guidance from trusted local entrypoints, never execute skill scripts."""
+    folder = validate_skills(root)
+    methods = {}
+    for name in ("stock-analysis", "investing-market-data", "investing-company-research", "investing-valuation"):
+        path = folder / name / "SKILL.md"
+        if path.stat().st_nlink != 1:
+            raise ValueError("项目 Skill 不能是硬链接")
+        with path.open(encoding="utf-8") as stream:
+            match = re.search(r"^\*\*工作台要点\*\*　([^\r\n]{1,180})$", stream.read(4096), re.M)
+        if match:
+            methods[name] = match[1]
+    return methods
 
 
 def desktop_gpt(root: Path):

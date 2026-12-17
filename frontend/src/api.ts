@@ -12,12 +12,17 @@ export type ModelCatalog = {
   models: ModelOption[]; defaults: Record<ModelRole, string | null>; rev: number
   desktop: boolean; disabled: boolean
 }
-export type Usage = {
+export type TokenUsage = {
+  input_tokens: number | null; output_tokens: number | null; uncached_input_tokens: number | null
+  cache_read_tokens: number | null; cache_write_tokens: number | null
+  cache_read_inferred?: boolean; cache_write_inferred?: boolean
+  cache_hit_pct?: number | null; non_hit_input_tokens?: number | null
+}
+export type Usage = TokenUsage & {
   model: string; provider: string; role: ModelRole | 'test' | 'review' | 'dashboard'
   status: 'done' | 'error' | 'cancelled'; at: string; duration_ms: number
-  first_text_ms: number | null; uncached_input_tokens: number | null
-  cache_read_tokens: number | null; cache_write_tokens: number | null
-  input_tokens: number | null; output_tokens: number | null; cost_usd: number | null; estimated: boolean
+  first_text_ms: number | null; cost_usd: number | null; estimated: boolean
+  attempts?: (TokenUsage & { step: number | null; retry: number | null; status: 'done' | 'failed' | 'unknown' })[]
 }
 export type Session = {
   id: string; title: string; seq: number; active: string | null; context?: SessionContext | null

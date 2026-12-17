@@ -143,14 +143,15 @@ def _item(row, code, start, end):
     return item
 
 
-def check(symbol: str, start: date, end: date) -> dict:
+def check(symbol: str, start: date, end: date, *, index=None) -> dict:
     from ..market.common import SHANGHAI
     from . import disclosure_research
 
     info = disclosure_research._base(symbol, end, "cninfo", start)
     if type(start) is not date:
         raise ValueError("公告原件核对需要起始日")
-    index = disclosure_research.announcements(info["symbol"], start, end)
+    if index is None:
+        index = disclosure_research.announcements(info["symbol"], start, end)
     warnings = ["以巨潮披露自然日标注可得日，日内时点未知。指纹对应本次取得的版本，不能证明历史版本未变。"
                 "页码从 1 开始，仅核对代码及主题词，不代表核实财务数字。"]
     rows = index.get("items")

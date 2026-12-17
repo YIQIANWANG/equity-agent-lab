@@ -19,12 +19,18 @@ EDITS = {"report":{"title","excerpt"}, "thesis":{"hypothesis","support","opposit
          "pool":{"hypothesis","invalid_if"}, "strategy":{"strategy_name"}}
 
 
+class EvidenceSelection(Input):
+    index: int = Field(ge=0, strict=True)
+    side: Literal["support", "opposition", "context"]
+
+
 class Selection(Input):
     task_id: Key
     digest: Key
     epoch: int = Field(gt=0)
     selected: list[Literal["report","thesis","event","pool","chain","strategy"]] = Field(min_length=1,max_length=5)
     edits: dict[str,str] = Field(default_factory=dict,max_length=16)
+    evidence: list[EvidenceSelection] = Field(default_factory=list, max_length=12)
 
 
 class Confirm(Selection):
@@ -58,10 +64,12 @@ def _summary(tx, saved):
     if "thesis" in saved:
         row = tx.get("theses",saved["thesis"])
         lines.extend(["研究论点 · "+row["hypothesis"], "失效条件 · "+row["invalid_if"],"复核日 · "+row["review_on"]])
-        for name,label in (("support","支持"),("opposition","反方")):
-            for ref in row[name]:
+        for name,label in (("support","支持"),("opposition","反方"),("context","背景")):
+            for ref in row.get(name, []):
                 lines.append(f"{label}证据 · {ref['date']} · {ref['text']}（{ref['source']}）")
-            if row[name+"_gap"]:
+            if row.get(name+"_note"):
+                lines.append(label+"待核观点 · "+row[name+"_note"])
+            if row.get(name+"_gap"):
                 lines.append(label+"缺口 · "+row[name+"_gap"])
     if "event" in saved:
         row = tx.get("events",saved["event"])
@@ -84,6 +92,13 @@ def _apply(chat, key, body, confirm):
         raise Conflict("请等当前会话完成")
     fields = body.model_dump(exclude={"authorized","approval"})
     selected = set(body.selected)
+    # Omission keeps the previous request fingerprint and single-card flow.
+    # An explicit empty list authorizes no cards, even on an exact text match.
+    evidence = body.evidence if "evidence" in body.model_fields_set else None
+    if evidence is None:
+        fields.pop("evidence")
+    elif "thesis" not in selected or len({item.index for item in evidence}) != len(evidence):
+        raise ValueError("请选择投资论点，同一条证据只能选择一次")
     if len(selected) != len(body.selected) or set(body.edits) - set.union(*(EDITS[k] for k in selected)):
         raise ValueError("项目重复或包含未选中的编辑字段")
     request = fingerprint([key,fields])
@@ -119,7 +134,10 @@ def _apply(chat, key, body, confirm):
             if ("strategy" in selected or "thesis" in selected and "report" not in selected
                     or "event" in selected and "thesis" not in selected):
                 raise ValueError("请同时选择论点的来源报告及事件对应的论点")
-            saved = archive_items.save(tx,chat,key,turn,body.task_id,draft,selected,body.edits)
+            if (row["task"]["kind"] != "company" or row["task"].get("ambiguous")
+                    or row["task"].get("symbol") != draft["symbol"]):
+                raise Conflict("任务与草稿的研究标的不一致")
+            saved = archive_items.save(tx,chat,key,turn,body.task_id,draft,selected,body.edits,evidence)
             summary.extend(_summary(tx, saved))
         if set(saved) != selected:
             raise ValueError("保存项目与所选内容不一致")

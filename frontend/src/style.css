@@ -109,7 +109,8 @@ i { flex: none; background: #159376; width: 7px; height: 7px; border-radius: 50%
 .agent .agent-preset:disabled { opacity: 1; }
 .agent select:disabled { cursor: default; }
 .turn-summary, .turn-usage { display: flex; align-items: center; gap: 6px 13px; flex-wrap: wrap; white-space: normal; }
-.turn-usage { color: #576f74; font-size: 12px; font-variant-numeric: tabular-nums; }
+.turn-usage { min-width: 0; color: #576f74; font-size: 12px; font-variant-numeric: tabular-nums; }
+.notice:has(.turn-usage) { flex-wrap: wrap; }
 .turn-input { display: flex; flex-wrap: wrap; gap: 4px 13px; flex-basis: 100%; }
 .turn-summary { justify-content: space-between; }
 .model-hint { margin-bottom: 10px; font-size: 13px; color: var(--muted); }

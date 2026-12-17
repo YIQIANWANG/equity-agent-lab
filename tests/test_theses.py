@@ -135,6 +135,8 @@ class ThesisTests(ServiceCase):
 
     def test_each_side_needs_evidence_or_an_explicit_gap_and_valid_dates(self):
         for change in [dict(opposition_gap=" "), dict(support=[]), dict(support_gap="还需核对"),
+                       dict(context=[self.fact]), dict(context=[dict(self.fact, date="2025-01-21")]),
+                       dict(support_note="密码：private-fixture"), dict(opposition_note="x"*301),
                        dict(support=[self.fact, self.fact]), dict(support=[dict(self.fact, source=" ")]),
                        dict(support=[dict(self.fact, date="2025-01-21")]),
                        dict(opposition=[dict(self.fact, date="2025-02-30")], opposition_gap=""),
@@ -249,6 +251,19 @@ class ThesisTests(ServiceCase):
             self.assertEqual(response.status_code, 400)
             self.assertNotIn(row["hypothesis"], response.text)
         self.assertEqual(self.store.all("sessions"), [])
+
+    def test_legacy_retry_keeps_digest_and_new_version_binds_background_and_notes(self):
+        old = self.save()
+        self.assertFalse({"context", "support_note", "opposition_note"} & old.keys())
+        self.assertEqual(self.save(context=[], support_note="", opposition_note=""), old)
+        evidence = dict(self.fact, text="产业发展阶段待观察")
+        revised = self.save(previous_id=old["id"], request_id=str(uuid4()), context=[evidence],
+                            support_note="短期判断可能受到补贴影响", opposition_note="反证仍在核实")
+        prompt = context.prompt(self.store, dict(kind="thesis", id=revised["id"]), "复核")
+        for value in (evidence["text"], revised["support_note"], revised["opposition_note"], "待核观点"):
+            self.assertIn(value, prompt)
+            self.assertNotIn(value, context.prompt(self.store, dict(kind="thesis", id=old["id"]), "复核"))
+        self.assertEqual(self.items(), [revised, old])
 
     def test_chat_resolves_only_the_chosen_version(self):
         first = self.save()

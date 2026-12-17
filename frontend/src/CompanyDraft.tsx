@@ -20,6 +20,52 @@ const labels: Record<string, string> = {
   announcements: '公告索引', originals: '公告原件', news: '新闻线索',
 }
 
+export type Direction = 'support' | 'opposition' | 'context'
+export type FactSelection = { index: number; side: Direction }
+const limit = 12
+
+export function defaultEvidence(facts: CompanyDraft['facts']): FactSelection[] {
+  return facts.flatMap((fact, index) => fact.state === 'ok' ? [{ index, side: 'context' as const }] : []).slice(0, limit)
+}
+
+export function EvidenceChoices({ facts, selected, change }: {
+  facts: CompanyDraft['facts']; selected: FactSelection[]; change: (next: FactSelection[]) => void
+}) {
+  const eligible = facts.filter(fact => fact.state === 'ok').length
+  function choose(index: number, side: Direction | '') {
+    const next = selected.filter(row => row.index !== index)
+    if (side) next.push({ index, side })
+    change(next.sort((a, b) => a.index - b.index))
+  }
+  return <section className="archive-evidence" aria-label="评审证据">
+    <div className="evidence-tools">
+      <h3 aria-live="polite">评审证据 · 已选 {selected.length} / {eligible} 条</h3>
+      <button className="quiet" type="button" disabled={!selected.length} onClick={() => change([])}>清空证据</button>
+      <button className="quiet" type="button" disabled={!eligible} onClick={() => change(defaultEvidence(facts))}>恢复默认背景</button>
+    </div>
+    <p className="draft-hint">仅列出已取得的材料。默认将前 {limit} 条列为背景，每次最多选 {limit} 条。背景仅供核对，不代表支持或反对。保存论点后可再授权评审。</p>
+    {!selected.length && <p className="draft-gaps">未选证据仍可保存论点。发起评审前需补充证据并保存新版本。</p>}
+    {facts.map((fact, index) => {
+      if (fact.state !== 'ok') return null
+      const side = selected.find(item => item.index === index)?.side ?? ''
+      return <article key={index} className="fact-choice">
+        <div>
+          <small>#{index + 1} · {labels[fact.kind] ?? '研究资料'} · {fact.date}</small>
+          <p>{fact.text}</p>
+          <small>{fact.source}</small>
+        </div>
+        <select aria-label={'证据方向 ' + (index + 1)} value={side} disabled={!side && selected.length >= limit}
+          onChange={e => choose(index, e.target.value as Direction | '')}>
+          <option value="">未选</option>
+          <option value="support">支持</option>
+          <option value="opposition">反方</option>
+          <option value="context">背景</option>
+        </select>
+      </article>
+    })}
+  </section>
+}
+
 export function DraftDialog({ draft, close, busy, children }: {
   draft: CompanyDraft; close: () => void; busy: boolean; children: ReactNode
 }) {
@@ -50,7 +96,7 @@ export function DraftDialog({ draft, close, busy, children }: {
       <section aria-label="研究依据">
         <h3>研究依据 · {draft.facts.length} 条</h3>
         {draft.facts.map((fact, i) => <article key={i} className="draft-fact">
-          <div><time>{fact.date}</time><span>{labels[fact.kind] ?? '研究资料'}</span>
+          <div><span>#{i + 1}</span><time>{fact.date}</time><span>{labels[fact.kind] ?? '研究资料'}</span>
             <span data-state={fact.state}>{states[fact.state]}</span></div>
           <p>{fact.text}</p>
           {fact.url && safeEvidenceUrl(fact.url)

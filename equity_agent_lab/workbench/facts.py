@@ -77,7 +77,10 @@ def _history(symbol, at, row):
 def _period(report, at, row):
     period = _day(row["period"])
     notice, update = _day(row["notice_date"]), _day(row["update_date"])
-    if (report["source"] != "eastmoney" or report["currency"] != "CNY"
+    if (row.get("symbol", report["symbol"]) != report["symbol"]
+            or row.get("status", "ok") != "ok" or row.get("source", "eastmoney") != "eastmoney"
+            or row.get("currency", "CNY") != "CNY"
+            or report["source"] != "eastmoney" or report["currency"] != "CNY"
             or report["report"] != "RPT_F10_FINANCE_MAINFINADATA"
             or (period.month, period.day) not in ((3, 31), (6, 30), (9, 30), (12, 31))
             or not period <= min(notice, update) <= max(notice, update) <= _day(report["as_of"]) <= at.date()):
@@ -99,6 +102,40 @@ def _financials(symbol, at, report):
         raise ValueError
     return _card("financials", f"年初至 {period}，{'，'.join(items)}，未年化。", available,
                  f"{symbol} · {source}", report["status"])
+
+
+def _comparison(symbol, at, report, current, prior, *, annual=False):
+    """Recalculate comparable changes from dated source rows, never from model wording."""
+    period, day, source = _period(report, at, current)
+    base, base_day, base_source = _period(report, at, prior)
+    if base != period.replace(year=period.year - 1) or (annual and period.month != 12):
+        raise ValueError
+    values = []
+    for key, label in (("revenue", "营业总收入"), ("net_profit_parent", "归母净利润")):
+        new, old = _number(current[key]), _number(prior[key])
+        change = f"同比 {round((new / old - 1) * 100, 2)}%" if old > 0 else "基期非正，不算增速"
+        values.append(f"{label} {old} 元至 {new} 元（{change}）")
+    kind = "年度" if period.month == 12 else "年初至期末累计"
+    return _card("financials", f"{kind}，{base} 对比 {period}，{'；'.join(values)}。同一数据源复算。",
+                 max(day, base_day), f"{symbol} · 本期 {source} · 基期 {base_source}", report["status"])
+
+
+def _comparisons(symbol, at, report):
+    # The most recent interim and the latest year-on-year are distinct evidence.
+    # A missing quarter must not suppress a valid pair of consecutive annual rows.
+    current = report["current"]
+    if report.get("prior"):
+        try:
+            yield _comparison(symbol, at, report, current, report["prior"])
+        except _INVALID:
+            pass
+    period = _day(current["period"])
+    if period.month != 12:
+        year = period.year - 1
+        annuals = report.get("annuals", [])
+        if (report.get("annual_period") == f"{year}-12-31" and isinstance(annuals, list)
+                and len(annuals) >= 2 and annuals[0]["period"] == report["annual_period"]):
+            yield _comparison(symbol, at, report, annuals[0], annuals[1], annual=True)
 
 
 def _valuation(symbol, at, row, sections):
@@ -193,6 +230,8 @@ def project(report: dict) -> list[dict]:
         try:
             if kind in methods:
                 cards.append(methods[kind](symbol, at, row))
+                if kind == "financials":
+                    cards.extend(_comparisons(symbol, at, row))
             elif kind == "valuation":
                 cards.append(_valuation(symbol, at, row, sections))
             elif isinstance(row.get("items"), list):

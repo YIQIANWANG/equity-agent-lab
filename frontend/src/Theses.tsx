@@ -12,13 +12,14 @@ type Position = { title: string; hypothesis: string; invalid_if: string; origin:
 type Draft = Position & { today: string; suggestions: Evidence[] }
 export type Thesis = Position & {
   id: string; series_id: string; version: number; updated: string; review_on: string
-  support: Evidence[]; opposition: Evidence[]; support_gap: string; opposition_gap: string
+  support: Evidence[]; opposition: Evidence[]; context?: Evidence[]
+  support_gap: string; opposition_gap: string; support_note?: string; opposition_note?: string
 }
 type Collection = { today: string; as_of: string; items: Thesis[] }
 type Props = { token: string; route: string; discuss: (kind: string, id: string) => void }
-const sides = ['support', 'opposition'] as const
+export const sides = ['support', 'opposition', 'context'] as const
 type Side = typeof sides[number]
-const names = { support: '支持', opposition: '反对' }
+const names = { support: '支持', opposition: '反对', context: '背景' }
 const stamp = (time: string) => new Date(time).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false })
 const sourceName = (origin: Origin) =>
   (origin.kind === 'watch' ? '股票追踪' : '研究报告') + ' · ' + origin.label + ' · v' + origin.version
@@ -27,8 +28,8 @@ const sourcePage = (origin: Origin) => origin.kind === 'watch'
 const message = (e: unknown) => e instanceof Error && !(e instanceof TypeError)
   ? e.message : '连接中断，请检查已保存的论点后重试。'
 
-function EvidenceFields({ side, rows, gap, today, change }: {
-  side: Side; rows: Evidence[]; gap: string; today: string; change: (rows: Evidence[]) => void
+function EvidenceFields({ side, rows, previous, today, change }: {
+  side: Side; rows: Evidence[]; previous: Thesis | null; today: string; change: (rows: Evidence[]) => void
 }) {
   const name = names[side]
   function update(i: number, fields: Partial<Evidence>) {
@@ -36,6 +37,9 @@ function EvidenceFields({ side, rows, gap, today, change }: {
   }
   return <section className={'panel thesis-evidence ' + side}>
     <h2>{name}证据 <small>{rows.length} / 12</small></h2>
+    {side === 'context' ? <p className="thesis-meta">背景证据提供核对所需的事实，不标注支持或反对。</p>
+      : <label>{side === 'support' ? '支持' : '反方'}待核观点<textarea rows={2} name={side + '_note'}
+        maxLength={300} defaultValue={previous?.[`${side}_note`] ?? ''} placeholder="选填。与证据分开记录。" /></label>}
     {rows.map((row, i) => <div key={i} className="thesis-entry">
       <div className="thesis-bar">
         <span>证据 {i + 1}</span>
@@ -51,9 +55,9 @@ function EvidenceFields({ side, rows, gap, today, change }: {
           onChange={e => update(i, {date: e.target.value})} /></label>
       </div>
     </div>)}
-    <label hidden={rows.length > 0}>{name}证据缺口<textarea rows={2} name={side + '_gap'} required maxLength={300}
-      aria-label={name + '证据缺口'} disabled={rows.length > 0} defaultValue={gap}
-      placeholder="暂无证据时，说明还需要核实什么。" /></label>
+    {side !== 'context' && <label hidden={rows.length > 0}>{name}证据缺口<textarea rows={2} name={side + '_gap'} required maxLength={300}
+      aria-label={name + '证据缺口'} disabled={rows.length > 0} defaultValue={previous?.[`${side}_gap`] ?? ''}
+      placeholder="暂无证据时，说明还需要核实什么。" /></label>}
     <button type="button" className="quiet" disabled={rows.length >= 12}
       onClick={() => change([...rows, { text: '', source: '', date: '' }])}><Plus />添加{name}证据</button>
   </section>
@@ -66,7 +70,7 @@ function Editor({ token, today, initial, cancel }: {
   const suggestions = 'suggestions' in initial ? initial.suggestions : []
   const [request] = useState(() => crypto.randomUUID())
   const [evidence, setEvidence] = useState({
-    support: previous?.support ?? [], opposition: previous?.opposition ?? [],
+    support: previous?.support ?? [], opposition: previous?.opposition ?? [], context: previous?.context ?? [],
   })
   const [authorized, confirm] = useState(false)
   const [error, fail] = useState('')
@@ -89,7 +93,7 @@ function Editor({ token, today, initial, cancel }: {
     reset()
     if (!title || !hypothesis || !invalid_if) return fail('请填写论点标题、核心假设和失效条件。')
     for (const side of sides) {
-      if (!evidence[side].length && !field(side + '_gap')) return fail('请说明' + names[side] + '证据缺口。')
+      if (side !== 'context' && !evidence[side].length && !field(side + '_gap')) return fail('请说明' + names[side] + '证据缺口。')
       if (evidence[side].some(row => !row.text.trim() || !row.source.trim())) {
         return fail('请补充' + names[side] + '证据的内容和来源定位。')
       }
@@ -101,6 +105,7 @@ function Editor({ token, today, initial, cancel }: {
       const saved = await api<Thesis>('theses', token, {
         request_id: request, previous_id: previous?.id ?? null, origin: { kind, id, version },
         title, hypothesis, invalid_if, review_on: field('review_on'), ...evidence,
+        support_note: field('support_note'), opposition_note: field('opposition_note'),
         support_gap: field('support_gap'), opposition_gap: field('opposition_gap'), authorized,
       })
       if (form.isConnected) location.hash = 'theses/' + saved.id
@@ -143,7 +148,7 @@ function Editor({ token, today, initial, cancel }: {
         })}
       </section>}
       <div className="thesis-panes">{sides.map(side => <EvidenceFields key={side} side={side} today={today}
-        rows={evidence[side]} gap={(side === 'support' ? previous?.support_gap : previous?.opposition_gap) ?? ''}
+        rows={evidence[side]} previous={previous}
         change={rows => change(side, rows)} />)}</div>
       <div className="panel thesis-submit">
         <div>
@@ -210,13 +215,18 @@ function Detail({ item, versions, asOf, history, choose, edit, discuss }: {
         </>}
       </div>
     </section>
-    <div className="thesis-panes">{sides.map(side =>
-      <section className={'panel thesis-evidence ' + side} key={side}>
-        <h2>{names[side]}证据 <small>{item[side].length}</small></h2>
-        {item[side].length ? item[side].map((row, i) => <div className="thesis-fact" key={i}>
+    <div className="thesis-panes">{sides.map(side => {
+      const rows = item[side] ?? []
+      if (side === 'context' && !rows.length) return null
+      const note = side !== 'context' && item[`${side}_note`]
+      return <section className={'panel thesis-evidence ' + side} key={side}>
+        <h2>{names[side]}证据 <small>{rows.length}</small></h2>
+        {note && <><h3>待核观点</h3><p>{note}</p></>}
+        {rows.length ? rows.map((row, i) => <div className="thesis-fact" key={i}>
           <p>{row.text}</p><small>可得日 {row.date} · {row.source}</small>
         </div>) : <><h3>证据缺口</h3><p>{side === 'support' ? item.support_gap : item.opposition_gap}</p></>}
-      </section>)}</div>
+      </section>
+    })}</div>
   </article>
 }
 

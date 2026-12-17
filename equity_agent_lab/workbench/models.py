@@ -210,12 +210,28 @@ class Catalog:
         return {"rev": self.rev}
 
 
-def measured(route, role, started, status, usage):
-    def tokens(name):
-        value = usage.get(name)
-        return value if type(value) is int and 0 <= value <= 10**12 else None
+def _meter_count(value):
+    return value if type(value) is int and 0 <= value <= 10**12 else None
 
-    incoming, outgoing = tokens("input_tokens"), tokens("output_tokens")
+
+def _usage_counts(usage):
+    # Never forward an entire SDK event into the event stream or local history.
+    attempts = []
+    rows = usage.get("attempts")
+    if isinstance(rows, list):
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            status = row.get("status")
+            attempts.append(dict(runtime.token_counts(row, limit=10**12),
+                                 step=_meter_count(row.get("step")), retry=_meter_count(row.get("retry")),
+                                 status=status if status in ("done", "failed") else "unknown"))
+    return dict(runtime.token_counts(usage, limit=10**12), attempts=attempts)
+
+
+def measured(route, role, started, status, usage):
+    counts = _usage_counts(usage)
+    incoming, outgoing = counts["input_tokens"], counts["output_tokens"]
     cost, estimated = usage.get("cost_usd"), False
     if type(cost) not in (int, float) or not 0 <= cost <= 10**12 or not math.isfinite(cost):
         cost = None
@@ -226,10 +242,8 @@ def measured(route, role, started, status, usage):
         estimated = True
     return dict(provider=route.provider, model=route.model, role=role, at=now(), status=status,
                 duration_ms=max(0, round((time.monotonic() - started) * 1000)),
-                uncached_input_tokens=tokens("uncached_input_tokens"),
-                cache_read_tokens=tokens("cache_read_tokens"), cache_write_tokens=tokens("cache_write_tokens"),
-                first_text_ms=tokens("first_text_ms"), input_tokens=incoming, output_tokens=outgoing,
-                cost_usd=cost, estimated=estimated)
+                first_text_ms=_meter_count(usage.get("first_text_ms")),
+                cost_usd=cost, estimated=estimated, **counts)
 
 
 def record(catalog, route, role, started, status, usage, key):
@@ -327,7 +341,9 @@ def register(app, chat, scheduler):
     @app.get("/api/usage")
     def usage():
         items = catalog.store.all("usage", limit=100)
-        return {"items": [{k: v for k, v in r.items() if k not in ("id", "updated", "rev")} for r in items]}
+        # Recover missing cache totals in older rows on read, never rewrite the ledger.
+        metadata = ("provider", "model", "role", "at", "status", "duration_ms", "first_text_ms", "cost_usd", "estimated")
+        return {"items": [dict({k: r[k] for k in metadata if k in r}, **_usage_counts(r)) for r in items]}
 
     @app.get("/api/health")
     async def health():

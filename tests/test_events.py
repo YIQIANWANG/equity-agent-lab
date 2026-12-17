@@ -59,6 +59,14 @@ class EventTests(ServiceCase):
         return self.post("/api/theses", dict(self.thesis, request_id=str(uuid4()), previous_id=self.key,
                                              hypothesis="后续修订的论点"))["id"]
 
+    def test_background_evidence_cannot_be_reposted_as_new_signal(self):
+        evidence = {k: self.event[k] for k in ("text", "date", "source")}
+        revised = self.post("/api/theses", dict(self.thesis, previous_id=self.key, request_id=str(uuid4()),
+                                                context=[evidence]))
+        reply = self.api.post(EVENTS, json=dict(self.event, thesis_id=revised["id"], source="转述同一材料"))
+        self.assertEqual(reply.status_code, 409)
+        self.assertFalse(self.store.all("events"))
+
     def test_local_token_and_explicit_consent_for_each_write(self):
         item = self.save()
         for path, body in [(EVENTS, self.plan), (BRIEFS, self.batch(item))]:

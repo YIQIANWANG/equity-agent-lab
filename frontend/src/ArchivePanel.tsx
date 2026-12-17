@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, sessionPath, type Session } from './api'
-import { DraftDialog } from './CompanyDraft'
+import { defaultEvidence, DraftDialog, EvidenceChoices } from './CompanyDraft'
 import { StrategyPreview, strategyStatus } from './StrategyDraft'
 import { TaskReview } from './TaskReview'
 import { TaskFollowup } from './TaskFollowup'
@@ -89,6 +89,7 @@ function ArchivePanel({ token, task, session, digest, close, onSaved, saving, se
   saving: boolean; setSaving: (value: boolean) => void
 }) {
   const [selected, select] = useState<Kind[]>([])
+  const [evidence, setEvidence] = useState(() => defaultEvidence(task.draft?.facts ?? []))
   const [changes, edit] = useState<Record<string, string>>({})
   const [preview, setPreview] = useState<Preview>()
   const [approved, approve] = useState(false)
@@ -132,8 +133,6 @@ function ArchivePanel({ token, task, session, digest, close, onSaved, saving, se
 
   const value = (field: Editable) => changes[field.key] ?? field.value
   const edits = Object.fromEntries(fields.filter(f => Object.hasOwn(changes, f.key)).map(f => [f.key, value(f).trim()]))
-  const evidence = draft?.facts.filter(f => f.state === 'ok' &&
-    draft.facts.filter(other => other.state === 'ok' && other.text === f.text).length === 1) ?? []
   const evidenceField = (key: string) => key === 'support' || key === 'opposition'
   const invalidExcerpt = !!(draft && has('report') && edits.excerpt && !draft.excerpt.includes(edits.excerpt))
   const valid = selected.length > 0 && !invalidExcerpt && fields.every(f => evidenceField(f.key) || value(f).trim())
@@ -154,7 +153,7 @@ function ArchivePanel({ token, task, session, digest, close, onSaved, saving, se
   async function submit(save: boolean) {
     if (busy || !valid || (save && (!preview || !approved))) return
     const base = sessionPath(session.id) + '/archive/'
-    const body = { task_id: task.id, digest, epoch: session.epoch, selected, edits }
+    const body = { task_id: task.id, digest, epoch: session.epoch, selected, edits, ...(has('thesis') ? { evidence } : {}) }
     fail('')
     try {
       if (save && preview) {
@@ -191,31 +190,26 @@ function ArchivePanel({ token, task, session, digest, close, onSaved, saving, se
             onChange={() => toggle(kind)} />{kinds[kind][0]}
         </label>)}
       </div>
-      {has('thesis') && <p>可选择与判断对应的资料。未明确匹配来源的支持或反方意见会记为待核缺口。</p>}
+      {has('thesis') && <p>支持依据和反方证据的文字会作为待核观点保存。请在下方逐条核对评审证据和方向。</p>}
       {fields.map(f => {
         const control = { value: value(f), onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
           invalidate()
           edit({ ...changes, [f.key]: e.target.value })
         } }
         return <div key={f.key}><label className="archive-field">{f.label}
-          {f.mode === 'long' ? <textarea rows={f.key === 'excerpt' ? 4 : 2} {...control} />
+          {f.mode === 'long' ? <textarea rows={f.key === 'excerpt' ? 4 : 2} maxLength={evidenceField(f.key) ? 300 : undefined} {...control} />
             : f.mode === 'side' ? <select {...control}>
               <option value="">请选择所属环节</option>
               <option value="upstream">上游 · {draft?.chain?.upstream}</option>
               <option value="downstream">下游 · {draft?.chain?.downstream}</option>
             </select> : <input type={f.mode === 'date' ? 'date' : 'text'} {...control} />}
         </label>
-          {evidenceField(f.key) && evidence.length > 0 && <select
-            className="fact-choice" aria-label={'选择' + f.label + '来源'}
-            value={evidence.some(item => item.text === edits[f.key]) ? edits[f.key] : ''}
-            onChange={e => { invalidate(); edit({ ...changes, [f.key]: e.target.value }) }}>
-            <option value="" disabled>未匹配来源，作为缺口记录</option>
-            {evidence.map((item, i) => <option key={i} value={item.text}>{item.date} · {item.source} · {item.text}</option>)}
-          </select>}
         </div>
       })}
       {invalidExcerpt && <p role="alert">摘录必须是原报告中的连续片段。</p>}
       {has('event') && <p>复核计划日期采用论点复核日 {reviewDate}，与原公告披露日期分开记录。</p>}
+      {draft && has('thesis') && <EvidenceChoices facts={draft.facts} selected={evidence}
+        change={next => { invalidate(); setEvidence(next) }} />}
       <button type="button" className="quiet" disabled={!valid} onClick={() => submit(false)}>
         {checking ? '预览中…' : '预览归档'}</button>
       {preview && <div className="archive-preview" ref={confirmation}>

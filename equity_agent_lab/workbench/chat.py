@@ -10,7 +10,7 @@ from uuid import uuid4
 from .store import Conflict
 from .context import prompt, resolve
 from .models import Catalog, record
-from . import agents, tasks, drafts, experiments
+from . import agents, tasks, drafts, experiments, preset
 
 
 @dataclass
@@ -130,11 +130,19 @@ class Chat:
                 and "stock_backtest" not in agents.catalog()[row["agent_id"]]["tools"]):
             raise ValueError("此角色不允许策略验证，请新建投研助手或策略研究会话")
         content = prompt(self.store, row.get("context"), message)
+        methods = {}
+        if not self.run and tasks.plan(message)["kind"] == "company":
+            methods = preset.company_methods(agents.ROOT)
         task_state = tasks.Task(self.store, token, digest, message)
         if not self.run and task_state.instruction():
             content += "\n任务边界：" + task_state.instruction()
+        if methods:
+            content += "\n本轮项目 Skill 要点（无需重复加载全文）：\n" + "\n".join(
+                f"{name} · {text}" for name, text in methods.items())
         stream.active = request
         stream.emit("user", message)
+        if methods:
+            stream.emit("tool", "已附 Skill 要点 · " + "、".join(methods))
         started, usage = time.monotonic(), {}
 
         evidence, final_text = [], []

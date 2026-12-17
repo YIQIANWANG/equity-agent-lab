@@ -34,7 +34,7 @@ class Lookup(Input):
 
 class Research(Input):
     symbol: str
-    scope: Literal["overview", "quote", "history", "financials", "announcements", "originals", "news", "valuation"]
+    scope: Literal["brief", "overview", "quote", "history", "financials", "announcements", "originals", "news", "valuation"]
     start: Optional[Day] = None
     end: Optional[Day] = None
     period: Optional[Day] = None
@@ -192,7 +192,9 @@ def research(body: Research):
     if period and (not FIRST_DAY <= period <= end or
                    (period.month, period.day) not in ((3, 31), (6, 30), (9, 30), (12, 31))):
         raise ValueError("请指定截止日以前的自然季度末")
-    overview = scope == "overview"
+    if scope == "brief" and body.end:
+        raise ValueError("指定历史区间请用 overview")
+    overview = scope in ("overview", "brief")
     tasks = {}
     if scope in ("quote", "valuation") or (overview and end == now.date()):
         tasks["quote"] = partial(_quote, symbol)
@@ -219,6 +221,16 @@ def research(body: Research):
         sections = dict(zip(tasks, pool.map(_checked, tasks.values())))
     if scope == "valuation" or (overview and "quote" in sections):
         sections["valuation"] = _checked(lambda: _valuation(sections["quote"], sections["financials"]))
+    if scope == "brief":
+        from . import originals
+        # Reuse this exact CNINFO index. Do not mix two reads made across a disclosure.
+        sections["originals"] = _checked(lambda: originals.check(
+            symbol, max(FIRST_DAY, end - timedelta(days=29)), end, index=sections["announcements"]))
+        for key in ("announcements", "news"):
+            section = sections[key]
+            if len(section.get("items", [])) > 3:
+                sections[key] = dict(section, items=section["items"][:3], truncated=True, status="partial",
+                                     warnings=[*section["warnings"], "简报只列前三条，更多资料须按范围单查。"])
     if overview and end < now.date():
         sections["quote"] = _failure("历史截止日不混入当前快照或现时估值")
     return _response(symbol, sections)

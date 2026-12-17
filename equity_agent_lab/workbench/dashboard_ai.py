@@ -6,6 +6,8 @@ import re
 import sqlite3
 import time
 import unicodedata
+from datetime import datetime
+from typing import Literal, Optional
 
 from pydantic import Field, StrictBool
 
@@ -88,6 +90,49 @@ def _insights(text, facts):
     return items
 
 
+class _Source(_Response):
+    ref: str = Field(pattern=r"^S[1-8]$")
+    kind: Literal["thesis", "event", "brief", "review", "retrospective", "pool",
+                  "lab", "record", "paper", "report", "chain"]
+    id: Key
+    title: str
+    label: str
+    section: str
+    updated: str
+    synthetic: Optional[StrictBool] = None
+
+
+def _sources(facts):
+    """Only the stable locator and displayed label, never a copy of the input material."""
+    if not 1 <= len(facts) <= 8:
+        raise ValueError
+    out = []
+    for i, fact in enumerate(facts, 1):
+        source = _Source.model_validate({k: fact[k] for k in _Source.model_fields if k in fact})
+        if source.ref != f"S{i}" or datetime.fromisoformat(source.updated).utcoffset() is None:
+            raise ValueError
+        fields = (source.title, source.label, source.section)
+        check_research_text(*fields)
+        if any(_LOCAL_PATH.search(unicodedata.normalize("NFKC", t)) for t in fields):
+            raise ValueError
+        out.append(source.model_dump(exclude_none=True))
+    return out
+
+
+def reading(row):
+    """Validate both the original reference map and the answer on every read."""
+    fields = ("digest", "model_id", "provider", "model", "insights", "sources")
+    content = {k: row[k] for k in fields}
+    if (row["rev"] != 1 or not re.fullmatch("[a-f0-9]{64}", row["digest"])
+            or row["checksum"] != fingerprint([row["id"], row["updated"], content])):
+        raise ValueError
+    models.FileModel(provider=row["provider"], model=row["model"])
+    models.Selection(id=row["model_id"])
+    sources = _sources(row["sources"])
+    items = _insights(json.dumps(dict(insights=row["insights"]), ensure_ascii=False), sources)
+    return dict(content, id=row["id"], updated=row["updated"], sources=sources, insights=items)
+
+
 class DashboardAI:
     def __init__(self, chat, read_brief):
         self.chat, self.read_brief = chat, read_brief
@@ -111,6 +156,7 @@ class DashboardAI:
             raise Conflict("本批材料正在解读，请勿重复提交")
         try:
             prompt = _prompt(brief["facts"])
+            sources = _sources(brief["facts"])
         except (TypeError, KeyError, ValueError, OverflowError):
             raise ValueError("首页材料校验失败，请核对来源") from None
 
@@ -125,7 +171,18 @@ class DashboardAI:
             raise ValueError("无法记录请求，未调用模型") from None
         self.active[body.digest] = route.id
         try:
-            return await self._run(route, key, prompt, brief)
+            result = await self._run(route, key, prompt, brief)
+            # Preserve the approved snapshot even if the home page changed during inference.
+            # The usage and reservation must survive an independent archive failure.
+            identifier = fingerprint(["dashboard_readings", key])
+            payload = dict(digest=body.digest, model_id=route.id, model=route.model,
+                           provider=route.provider, sources=sources, insights=result["insights"])
+            try:
+                saved = self.chat.store.put("dashboard_readings", identifier,
+                    lambda stamp: dict(payload, checksum=fingerprint([identifier, stamp, payload])))
+                return dict(result, reading=reading(saved))
+            except (ValueError, Conflict, sqlite3.Error):
+                raise ValueError("解读可能已计费，保存失败。请检查本地存储及用量，不会自动重试。") from None
         finally:
             del self.active[body.digest]
 

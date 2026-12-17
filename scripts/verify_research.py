@@ -52,7 +52,7 @@ for line in sys.stdin:
     if reply:print(json.dumps(reply),flush=True)
 """)
     requests = [["skill",dict(name="stock-analysis")],["skill",dict(name="investing-market-data")],
-                ["mcp__equity-lab__stock_research",dict(scope="overview",symbol=SYMBOL)],
+                ["mcp__equity-lab__stock_research",dict(scope="brief",symbol=SYMBOL)],
                 ["mcp__equity-lab__stock_research",dict(scope="originals",symbol=SYMBOL,
                                                        start="2025-04-01",end="2025-04-28")]]
     adapter = root / "fixture.mjs"
@@ -98,10 +98,12 @@ def verify(root):
             kinds=sorted({fact["kind"] for fact in draft["facts"]})
             print("收到可追溯卡片",kinds,flush=True)
             assert "originals" in kinds and "financials" in kinds
-            fact=next(f for f in draft["facts"] if f["state"]=="ok")
+            evidence=[dict(index=i,side="context") for i,f in enumerate(draft["facts"])
+                      if f["state"]=="ok"][:12]
+            assert len(evidence)>=2, "可核对证据不足，不能验证多项传递"
             shared=dict(task_id=task["id"],epoch=1)
             selection=dict(shared,digest=draft["digest"],selected=["report","thesis","event","pool"],
-                           edits={"support":fact["text"]})
+                           evidence=evidence)
             approval=post(path+"archive/preview",**selection)["approval"]
             assert not chat.store.all("reports")
             saved=post(path+"archive/confirm",**selection,authorized=True,approval=approval)["saved"]
@@ -119,6 +121,10 @@ def verify(root):
             chat.run=opinion
             query=dict(shared,model_id=model)
             review=post(path+"review/preview",**query)
+            expected=[draft["facts"][r["index"]] for r in evidence]
+            assert [(v["text"],v["source"],v["date"]) for v in review["material"]["evidence"]] == [
+                (v["text"],v["source"],v["date"]) for v in expected]
+            print("多项材料逐条一致", len(expected), flush=True)
             key=post(path+"review/start",**query,request_id="live-fixture",authorized=True,
                      approval=review["approval"])["id"]
             for _ in range(100):
@@ -142,6 +148,9 @@ def verify(root):
             result=post("dashboard/interpret",digest=dashboard["brief"]["digest"],model_id=model,
                         request_id=str(uuid4()),authorized=True)
             assert result["insights"][0]["ref"]=="S1"
+            restored=api.get("/api/dashboard").json()
+            assert restored["readings"][0]==result["reading"]
+            assert restored["brief"]["digest"]==result["digest"]
             print("研究、归档、五角色评审、复核、首页解读与三类跟踪通过。未到复核日，模拟未结算，任务未启用。")
 
 

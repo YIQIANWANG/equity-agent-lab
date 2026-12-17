@@ -9,6 +9,7 @@ import { ContextStrip } from './Results'
 import { ArchiveDialog } from './Reports'
 import { Materials } from './Materials'
 import { ResearchTask } from './ResearchTask'
+import { UsageDetails, UsageSummary } from './Usage'
 import { safeEvidenceUrl, type ModelRole, type ChatEvent, type Original } from './api'
 
 const starters = [
@@ -63,13 +64,9 @@ function TurnUsage({ event }: { event: ChatEvent }) {
   return <small className="turn-usage">
     <span>{u.model} · 总耗时 {(u.duration_ms / 1000).toFixed(1)} 秒</span>
     <span>首字 {u.first_text_ms == null ? '—' : u.first_text_ms + ' ms'}</span>
-    <span>输入 {u.input_tokens ?? '—'} / 输出 {u.output_tokens ?? '—'} Token</span>
     <span>{cost}</span>
-    <span className="turn-input">
-      <span>未缓存输入 {u.uncached_input_tokens ?? '—'}</span>
-      <span>缓存读取 {u.cache_read_tokens ?? '—'}</span>
-      <span>缓存写入 {u.cache_write_tokens ?? '—'}</span>
-    </span>
+    <UsageDetails row={u} />
+    <UsageSummary row={u} />
   </small>
 }
 

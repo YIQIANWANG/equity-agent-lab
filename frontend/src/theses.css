@@ -40,6 +40,9 @@
 .thesis-evidence h2 { display: flex; align-items: center; gap: 8px; }
 .thesis-evidence h2::before { content: ""; width: 4px; height: 16px; border-radius: 3px; background: var(--teal); }
 .thesis-evidence.opposition h2::before { background: #bd7842; }
+.thesis-evidence.context { grid-column: 1 / -1; }
+.thesis-evidence.context h2::before { background: #7892aa; }
+.thesis-evidence.context .thesis-meta { margin-top: 8px; }
 .thesis-fact { margin-top: 14px; }
 .thesis-fact + .thesis-fact { border-top: 1px solid var(--line); padding-top: 14px; }
 .thesis-fact small, .thesis-suggestion small { display: block; margin-top: 6px; line-height: 1.65; }

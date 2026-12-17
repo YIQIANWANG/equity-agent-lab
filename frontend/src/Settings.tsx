@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Activity, Check, CircleCheck, Clock3, Copy, Cpu, Plus, RefreshCw, Server, Terminal, Trash2 } from 'lucide-react'
 import { api, type ModelCatalog, type ModelOption, type ModelRole, type Usage } from './api'
+import { cacheCount, count, rate, UsageDetails } from './Usage'
 import './settings.css'
 
 type Probe = { ok: boolean; detail: string; partial?: boolean }
@@ -19,7 +20,6 @@ const sources = { builtin: '启动配置', file: '本地文件', user: '工作�
 const stamp = (value: string) => new Date(value).toLocaleString('zh-CN', {
   timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
 })
-const count = (value: number | null) => value == null ? '—' : value.toLocaleString('zh-CN')
 const dollars = (value: number) => value > 0 && value < 0.000001 ? '<0.000001'
   : value.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 6 })
 
@@ -157,18 +157,24 @@ function Defaults({ catalog, busy, save }: { catalog: ModelCatalog; busy: boolea
 
 function UsagePanel({ items }: { items: Usage[] }) {
   function sum(field: 'input_tokens' | 'output_tokens' | 'cost_usd'
-      | 'uncached_input_tokens' | 'cache_read_tokens' | 'cache_write_tokens') {
+      | 'uncached_input_tokens' | 'cache_read_tokens' | 'cache_write_tokens' | 'non_hit_input_tokens') {
     const values = items.flatMap(item => item[field] == null ? [] : [item[field]])
     if (!values.length) return '—'
     const total = values.reduce((a, b) => a + b)
     return (field === 'cost_usd' ? dollars(total) : count(total)) + (values.length < items.length ? '（部分）' : '')
   }
+  // Use the same set of turns for numerator and denominator. A missing reading is not a zero.
+  const covered = items.filter(item => item.input_tokens != null && item.input_tokens > 0
+    && item.cache_read_tokens != null && item.cache_read_tokens <= item.input_tokens)
+  const inputs = covered.reduce((total, row) => total + row.input_tokens!, 0)
+  const hits = covered.reduce((total, row) => total + row.cache_read_tokens!, 0)
+  const estimatedRead = covered.some(row => row.cache_read_inferred)
   return <section className="panel model-usage">
     <h2>用量与费用</h2>
     {!items.length ? <p>尚无模型调用记录。</p> : <>
       <div className="settings-totals">
         <span>最近轮次 <b>{items.length}</b></span>
-        <span>输入 Token <b>{sum('input_tokens')}</b></span>
+        <span>累计输入 Token <b>{sum('input_tokens')}</b></span>
         <span>输出 Token <b>{sum('output_tokens')}</b></span>
         <span>费用合计（美元） <b>{sum('cost_usd')}</b>{items.some(row => row.estimated) && ' 含估算'}</span>
       </div>
@@ -177,21 +183,29 @@ function UsagePanel({ items }: { items: Usage[] }) {
         <span>缓存读取 <b>{sum('cache_read_tokens')}</b></span>
         <span>缓存写入 <b>{sum('cache_write_tokens')}</b></span>
       </div>
+      <div className="settings-totals">
+        <span>缓存读取占比 <b>{rate(inputs ? hits / inputs * 100 : null)}</b>
+          （覆盖 {covered.length}/{items.length} 轮{estimatedRead && '，含差额推算'}）</span>
+        <span>未命中输入 <b>{sum('non_hit_input_tokens')}</b></span>
+      </div>
       <div className="usage-scroll"><table aria-label="模型调用明细">
         <thead><tr>{['时间（上海）', '用途', '模型 / 提供方', '结果', '总耗时', '首字延迟',
-          '输入合计', '未缓存输入', '缓存读取', '缓存写入', '输出', '费用（美元）'].map(s => <th key={s}>{s}</th>)}</tr></thead>
-        <tbody>{items.map((row, i) => <tr key={i}>
-          <td>{stamp(row.at)}</td><td>{usageRoles[row.role]}</td>
+          '输入合计', '未缓存输入', '缓存读取', '缓存写入', '输出', '费用（美元）', '读取占比', '未命中输入'].map(s => <th key={s}>{s}</th>)}</tr></thead>
+        <tbody>{items.map((row, i) => <tr key={row.at + i}>
+          <td>{stamp(row.at)} <UsageDetails row={row} /></td><td>{usageRoles[row.role]}</td>
           <td>{row.model} · {row.provider}</td>
           <td>{states[row.status]}</td><td>{row.duration_ms} ms</td>
           <td>{row.first_text_ms == null ? '—' : row.first_text_ms + ' ms'}</td>
           <td>{count(row.input_tokens)}</td><td>{count(row.uncached_input_tokens)}</td>
-          <td>{count(row.cache_read_tokens)}</td><td>{count(row.cache_write_tokens)}</td>
+          <td>{cacheCount(row.cache_read_tokens, row.cache_read_inferred)}</td>
+          <td>{cacheCount(row.cache_write_tokens, row.cache_write_inferred)}</td>
           <td>{count(row.output_tokens)}</td>
           <td>{row.cost_usd == null ? '—' : (row.estimated ? '估算 ' : '') + dollars(row.cost_usd)}</td>
+          <td>{rate(row.cache_hit_pct)}</td><td>{count(row.non_hit_input_tokens)}</td>
         </tr>)}</tbody>
       </table></div>
-      <p>首字延迟为本轮开始到首段回复文本的时间。输入合计已含缓存读取和写入。各项分别汇总已知值，缺失显示为 —。</p>
+      <p>首字延迟从本轮开始计至首段回复。输入合计已含缓存读取和写入。各项分别汇总已知值，缺失显示为 —。</p>
+      <p>缓存读取占比按 Token 加权，仅纳入输入大于零且读取量已知的轮次。未命中输入含缓存写入。点击「逐次用量」核对来源及单次输入峰值。</p>
       <p>费用仅供参考，按输入、输出单价估算时未扣缓存折扣，实际费用以服务商账单为准。</p>
     </>}
   </section>

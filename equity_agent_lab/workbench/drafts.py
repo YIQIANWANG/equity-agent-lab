@@ -7,7 +7,10 @@ from ..market import SHANGHAI
 from ..market.common import parse_symbol
 from .reports import check_research_text
 
-INSTRUCTIONS = """仅为本轮一个明确标的生成研究草稿。核实代码，先查 overview，再按需查 originals。
+INSTRUCTIONS = """仅为本轮一个明确标的生成研究草稿。先用 stock_lookup 核实代码，歧义立即询问。
+普通分析只需一次 stock_research(scope=brief)，已含近 30 天公告原件核对。优先基于返回数据作答。
+除非用户指定历史区间、另有专项要求或关键查询失败，不再逐项补查；原件不能定位时如实说明。
+复核日期必须晚于研究日。
 引用已返回的来源和日期，说明缺口。最终答案末尾另起行，逐行写「研究论点：…」「支持依据：…」
 「反方证据：…」「失效条件：…」「复核日期：YYYY-MM-DD」。每项最多 280 字。
 若有产业链依据，可加一行「产业链：上游环节 | 下游环节 | 传导机制 | 不确定性」。

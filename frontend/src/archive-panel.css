@@ -10,12 +10,25 @@
 .archive-choices label:has(input:disabled) { color: #6a7f80; cursor: default; }
 .archive-panel input[type=checkbox] { accent-color: var(--teal); width: 16px; height: 16px; margin: 0; flex: none; }
 .archive-field { display: grid; gap: 5px; color: #415f61; font-size: 13px; min-width: 0; }
-.archive-field :is(input, textarea, select), .archive-panel .fact-choice {
+.archive-field :is(input, textarea, select), .fact-choice select {
   width: 100%; min-width: 0; padding: 8px 10px; font: inherit; font-size: 14px; color: var(--ink);
   background: white; border: 1px solid #c9d9d7; border-radius: 8px; resize: vertical;
 }
 .archive-panel :is(input, textarea, select):focus-visible { outline: 2px solid #73c3b6; }
-.archive-panel .fact-choice { font-size: 12px; color: #2b685c; }
+.archive-evidence { background: #f6f9f8; padding: 12px; border-radius: 12px; min-width: 0; }
+.evidence-tools { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 9px; }
+.evidence-tools h3 { margin: 0 auto 0 0; }
+.evidence-tools button { font-size: 12px; padding: 6px 8px; }
+.archive-evidence .draft-gaps { font-size: 13px; margin-top: 8px; }
+.fact-choice {
+  display: grid; grid-template-columns: minmax(0,1fr) 76px; align-items: start; gap: 10px;
+  border-top: 1px solid var(--line); margin-top: 10px; padding-top: 10px; font-size: 13px;
+}
+.fact-choice select { color: var(--teal); font-size: 13px; }
+.fact-choice select:disabled { color: var(--muted); }
+@media (max-width: 450px) {
+  .fact-choice { grid-template-columns: minmax(0,1fr); }
+}
 .archive-panel [role=alert] { color: #a1372c; }
 .archive-panel fieldset > p { font-size: 13px; }
 .archive-preview { display: grid; gap: 10px; padding: 14px; background: #eff7f5; border-radius: 12px; }

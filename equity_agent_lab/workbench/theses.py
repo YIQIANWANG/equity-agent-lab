@@ -45,6 +45,9 @@ class Thesis(Input):
     review_on: Day
     support: list[Evidence] = Field(max_length=12)
     opposition: list[Evidence] = Field(max_length=12)
+    context: list[Evidence] = Field(default_factory=list, max_length=12)
+    support_note: str = Field(default="", max_length=300)
+    opposition_note: str = Field(default="", max_length=300)
     support_gap: str = Field(default="", max_length=300)
     opposition_gap: str = Field(default="", max_length=300)
     authorized: StrictBool
@@ -68,9 +71,12 @@ def _validate(body, today):
     if _day(body.review_on) < today:
         raise ValueError("复核日期不能早于上海今天")
     check_research_text(body.title, body.hypothesis, body.invalid_if)
+    for note in (body.support_note, body.opposition_note):
+        if note:
+            check_research_text(note)
     seen = set()
-    for side, gap in ((body.support, body.support_gap), (body.opposition, body.opposition_gap)):
-        if bool(side) == bool(gap):
+    for side, gap in ((body.support, body.support_gap), (body.opposition, body.opposition_gap), (body.context, None)):
+        if gap is not None and bool(side) == bool(gap):
             raise ValueError("支持与反对两侧均需列出证据，无证据的一侧请单独说明缺口")
         if gap:
             check_research_text(gap)
@@ -159,6 +165,10 @@ def _save(store, body):
         series, version = fingerprint(["thesis-series", body.request_id]), 1
     key = _key(series, version)
     data = body.model_dump(exclude={"request_id", "authorized"})
+    # Preserve pre-M36 digests on retries, without changing old stored versions.
+    for name in ("context", "support_note", "opposition_note"):
+        if not data[name]:
+            del data[name]
     data.update(series_id=series, version=version)
 
     def retry(row):

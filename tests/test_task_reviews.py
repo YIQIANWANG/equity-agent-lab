@@ -12,13 +12,15 @@ from review_fixture import review_reply
 from test_drafts import ANSWER, FACT
 
 from equity_agent_lab.backtest.data import fingerprint
-from equity_agent_lab.workbench import models, review_evidence
+from equity_agent_lab.workbench import facts, models, review_evidence
+from test_facts import report
 
 
 class TaskReviews(ServiceCase):
     def setUp(self):
         super().setUp()
         self.chat = self.app.state.chat
+        self.facts = [FACT]
         self.calls, self.pause = [], False
         self.waiting = threading.Event()
         self.chat.run = self.respond
@@ -35,7 +37,7 @@ class TaskReviews(ServiceCase):
 
     async def respond(self, message, resume, emit, approve):
         if not message.startswith("投研评审："):
-            emit("evidence", dict(symbol="600001.SH", rows=[dict(state="ok")], facts=[FACT]))
+            emit("evidence", dict(symbol="600001.SH", rows=[dict(state="ok")], facts=self.facts))
             emit("delta", ANSWER)
             return
         role = message.splitlines()[0].split("：")[1]
@@ -72,6 +74,44 @@ class TaskReviews(ServiceCase):
                 return item
             time.sleep(.01)
         self.fail("评审超时")
+
+    def test_all_confirmed_fact_types_reach_the_same_five_reviews_with_original_provenance(self):
+        sample = report()
+        sample["sections"]["history"]["input_sha256"] = "600002" + "0" * 58
+        self.facts = facts.project(sample)
+        self.post(self.path + "/turns", dict(request_id="second", message="分析合成公司600001"))
+        self.api.get(self.path + "/events").raise_for_status()
+        task = self.api.get(self.path + "/task").json()["task"]
+        self.query["task_id"] = task["id"]
+        sides = {"quote": "context", "history": "context", "financials": "support", "valuation": "opposition"}
+        selected = [dict(index=i, side=sides[f["kind"]]) for i, f in enumerate(task["draft"]["facts"])
+                    if f["kind"] in sides]
+        self.assertEqual(len(selected), 4)
+        selection = dict(task_id=task["id"], digest=task["draft"]["digest"], epoch=1,
+                         selected=["report", "thesis"], evidence=selected, edits={"support": "待核假设"})
+        preview = self.post(self.path + "/archive/preview", selection)
+        self.assertEqual(sum("背景证据 · " in line for line in preview["summary"]), 2)
+        self.assertIn("支持待核观点 · 待核假设", preview["summary"])
+        self.assertEqual(self.calls, [])
+        saved = self.post(self.path + "/archive/confirm",
+                          dict(selection, approval=preview["approval"], authorized=True))["saved"]
+        preview, launch = self.prepare()
+        packet = preview["material"]
+        self.assertEqual(packet["support_note"], "待核假设")
+        self.assertEqual(packet["opposition_note"], task["draft"]["opposition"])
+        self.assertEqual([r["id"] for r in packet["evidence"]], ["E1", "E2", "E3", "E4"])
+        self.assertEqual(preview["thesis_id"], saved["thesis"])
+        self.assertCountEqual([(e["text"], e["source"], e["date"], e["side"]) for e in packet["evidence"]],
+                              [(f["text"], f["source"], f["date"], sides[f["kind"]])
+                               for f in self.facts if f["kind"] in sides])
+        self.assertNotIn("PRIVATE", str(packet))
+        self.assertEqual(self.calls, [])
+        item = self.completed(self.start(launch)["id"])
+        self.assertEqual(item["status"], "ready")
+        self.assertEqual(len(self.calls), 5)
+        self.assertTrue(all(call[2]["material"] == packet for call in self.calls))
+        duplicates = item["result"]["checks"]["duplicates"]
+        self.assertCountEqual([row["refs"] for row in duplicates], [["E1", "E2"], ["E2", "E3"]])
 
     def test_preview_does_not_start_and_confirm_keeps_all_five_results(self):
         thesis = self.archive()

@@ -17,7 +17,7 @@ const queries = new Set([
 const denied = { kind: "deny", reason: "该操作不在工作台研究权限内。" };
 const inventory = new Set([...queries, "mcp__equity-lab__sample", "skill",
   "mcp__equity-lab__stock_lookup", "mcp__equity-lab__stock_research", "mcp__equity-lab__stock_backtest"]);
-const scopes = new Set(["overview", "quote", "history", "financials", "announcements", "originals", "news", "valuation"]);
+const scopes = new Set(["brief", "overview", "quote", "history", "financials", "announcements", "originals", "news", "valuation"]);
 
 function exact(items, allowed) {
   const names = new Set(items.map(item => item.name));
@@ -50,6 +50,7 @@ function readOnly(name, args, skills) {
   }
   if (!symbol(args.symbol)) return false;
   if (name === "mcp__equity-lab__stock_research") {
+    if (args.scope === "brief") return keys.length === 2;
     return scopes.has(args.scope) && keys.every(k => k === "scope" || k === "symbol"
       || (["start", "end", "period"].includes(k) && date(args[k])))
       && (!args.start || !args.end || args.start <= args.end);

@@ -213,6 +213,8 @@ for (const [method,args] of Object.entries(cases)) {
   assert.equal(await gate(name, args, "ask"), "ask");
   assert.equal(await gate(name, {...args, path:"outside"}), "deny");
 }
+assert.equal(await gate(prefix+"stock_research", {scope:"brief",symbol:"600519"}),"allow");
+assert.equal(await gate(prefix+"stock_research", {scope:"brief",symbol:"600519",end:"2025-01-01"}),"deny");
 for (const scope of ["overview","quote","history","financials","announcements","originals","news","valuation"]) {
   assert.equal(await gate(prefix+"stock_research", {scope,symbol:"600519",period:"2024-12-31"}),"allow");
 }
@@ -254,7 +256,7 @@ for (const [method,args] of Object.entries(cases)) {
   assert.equal(await gate(prefix+method, args),
     ["stock_lookup", "stock_research"].includes(method) ? "allow" : "deny");
 }
-for (const scope of ["overview","history","financials","announcements","originals","news","valuation"]) {
+for (const scope of ["brief","overview","history","financials","announcements","originals","news","valuation"]) {
   assert.equal(await gate(prefix+"stock_research", {...quote, scope}), "deny");
 }
 assert.equal(await gate(prefix+"stock_research", {...quote, symbol:"invalid"}), "deny");

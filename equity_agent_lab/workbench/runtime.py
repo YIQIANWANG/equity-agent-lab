@@ -148,6 +148,38 @@ def _count(value):
     return type(value) is int and 0 <= value <= 2**53 - 1
 
 
+_TOKEN_FIELDS = ("input_tokens", "output_tokens", "uncached_input_tokens", "cache_read_tokens", "cache_write_tokens")
+
+
+def token_counts(row, *, limit=2**53 - 1):
+    """Only expose counts. DSH input, cache reads and cache writes are disjoint."""
+    counts = [row.get(name) for name in _TOKEN_FIELDS]
+    # Never treat malformed fields as absent and "recover" them by subtraction.
+    if any(v is not None and (not _count(v) or v > limit) for v in counts):
+        counts = [None] * len(counts)
+    incoming, outgoing, source, read, write = counts
+    inferred_read = read is not None and row.get("cache_read_inferred") is True
+    inferred_write = write is not None and row.get("cache_write_inferred") is True
+    # The pi-ai adapter omits zero cache buckets. Restore only a unique solution
+    # to the balance equation. This also works for pre-M35 aggregate records.
+    if incoming is not None:
+        remainder = incoming - (source or 0) - (read or 0) - (write or 0)
+        if remainder < 0 or (None not in (source, read, write) and remainder):
+            read = write = source = None
+            inferred_read = inferred_write = False
+        elif source is not None and (read is not None or write is not None or remainder == 0):
+            if read is None:
+                read, inferred_read = remainder, True
+            if write is None:
+                write, inferred_write = remainder, True
+    known = read is not None and incoming is not None
+    return dict(input_tokens=incoming, output_tokens=outgoing, uncached_input_tokens=source,
+                cache_read_tokens=read, cache_write_tokens=write,
+                cache_read_inferred=inferred_read, cache_write_inferred=inferred_write,
+                non_hit_input_tokens=incoming - read if known else None,
+                cache_hit_pct=round(100 * read / incoming, 2) if known and incoming else None)
+
+
 def _attempt_tokens(data):
     """DSH reports uncached input, cache buckets, and output including reasoning."""
     sample = data.get("usage")
@@ -177,7 +209,24 @@ def _attempt_tokens(data):
     total = sample.get("totalTokens", known if len(cache) == 2 else None)
     if not _count(total) or total < known or (len(cache) == 2 and total != known):
         return None
-    return total - output, output, source, sample.get("cacheReadTokens"), sample.get("cacheWriteTokens")
+    return token_counts(dict(input_tokens=total - output, output_tokens=output, uncached_input_tokens=source,
+                             cache_read_tokens=sample.get("cacheReadTokens"),
+                             cache_write_tokens=sample.get("cacheWriteTokens")))
+
+
+def _turn_usage(attempts):
+    # Never present a subtotal as the full cost of an unfinished turn.
+    totals = {}
+    if attempts and all(row["input_tokens"] is not None for row in attempts):
+        for field in _TOKEN_FIELDS:
+            values = [row[field] for row in attempts]
+            if None not in values:
+                totals[field] = sum(values)
+        for flag in ("cache_read_inferred", "cache_write_inferred"):
+            totals[flag] = any(row[flag] for row in attempts)
+        if not _count(totals["input_tokens"] + totals["output_tokens"]):
+            totals = {}
+    return dict(token_counts(totals), attempts=attempts, cost_usd=None)
 
 
 class _Client:
@@ -204,28 +253,16 @@ class _Client:
             self.retry += 1
         if kind != "turn/end":
             turn, step = data.get("turn"), data.get("step")
-            if _count(turn) and _count(step):
-                settled = kind in ("assistant/message", "assistant/attempt")
-                self.attempts[turn, step, self.retry] = _attempt_tokens(data) if settled else None
-            else:
-                self.attempts[None] = None
+            valid = _count(turn) and _count(step)
+            key = (turn, step, self.retry) if valid else None
+            status = {"assistant/message": "done", "assistant/attempt": "failed"}.get(kind, "unknown")
+            if kind == "assistant/message" and data.get("interrupted") is True:
+                status = "failed"
+            counts = _attempt_tokens(data) if valid and status != "unknown" else None
+            self.attempts[key] = dict(counts or token_counts({}), step=step if valid else None,
+                                      retry=self.retry, status=status)
 
-        # Never present a subtotal as the full cost of an unfinished turn.
-        counts = self.attempts.values()
-        prompt = output = None
-        details = {}
-        if self.attempts and None not in counts:
-            inputs, outputs, *parts = zip(*counts)
-            prompt, output = sum(inputs), sum(outputs)
-            fields = ("uncached_input_tokens", "cache_read_tokens", "cache_write_tokens")
-            details = {name: sum(values) if None not in values else None
-                       for name, values in zip(fields, parts)}
-            if not _count(prompt + output):
-                prompt = output = None
-        # The SDK TokenUsage type does not include a billed amount.
-        snapshot = dict(input_tokens=prompt, output_tokens=output, cost_usd=None)
-        if prompt is not None:
-            snapshot.update(details)
+        snapshot = _turn_usage(list(self.attempts.values()))
         if snapshot != self.last_usage:
             self.last_usage = snapshot
             self.emit("usage", snapshot.copy())

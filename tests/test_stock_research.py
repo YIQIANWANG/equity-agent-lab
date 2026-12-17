@@ -44,6 +44,34 @@ class ResearchTest(ServiceCase):
         body = dict(symbol="600001", scope=scope, **options)
         return self.api.post("/api/research/stock", json=body).json()
 
+    def test_brief_shares_one_index_and_discloses_limits(self):
+        from equity_agent_lab.workbench import originals
+        index = {"status": "ok", "items": [{"title": str(i)} for i in range(6)], "warnings": []}
+        with patch.object(research.disclosures, "announcements", return_value=index) as announced, \
+             patch.object(originals, "check", return_value={"status": "partial", "items": []}) as scan:
+            response = self.query("brief")
+            announced.assert_called_once()
+            scan.assert_called_once_with(*announced.call_args.args, index=index)
+            self.assertIs(scan.call_args.kwargs["index"], index)
+        parts = response["sections"]
+        self.assertEqual(set(parts), {"quote","history","financials","valuation","news","announcements","originals"})
+        self.assertTrue(parts["announcements"]["truncated"])
+        self.assertEqual(len(parts["announcements"]["items"]), 3)
+        self.assertEqual(len(index["items"]), 6)
+        self.assertNotIn("provider-private", str(response))
+        for key in ("start","end","period"):
+            res = self.api.post("/api/research/stock", json={
+                "symbol":"600001", "scope":"brief", key:"2025-01-01"})
+            self.assertGreaterEqual(res.status_code, 400)
+
+    def test_brief_preserves_failures_without_retry(self):
+        with patch.object(research.disclosures, "announcements", side_effect=DataError("private")) as fetch:
+            data = self.query("brief")
+        fetch.assert_called_once()
+        self.assertNotIn("private", str(data))
+        self.assertEqual(data["sections"]["originals"]["status"], "unavailable")
+        self.assertEqual(data["sections"]["quote"]["status"], "ok")
+
     def test_overview_projects_only_metrics_and_retains_times(self):
         # Freeze the latest completed day for the ten-row M1 fixture.
         from datetime import datetime

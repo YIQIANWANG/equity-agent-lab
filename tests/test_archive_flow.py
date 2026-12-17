@@ -5,8 +5,9 @@ from test_drafts import FACT, ANSWER
 class ArchiveFlow(ServiceCase):
     def setUp(self):
         super().setUp()
+        self.facts = [FACT]
         async def fixture(message,resume,emit,approve):
-            emit("evidence",dict(symbol="600001.SH",rows=[dict(state="ok")],facts=[FACT]))
+            emit("evidence",dict(symbol="600001.SH",rows=[dict(state="ok")],facts=self.facts))
             emit("delta",ANSWER)
         self.app.state.chat.run=fixture
         self.key = self.api.post("/api/sessions",json=dict(title="审阅")).json()["id"]
@@ -30,6 +31,51 @@ class ArchiveFlow(ServiceCase):
 
     def authorize(self,body):
         return dict(body,approval=self.post(body)["approval"],authorized=True)
+
+    def test_evidence_indices_bound_to_draft_direction_and_checked_before_writes(self):
+        self.facts += [dict(FACT, text="单源线索", state="partial"), dict(FACT, text="报表冲突", state="conflict"),
+                       dict(FACT, text="未来证据", date="2999-01-01"), dict(FACT, text="已核实 600002.SH"),
+                       dict(FACT, source="600002.SH · 合成财报"), dict(FACT, symbol="600002.SH"),
+                       dict(FACT, text="密码：private-sample"), dict(FACT, text="其他公司", date="2025-02-30")]
+        task = self.send("more", "继续分析合成公司600001")
+        body = dict(self.body, task_id=task["id"], digest=task["draft"]["digest"])
+        entry = dict(index=0, side="context")
+        for index in range(1, len(self.facts) + 1):
+            with self.subTest(index=index):
+                self.post(dict(body, evidence=[dict(entry, index=index)]), 400)
+        for malformed in (None, [dict(entry, index=True)], [dict(entry, index="0")], [dict(entry, index=-1)],
+                          [dict(entry, index=0.0)], [dict(entry, side="neutral")], [dict(entry, text="伪造内容")],
+                          [dict(entry, source="其他来源")], [entry] * 13):
+            self.post(dict(body, evidence=malformed), 422)
+        self.post(dict(body, evidence=[entry, dict(entry, side="support")]), 400)
+        self.post(dict(body, selected=["report"], edits={}, evidence=[entry]), 400)
+        self.post(dict(body, digest=self.body["digest"], evidence=[entry]), 409)
+        fallback = self.post(dict(body, evidence=[]))
+        self.assertIn(FACT["source"], str(fallback["summary"]))
+        self.assertNotIn("600002.SH", str(fallback["summary"]))
+        accepted = self.authorize(dict(body, evidence=[entry]))
+        for update in ([], [dict(entry, side="support")]):
+            self.confirm(dict(accepted, evidence=update), 409)
+        self.confirm(dict(accepted, authorized=False), 400)
+        self.assertFalse(self.store.all("reports"))
+        self.assertFalse(self.store.all("theses"))
+        saved = self.confirm(accepted)
+        self.assertEqual(self.confirm(accepted), saved)
+        thesis = self.store.get("theses", saved["saved"]["thesis"])
+        self.assertEqual(thesis["context"][0]["text"], FACT["text"])
+        self.assertEqual(thesis["support_note"], "披露了派息方案")
+        self.assertEqual(thesis["opposition_note"], "现金流承压")
+
+    def test_explicit_empty_evidence_keeps_exact_matches_unverified(self):
+        body = dict(self.body, evidence=[], edits=dict(support=FACT["text"]))
+        preview = self.post(body)["summary"]
+        self.assertIn("支持待核观点 · " + FACT["text"], preview)
+        self.assertFalse(any(s.startswith("支持证据") for s in preview))
+        saved = self.confirm(self.authorize(body))
+        thesis = self.store.get("theses", saved["saved"]["thesis"])
+        self.assertEqual(thesis["support"], [])
+        self.assertEqual(thesis["support_note"], FACT["text"])
+        self.assertTrue(thesis["support_gap"])
 
     def test_all_confirmation_atomic_and_recoverable(self):
         self.send("b","另一条问题")

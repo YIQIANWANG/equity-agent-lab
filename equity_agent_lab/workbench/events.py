@@ -78,7 +78,7 @@ def _check_event(body, thesis, items, today):
     if body.kind == "neutral" and not body.catalyst_id:
         raise ValueError("无方向的核对结果必须关联计划")
     if any(e["date"] == body.date and _subject(e["text"]) == _subject(body.text)
-           for e in thesis["support"] + thesis["opposition"]):
+           for e in thesis["support"] + thesis["opposition"] + thesis.get("context", [])):
         raise Conflict("此版论点已包含这条证据，请勿重复录入")
     if body.catalyst_id:
         if not any(e["id"] == body.catalyst_id and e["kind"] == "catalyst" for e in items):

@@ -1,0 +1,15 @@
+.usage-details { color: var(--teal); font-weight: 550; padding: 3px 6px; background: #edf7f3; }
+.usage-details:hover { background: #dcefe8; }
+.usage-dialog.draft-dialog { width: min(960px, calc(100% - 24px)); font-variant-numeric: tabular-nums; }
+.usage-dialog .draft-body { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.usage-dialog p { font-size: 13px; color: #52696d; }
+.usage-context { display: grid; gap: 5px; padding: 14px; background: #f2f8f6; border-radius: 10px; font-size: 13px; }
+.usage-context > :last-child { color: #52696d; }
+.usage-calls { overflow: auto; max-height: 45vh; }
+.usage-calls table { width: 100%; border-spacing: 0; text-align: right; white-space: nowrap; font-size: 13px; }
+.usage-calls :is(td, th) { border-bottom: 1px solid var(--line); padding: 8px; }
+.usage-calls :is(td, th):is(:first-child, :last-child) { text-align: left; }
+.usage-calls th { position: sticky; top: 0; background: #f4f8f7; color: #4b6567; font-weight: 550; }
+.usage-calls tr:hover { background: #f8fbfa; }
+.usage-calls td:first-child { position: sticky; left: 0; background: white; }
+.usage-calls th:first-child { left: 0; z-index: 1; }

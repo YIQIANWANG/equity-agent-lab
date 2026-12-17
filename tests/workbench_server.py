@@ -17,7 +17,9 @@ from equity_agent_lab.periodic import run_job
 
 async def fixture_run(message, resume, emit, approve):
     emit("session", "offline-test")
-    emit("usage", dict(input_tokens=100, output_tokens=50, cost_usd=None))
+    counts = dict(input_tokens=100, output_tokens=50, uncached_input_tokens=10,
+                  cache_read_tokens=70, cache_write_tokens=20)
+    emit("usage", dict(**counts, cost_usd=None, attempts=[dict(**counts, step=1, retry=0, status="done")]))
     if message.startswith("投研评审：首页解读"):
         assert resume is None
         emit("delta", json.dumps({"insights": [
@@ -42,7 +44,11 @@ async def fixture_run(message, resume, emit, approve):
              facts=[dict(kind="originals",text="合成公告已定位第 1 页",source="合成公告第 1 页",
                          date="2025-01-15",url=None,state="ok"),
                     dict(kind="financials",text="合成样本盈利改善",source="合成财务摘要",
-                         date="2025-01-16",url=None,state="ok")]))
+                         date="2025-01-16",url=None,state="ok"),
+                    dict(kind="financials",text="合成样本现金流下降",source="合成对照",
+                         date="2025-01-16",url=None,state="ok"),
+                    dict(kind="news",text="合成新闻线索",source="待核实",
+                         date="2025-01-16",url=None,state="partial")]))
         emit("delta", "研究论点：合成公司盈利改善\n支持依据：合成财报显示利润上升\n"
              "反方证据：现金流尚未同向改善\n失效条件：连续两期利润下滑\n"
              "产业链：材料 | 生产 | 价格传导 | 成本待核")

@@ -82,6 +82,44 @@ class Models(unittest.TestCase):
         self.assertEqual(len(history.json()["items"]), 3)
         self.assertNotIn("private-", history.text + str(self.store.all("usage")))
 
+    def test_pre_m35_history_recovers_only_unique_split_without_rewriting(self):
+        saved = self.store.put("usage", "old", dict(input_tokens=1000, output_tokens=20,
+                               uncached_input_tokens=12, cache_write_tokens=91, cache_read_tokens=None))
+        row, = self.api.get("/api/usage").json()["items"]
+        self.assertEqual((row["cache_read_tokens"], row["cache_hit_pct"], row["non_hit_input_tokens"]),
+                         (897, 89.7, 103))
+        self.assertTrue(row["cache_read_inferred"])
+        self.assertFalse(row["cache_write_inferred"])
+        self.assertEqual(row["attempts"], [])
+        self.assertEqual(saved, self.store.get("usage", "old"))
+
+    def test_ambiguous_missing_or_invalid_history_does_not_imply_a_cache_hit(self):
+        for i, fields in enumerate([{}, {"uncached_input_tokens": 30},
+                                    {"cache_read_tokens": 110}, {"cache_read_tokens": 50, "cache_write_tokens": 80},
+                                    {"uncached_input_tokens": 30, "cache_write_tokens": False},
+                                    {"uncached_input_tokens": 30, "cache_write_tokens": 90}]):
+            self.store.put("usage", str(i), dict(input_tokens=100, output_tokens=1, **fields))
+        for item in self.api.get("/api/usage").json()["items"]:
+            self.assertIsNone(item["cache_hit_pct"])
+            self.assertIsNone(item["cache_read_tokens"])
+            self.assertFalse(item["cache_read_inferred"])
+
+    def test_attempts_have_a_closed_numeric_projection_in_storage_events_and_history(self):
+        async def runner(prompt, resume, emit, approve, **kwargs):
+            emit("delta", "private-answer")
+            attempt = dict(step=1, retry=0, status="done", input_tokens=90, output_tokens=2,
+                           uncached_input_tokens=5, cache_write_tokens=10,
+                           secret="private-message", cache_hit_pct="private-raw")
+            emit("usage", dict(attempt, attempts=[attempt]))
+
+        with patch.object(runtime, "run", runner):
+            item = self.send(self.post("sessions", title="测试")["id"])["usage"]
+        self.assertEqual(item["cache_hit_pct"], 83.33)
+        self.assertEqual(item["attempts"][0]["cache_read_tokens"], 75)
+        self.assertTrue(item["attempts"][0]["cache_read_inferred"])
+        self.assertEqual(self.api.get("/api/usage").json()["items"], [item])
+        self.assertNotIn("private-", repr(self.store.all("usage")) + str(item))
+
     def test_model_permissions_revision_and_removed_or_legacy_sessions(self):
         body = dict(rev=0, model="gpt-extra", contextWindow=4096, maxTokens=300)
         for extra in [dict(apiKey="private-value"), dict(url="private-host"), dict(input_rate=1),

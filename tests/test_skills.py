@@ -2,7 +2,7 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from equity_agent_lab.workbench.preset import SKILLS, validate_skills
+from equity_agent_lab.workbench.preset import SKILLS, validate_skills, company_methods
 
 
 class ProjectSkillTests(unittest.TestCase):
@@ -22,6 +22,14 @@ class ProjectSkillTests(unittest.TestCase):
         self.assertEqual(len(set(SKILLS)), 8)
         self.assertEqual({p.parent.name for p in directory.rglob("SKILL.md")}, set(SKILLS))
         self.assertEqual(validate_skills(self.root), self.skills)
+
+    def test_company_uses_only_the_four_bounded_method_notes(self):
+        methods = company_methods(Path(__file__).resolve().parents[1])
+        self.assertEqual(set(methods), {"stock-analysis", "investing-company-research",
+                                       "investing-market-data", "investing-valuation"})
+        self.assertLess(sum(map(len, methods.values())), 500)
+        self.assertNotIn("scripts/", str(methods))
+        self.assertFalse(company_methods(self.root))
 
     def test_reject_unlisted_entries_and_missing_skills(self):
         for name in ("other.md", "other", "stock-analysis/nested/SKILL.md"):

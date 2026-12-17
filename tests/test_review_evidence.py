@@ -59,10 +59,23 @@ class ReviewEvidence(unittest.TestCase):
         self.assertEqual(self.packet["evidence"][0]["date"], "2025-01-21")
         for changes in (dict(updated="2025-01-20T15:59:59+00:00"),
                         dict(support=[], opposition=[]), dict(title="密码：private-fixture"),
-                        dict(opposition_gap="Bearer private-fixture"),
+                        dict(opposition_gap="Bearer private-fixture"), dict(support_note="密码：private-fixture"),
+                        dict(context=[dict(self.thesis["support"][0], date="2025-01-22")]),
                         dict(opposition=[dict(self.thesis["opposition"][0], source="close=32")])):
             with self.subTest(changes=changes), self.assertRaises(ValueError):
                 material(dict(self.thesis, **changes))
+
+    def test_context_is_citable_but_not_directional_and_empty_new_keys_do_not_change_old_packet(self):
+        self.assertEqual(self.packet, material(dict(self.thesis, context=[], support_note="", opposition_note="")))
+        self.assertFalse({"support_note", "opposition_note", "context"} & self.packet.keys())
+        background = dict(self.thesis["support"][0], source="额外来源")
+        packet = material(dict(self.thesis, context=[background], support_note="可能改善"))
+        self.assertNotIn("不在授权范围", str(packet))
+        self.assertEqual(packet["support_note"], "可能改善")
+        self.assertEqual(packet["evidence"][-1]["side"], "context")
+        rows = [parse_opinion(role, json.dumps(dict(self.opinion, refs=["E4"])), packet) for role in ROLES]
+        self.assertFalse(checks(packet, rows)["conflicts"])
+        self.assertIn("待核观点", prompt("bear", packet))
 
     def test_only_risk_receives_the_full_panel_and_program_checks(self):
         rows = self.panel()
