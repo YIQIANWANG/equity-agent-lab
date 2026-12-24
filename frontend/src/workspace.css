@@ -1,13 +1,28 @@
 .brand { justify-content: flex-start; }
-.menu { display: grid; gap: 4px; margin: 12px 0 8px; }
-@media (max-height: 1070px) {
-  .side { overflow-y: auto; }
-  .side .menu button { padding-block: 8px; }
-  .side .recent { min-height: 92px; }
+.menu { flex: none; margin-bottom: 20px; }
+.menu-groups { border-block: 1px solid var(--line); margin: 6px 0; padding: 6px 0; }
+.menu button {
+  width: 100%; min-height: 40px; text-align: left; justify-content: flex-start;
+  gap: 11px; padding: 8px 10px; font-weight: 550; color: #42575c;
 }
-.menu button { justify-content: flex-start; gap: 12px; padding: 12px; font-weight: 550; color: #42575c; }
 .menu button:hover { background: #eaf0ef; }
 .menu button[aria-current=true] { color: #086c5e; background: #dcefea; }
+.menu button[data-current=true], .menu button[aria-expanded=true] { color: #086c5e; }
+.menu button[data-current=true][aria-expanded=false] { background: #dcefea; }
+.menu .menu-chevron { margin-left: auto; width: 15px; height: 15px; }
+.menu button[aria-expanded=true] .menu-chevron { transform: rotate(90deg); }
+.menu-items { margin: 0 0 5px 18px; padding-left: 8px; border-left: 1px solid #d1dfdd; }
+.menu-items button { padding: 7px 10px; font-size: 13px; line-height: 1.4; }
+.menu-items small { display: block; margin-top: 2px; color: #5c7075; font-size: 12px; font-weight: 400; }
+.menu-items button[aria-current=true] small { color: #306b63; }
+@media (max-height: 850px) {
+  .side .brand { height: 56px; }
+  .side .new, .menu { margin-bottom: 8px; }
+  .menu button { min-height: 36px; padding-block: 5px; }
+  .menu-groups { margin-block: 4px; padding-block: 4px; }
+  .side .recent { min-height: 56px; }
+  .side .aside-note { padding-block: 10px; }
+}
 .topbar .pending { padding: 5px 10px; font-size: 12px; color: #895a10; background: #fff4d6; }
 .handoff {
   display: flex; flex: none; align-items: center; justify-content: space-between;

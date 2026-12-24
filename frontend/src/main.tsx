@@ -1,10 +1,10 @@
 import { createRoot } from 'react-dom/client'
 import { useEffect, useState } from 'react'
 import {
-  ArrowLeftRight, Blocks, BookOpen, CalendarClock, CalendarDays, ChartLine, ChevronRight, CircleAlert, LayoutDashboard, MessageCircle,
-  FlaskConical, History, ListChecks, MessageSquare, Network, NotebookPen, PanelLeft, Plus, RotateCw, Settings2, Star, Users, WalletCards, X,
+  ArrowLeftRight, ChevronRight, CircleAlert, MessageSquare, PanelLeft, Plus, RotateCw, X,
 } from 'lucide-react'
 import { ChatView, Mark } from './Chat'
+import { Navigation, pages } from './Navigation'
 import { Dashboard } from './Dashboard'
 import { RecordDetail } from './Results'
 import { Watch } from './Watch'
@@ -25,24 +25,6 @@ import { useChat } from './useChat'
 import './style.css'
 import './workspace.css'
 
-const pages = [
-  { hash: 'home', name: '首页', icon: LayoutDashboard },
-  { hash: 'chat', name: '研究对话', icon: MessageCircle },
-  { hash: 'strategies', name: '策略管理', icon: Blocks },
-  { hash: 'validation', name: '历史验证', icon: ChartLine },
-  { hash: 'lab', name: '策略实验室', icon: FlaskConical },
-  { hash: 'paper', name: '模拟收益', icon: WalletCards },
-  { hash: 'watch', name: '股票追踪', icon: Star },
-  { hash: 'pools', name: '研究与观察池', icon: ListChecks },
-  { hash: 'reports', name: '研究报告', icon: BookOpen },
-  { hash: 'theses', name: '投资论点', icon: NotebookPen },
-  { hash: 'reviews', name: '投研评审', icon: Users },
-  { hash: 'retrospectives', name: '判断复盘', icon: History },
-  { hash: 'chains', name: '产业链研究', icon: Network },
-  { hash: 'events', name: '事件日历', icon: CalendarDays },
-  { hash: 'jobs', name: '定时任务', icon: CalendarClock },
-  { hash: 'settings', name: '模型与服务', icon: Settings2 },
-]
 const statuses = { loading: '连接中', ready: '本地服务已连接', reconnecting: '重新连接中', offline: '连接已断开' }
 const narrow = '(max-width: 760px)'
 
@@ -99,13 +81,8 @@ function App() {
     {sidebar && <button aria-label="关闭侧栏" className="shade" onClick={() => setSidebar(false)} />}
     {sidebar && <aside className="side">
       <button className="brand" onClick={() => go('home')}><Mark />Equity Agent Lab</button>
-      <nav className="menu" aria-label="工作台导航">
-        {pages.map(({ hash: route, name, icon: Icon }) =>
-          <button key={route} aria-current={!record && page.hash === route} onClick={() => go(route)}>
-            <Icon />{name}
-          </button>)}
-      </nav>
       <button className="new primary" onClick={() => choose('')} disabled={busy}><Plus />新建会话</button>
+      <Navigation current={record ? undefined : page.hash} go={go} />
       <div className="label">最近会话</div>
       <nav className="recent" aria-label="会话列表">
         {chat.sessions.length === 0 && <p>发送第一条消息后，会话将显示在这里。</p>}

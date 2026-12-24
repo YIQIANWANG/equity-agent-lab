@@ -59,9 +59,3 @@
   .job-run .job-actions { gap: 7px; }
   .job-facts { padding: 12px; gap: 8px 18px; }
 }
-@media (max-height: 760px) {
-  .side { overflow-y: auto; }
-  .side .menu { flex: none; }
-  .side .menu button { padding-block: 9px; }
-  .side .recent { min-height: 98px; }
-}

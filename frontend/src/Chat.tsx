@@ -270,8 +270,9 @@ export function ChatView({ chat, open }: { chat: Chat; open: (id: string) => voi
           {chat.catalog && !chat.model && <p className="model-hint">
             {session ? '此会话没有可用的模型绑定。请选择模型开启新会话。' : '请选择模型，或前往'}
             <a href="#settings">模型与服务</a></p>}
-          {session && !active && <Materials key={session.id} token={chat.token} session={session} refresh={() => reloadArchive(n => n+1)} />}
-          <ResearchTask archiveRevision={archiveRevision} key={session?.id ?? 'new'} chat={chat} />
+          {session && !active && <Materials key={`materials:${session.id}`} token={chat.token}
+            session={session} refresh={() => reloadArchive(n => n+1)} />}
+          <ResearchTask key={`task:${session?.id ?? 'new'}`} archiveRevision={archiveRevision} chat={chat} />
           <form className="composer" onSubmit={event => { event.preventDefault(); void chat.send() }}>
             <textarea ref={input} aria-label="消息" rows={1} value={chat.draft} readOnly={busy} disabled={observing}
               placeholder={observing ? '工作台接手后可继续提问…'
