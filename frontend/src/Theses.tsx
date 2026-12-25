@@ -1,9 +1,10 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import {
-  ArrowUpRight, BookOpen, CalendarClock, CalendarDays, Files, History, MessageCircle,
-  Network, Pencil, Plus, Star, Trash2, Users,
+  ArrowUpRight, BookOpen, CalendarClock, CalendarDays, History, MessageCircle,
+  Network, Pencil, Plus, Trash2, Users,
 } from 'lucide-react'
 import { api } from './api'
+import { Viewpoints } from './Viewpoints'
 import './theses.css'
 
 type Origin = { kind: 'watch' | 'report'; id: string; version: number; label: string }
@@ -290,7 +291,7 @@ export function Theses({ token, route, discuss }: Props) {
 
   return <div className="theses">
     <div className="page-heading">
-      <h1>投资论点</h1>
+      <h1>论点分析</h1>
       {!draft && <div className="thesis-bar">
         <label className="thesis-date"><History />回看日期
           <input type="date" aria-label="回看日期" value={cutoff} max={today}
@@ -298,19 +299,13 @@ export function Theses({ token, route, discuss }: Props) {
         {history && <button className="quiet" onClick={() => changeDate('')}>回到今天</button>}
       </div>}
     </div>
+    {route === 'theses' && !history && <Viewpoints token={token} />}
     {history && <p className="thesis-asof">历史回看 · 上海时间 {cutoff}　只读显示当日及之前已保存的版本。</p>}
     {error ? <p role="alert" className="problem">{error}
       <button onClick={() => retry(n => n + 1)}>重新读取</button></p>
       : !data || !('items' in data) ? <p role="status">正在读取论点…</p>
-      : !list.length && !id ? <div className="panel empty-block">
-        <BookOpen /><strong>{history ? '当日尚无已保存的论点' : '还没有投资论点'}</strong>
-        {!history && <>
-          <p>从追踪或报告提炼一个可检验的假设，记录正反证据和复核计划。</p>
-          <div className="thesis-bar">
-            <button className="quiet" onClick={() => { location.hash = 'watch' }}><Star />前往股票追踪</button>
-            <button className="quiet" onClick={() => { location.hash = 'reports' }}><Files />前往研究报告</button>
-          </div>
-        </>}
+      : !list.length && !id ? history && <div className="panel empty-block">
+        <BookOpen /><strong>当日尚无已保存的论点</strong>
       </div> : <div className="thesis-grid">
         <nav aria-label="论点列表" className="panel thesis-index">
           <h2>全部论点 · {list.length}</h2>

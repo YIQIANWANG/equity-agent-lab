@@ -249,7 +249,7 @@ class Retrospectives(ServiceCase):
         body = self.body()
         saved = self.post(BASE, **body)
         session = self.post("sessions", title="讨论", context=dict(kind="retrospective", id=saved["id"]))
-        self.assertEqual(session["role"], "stock")
+        self.assertEqual(session["role"], "chat")
         ref = session["context"]
         original = context.prompt(self.store, ref, "复核")
         self.decision("之后确认")

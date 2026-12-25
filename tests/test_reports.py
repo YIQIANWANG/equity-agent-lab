@@ -4,7 +4,7 @@ from threading import Barrier
 from unittest.mock import patch
 
 from lab_case import ServiceCase
-from equity_agent_lab.workbench.reports import Archive, _archive, get_report
+from equity_agent_lab.workbench.reports import Archive, _archive, create_document, get_active_report, get_report
 from equity_agent_lab.workbench.store import Conflict
 
 
@@ -51,10 +51,21 @@ class ReportTests(ServiceCase):
         self.assertEqual(self.post().json(), archived)
         self.chat.streams.clear()
         self.assertEqual(self.post().json(), archived)
-        self.assertEqual(self.api.get("/api/reports").json(), [archived])
+        self.assertEqual(self.api.get("/api/reports").json(), [dict(archived, deleted=False)])
         self.assertEqual(get_report(self.store, archived["id"]), archived)
         for fragment in ("private_tool", "private_prompt", "前言", "后记"):
             self.assertNotIn(fragment.encode(), self.store.path.read_bytes())
+
+    def test_deleted_excerpt_cannot_create_a_revision_or_implicitly_restore(self):
+        self.answer(self.payload["excerpt"])
+        archived = self.post().json()
+        path = "/api/reports/" + archived["id"] + "/status"
+        self.api.post(path, json={"deleted": True}).raise_for_status()
+        self.assertEqual(self.post().status_code, 409)
+        self.assertEqual(self.post(previous_id=archived["id"]).status_code, 409)
+        self.assertEqual(self.api.get("/api/reports").json(), [dict(archived, deleted=True)])
+        self.api.post(path, json={"deleted": False}).raise_for_status()
+        self.assertEqual(self.post().json(), archived)
 
     def test_authorization_and_exact_source_turn_are_required(self):
         self.answer("结论\n继续观察")
@@ -142,4 +153,57 @@ class ReportTests(ServiceCase):
         with patch.object(self.store, "put", side_effect=competing_insert), ThreadPoolExecutor(2) as pool:
             winner, = [saved for saved in pool.map(edit, ["新结论甲", "新结论乙"]) if saved]
         self.assertEqual(winner["previous_id"], first["id"])
-        self.assertEqual(self.api.get("/api/reports").json(), [winner, first])
+        self.assertEqual(self.api.get("/api/reports").json(),
+                         [dict(winner, deleted=False), dict(first, deleted=False)])
+
+
+class DocumentTests(ServiceCase):
+    def save(self, **fields):
+        body = dict(request_id="stock_1", title="合成研究", excerpt="结论。" * 10000,
+                    summary="盈利需验证", source="合成试验", evidence_date="2025-01-17",
+                    symbol="600519")
+        return create_document(self.store, **dict(body, **fields))
+
+    def test_full_document_is_bound_to_request_and_immutable(self):
+        with ThreadPoolExecutor(2) as pool:
+            first, retry = pool.map(lambda _: self.save(), range(2))
+        self.assertEqual(first, retry)
+        self.assertEqual(first["symbol"], "600519.SH")
+        self.assertEqual(len(first["excerpt"]), 30000)
+        self.assertIsNone(first["session_id"])
+        for changes in ({"source": "其他来源"}, {"summary": "不同观点"}, {"symbol": "600001"}):
+            with self.assertRaises(Conflict):
+                self.save(**changes)
+        self.assertEqual(self.api.get("/api/reports").json(), [dict(first, deleted=False)])
+
+    def test_document_input_validation(self):
+        for changes in ({"excerpt": "文" * 30001}, {"summary": "API_KEY=unsafe"},
+                        {"source": "https://example.org/a?token=unsafe"},
+                        {"excerpt": "日期,收盘价\n2025-01-01,11"}, {"excerpt": " "},
+                        {"symbol": "600519.SZ"}, {"evidence_date": "2999-01-01"}):
+            with self.assertRaises(ValueError):
+                self.save(**changes)
+        self.assertEqual(self.store.all("reports"), [])
+
+    def test_trash_is_separate_from_evidence_and_restores_the_same_document(self):
+        doc = self.save()
+        key = doc["id"]
+        path = "/api/reports/" + key + "/status"
+        original = self.store.get("reports", key)
+        self.assertEqual(self.api.post(path, json={"deleted": 1}).status_code, 422)
+        for value in (True, True, False, False):
+            result = self.api.post(path, json={"deleted": value})
+            self.assertEqual(result.json(), dict(doc, deleted=value))
+            self.assertEqual(self.api.get("/api/reports").json(), [result.json()])
+            self.assertEqual(self.store.get("reports", key), original)
+            self.assertEqual(get_report(self.store, key), doc)
+            self.assertEqual(self.store.get("report_status", key)["rev"], 1 if value else 2)
+            home = self.api.get("/api/dashboard").json()
+            self.assertEqual(key in {c["id"] for c in home["changes"]}, not value)
+            if value:
+                with self.assertRaises(Conflict):
+                    get_active_report(self.store, key)
+                with self.assertRaises(Conflict):
+                    self.save()
+            else:
+                self.assertEqual(get_active_report(self.store, key), doc)

@@ -7,6 +7,7 @@ import sqlite3
 from dataclasses import dataclass, field
 from uuid import uuid4
 
+from ..backtest.data import fingerprint
 from .store import Conflict
 from .context import prompt, resolve
 from .models import Catalog, record
@@ -58,17 +59,21 @@ class Chat:
         self.experiments = {}
 
     def session(self, key):
-        self.store.get("sessions", key)
+        if self.store.get("sessions", key).get("deleted"):
+            raise Conflict("会话已删除")
         if key not in self.streams:
             self.streams[key] = Stream()
         return self.streams[key]
 
-    def describe(self, row):
+    def describe(self, row, sent=None):
         stream = self.streams.get(row["id"])
+        if sent is None:
+            sent = bool(row["id"] and self.store.latest_turn(row["id"]))
         return dict(id=row["id"], title=row["title"], context=row.get("context"),
                     agent_id=row.get("agent_id"), model_id=row.get("model_id"), role=row.get("role", "chat"),
                     owner=row.get("owner", "web"), epoch=row.get("epoch", 1),
-                    active=stream.active if stream else None,
+                    sent=bool(sent or row.get("resume") or (stream and (stream.active or stream.events))),
+                    archived=row.get("archived", False), active=stream.active if stream else None,
                     seq=len(stream.events) if stream else 0)
 
     def choose(self, role, model_id=None):
@@ -77,11 +82,27 @@ class Chat:
             return None
         return self.catalog.resolve(key).id
 
-    def create(self, title, context=None, *, model_id=None, role=None, agent_id=agents.DEFAULT_AGENT):
+    def create(self, title, context=None, *, model_id=None, role=None, agent_id=agents.DEFAULT_AGENT,
+               request_id=None, preview=False):
+        session_id = uuid4().hex
+        if request_id and not preview:
+            session_id = fingerprint(["new-session", request_id])[:32]
+            digest = fingerprint([title, context, model_id, role, agent_id])
+            prior = self.store.find("sessions", session_id)
+            if prior:
+                if prior.get("create_digest") != digest or prior.get("deleted") or prior.get("archived"):
+                    raise Conflict("会话请求已使用，请新建会话")
+                return self.describe(prior)
         if agent_id not in agents.catalog():
             raise ValueError("研究角色不可用")
         if context:
-            label, data = resolve(self.store, context["kind"], context["id"])
+            # Some context readers lazily seed example strategies. A preview must
+            # not persist even these incidental writes.
+            if preview:
+                with self.store.atomic(dry_run=True) as view:
+                    label, data = resolve(view, context["kind"], context["id"])
+            else:
+                label, data = resolve(self.store, context["kind"], context["id"])
             context = dict(context, label=label)
             if context["kind"] == "pool" and role is None:
                 role = "strategy" if data["pool"] == "strategy" else "stock"
@@ -89,23 +110,39 @@ class Chat:
                 raise Conflict("请刷新个股资料并确认当前追踪版本")
             if context["kind"] != "watch" and "rev" in context:
                 raise ValueError("该对象不接受额外版本号")
-        role = role or {"strategy": "strategy", "record": "strategy", "lab": "strategy", "watch": "stock",
-                        "thesis": "stock", "chain": "stock", "brief": "stock",
-                        "review": "stock", "retrospective": "stock"}.get((context or {}).get("kind"), "chat")
-        key = self.choose(role, model_id)
-        return self.describe(self.store.put("sessions", uuid4().hex, dict(title=title, context=context,
-                                                                          role=role, agent_id=agent_id, model_id=key)))
+        role = role or {"strategy": "strategy", "record": "strategy", "lab": "strategy",
+                        "watch": "stock"}.get((context or {}).get("kind"), "chat")
+        body = dict(title=title, context=context, role=role, agent_id=agent_id,
+                    model_id=self.choose(role, model_id))
+        if preview:
+            return self.describe(dict(body, id=""), False)
+        if request_id:
+            body["create_digest"] = digest
+        return self.describe(self.store.put("sessions", session_id, body), False)
 
-    def check(self, key, owner, epoch):
+    def check(self, key, owner, epoch, *, allow_archived=False):
         row = self.store.get("sessions", key)
+        if row.get("deleted") or (row.get("archived") and not allow_archived):
+            raise Conflict("会话已归档或删除")
         if owner != row.get("owner", "web") or epoch != row.get("epoch", 1):
             raise Conflict("控制权已变化，请刷新会话")
         return row
 
+    def change_status(self, key, action, epoch):
+        row = self.check(key, "web", epoch, allow_archived=True)
+        stream = self.streams.get(key)
+        if stream and (stream.active or stream.pending):
+            raise Conflict("请先结束当前对话轮次")
+        if action != "delete" and row.get("archived", False) != (action == "restore"):
+            raise Conflict("请刷新会话状态")
+        updated = self.store.put("sessions", key, dict(row, epoch=epoch+1, archived=action == "archive",
+                                                      deleted=action == "delete"), row["rev"])
+        if action == "delete":
+            self.streams.pop(key, None)
+        return self.describe(updated)
+
     def transfer(self, key, owner, epoch):
-        row = self.store.get("sessions", key)
-        if epoch != row.get("epoch", 1) or owner == row.get("owner", "web"):
-            raise Conflict("控制权已变化，请刷新会话")
+        row = self.check(key, "desktop" if owner == "web" else "web", epoch)
         updated = self.store.put("sessions", key, dict(row, owner=owner, epoch=epoch+1), row["rev"])
         return self.describe(updated)
 

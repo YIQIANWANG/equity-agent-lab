@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { CalendarClock, LoaderCircle, Play, RefreshCw } from 'lucide-react'
 import { api } from './api'
 import { NavChart, Orders, type NavPoint, type ValidationResult } from './Validation'
+import { MinutePaper } from './MinutePaper'
 import './paper.css'
 
 type Strategy = { id: string; name: string; version: number; initial_cash: number }
@@ -131,9 +132,9 @@ export function Paper({ token, id }: { token: string; id?: string }) {
         <RefreshCw className={busy === 'loading' ? 'spin' : ''} />刷新账户
       </button>
     </div>
-    {id !== undefined && !account ? !busy && !error && <div role="alert" className="problem">
-      找不到指定的模拟账户。<a href="#paper">返回模拟收益</a>
-    </div> : <form className="panel paper-form" onSubmit={activate}>
+    {(!id || (!account && !busy)) && <MinutePaper token={token} id={id} revision={attempt} />}
+    {(!id || account) && <h2 className="daily-paper-title">日线模拟</h2>}
+    {(!id || account) && <form className="panel paper-form" onSubmit={activate}>
       <label>策略版本
         <select aria-label="策略版本" disabled={!!busy} value={strategy?.id ?? ''}
           onChange={event => setChosen(event.target.value)}>

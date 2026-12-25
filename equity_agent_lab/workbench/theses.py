@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from ..backtest.data import fingerprint
 from ..market import SHANGHAI
 from . import store as records
-from .reports import check_research_text, get_report
+from .reports import check_research_text, get_active_report
 from .store import Conflict
 from .watch import get_watch
 
@@ -95,7 +95,7 @@ def _source(store, ref, at):
         row = get_watch(store, ref.id)
         label, version = row["symbol"], row["rev"]
     else:
-        row = get_report(store, ref.id)
+        row = get_active_report(store, ref.id)
         label, version = row["title"], row["version"]
         if _day(row["evidence_date"]) > at.date():
             raise ValueError("报告引用的证据尚不可用")

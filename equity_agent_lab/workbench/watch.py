@@ -1,12 +1,16 @@
 """Versioned watch notes. Quote projections are request-local only."""
 import math
-from datetime import datetime
+import re
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from .. import market
 from ..backtest.data import fingerprint
+from ..market.lookup import lookup
+from . import stock_research
 from .store import Conflict
 
 
@@ -40,6 +44,30 @@ class Revision(Input):
     rev: int = Field(gt=0)
 
 
+Group = Annotated[str, Field(min_length=1, max_length=32)]
+METRICS = ["price", "change_pct", "volume_lots", "high", "low"]
+
+
+class Groups(Input):
+    groups: list[Group] = Field(default_factory=list, max_length=32)
+
+    @field_validator("groups")
+    @classmethod
+    def valid(cls, groups):
+        if (len(set(groups)) != len(groups)
+                or any(g in ("全部", "未分组") or not g.isprintable() or re.search("[,，]", g) for g in groups)):
+            raise ValueError("自选分组重复、保留或无效")
+        return groups
+
+
+class Quick(Groups):
+    symbol: str = Field(min_length=1, max_length=16)
+
+
+class Regroup(Groups, Revision):
+    groups: list[Group] = Field(max_length=32)
+
+
 class Update(Definition, Revision):
     pass
 
@@ -57,7 +85,7 @@ def get_watch(store, key):
     return row
 
 
-def _quote(row):
+def _quote(row, *, board_row=False):
     try:
         snapshot = market.get_quote(row["symbol"])
         if (snapshot["kind"] != "quote" or snapshot["symbol"] != row["symbol"]
@@ -70,12 +98,24 @@ def _quote(row):
         for stamp in (data["quote_time"], snapshot["fetched_at"]):
             if datetime.fromisoformat(stamp).utcoffset() is None:
                 raise ValueError
-        values = {key: data[key] for key in row["metrics"]}
+        values = {key: data[key] for key in (METRICS if board_row else row["metrics"])}
         for metric, value in values.items():
             if (type(value) not in (int, float) or not math.isfinite(value)
                     or metric in ("price", "high", "low") and value <= 0
                     or metric == "volume_lots" and value < 0):
                 raise ValueError
+        if board_row:
+            stamp = datetime.fromisoformat(data["quote_time"]).astimezone(market.SHANGHAI)
+            if not values["low"] <= values["price"] <= values["high"]:
+                raise ValueError
+            if snapshot["source"] != "synthetic":
+                reference = datetime.fromisoformat(snapshot["reference_at"]).astimezone(market.SHANGHAI)
+                if stamp.date() != reference.date():
+                    raise ValueError
+            name = data.get("name", "")
+            return (name if re.fullmatch(r"[\w*ＡＢ－-]{1,24}", name) else "",
+                    dict(values, quote_time=stamp.isoformat(), source=snapshot["source"]),
+                    snapshot["warnings"])
         return {"source": snapshot["source"], "quote_time": data["quote_time"],
                 "fetched_at": snapshot["fetched_at"], "values": values,
                 "freshness": snapshot["freshness"], "warnings": snapshot["warnings"]}
@@ -83,14 +123,126 @@ def _quote(row):
         raise ValueError("快照不可用或字段校验失败，未更新行情") from None
 
 
-def create_watch(store, body: Create):
-    code = market.parse_symbol(body.symbol).canonical
+def create_watch(store, body):
+    values = body.model_dump()
+    symbol = body.symbol
+    if isinstance(body, Quick):
+        if re.search(r"[一-鿿]", symbol):
+            matches = [r["symbol"] for r in lookup(symbol) if r["name"] == symbol]
+            if len(matches) != 1:
+                raise ValueError("无法匹配唯一股票简称，请输入证券代码")
+            symbol = matches[0]
+        values.update(reason="", invalid_if="", metrics=METRICS)
+    code = market.parse_symbol(symbol).canonical
     key = fingerprint(["watch", code])
     previous = store.find("watch", key)
     if previous and not previous.get("deleted"):
         raise Conflict("该股票已在自选中")
-    record = {**body.model_dump(), "symbol": code, "events": []}
+    record = {**values, "symbol": code, "events": []}
     return store.put("watch", key, record, rev=previous["rev"] if previous else 0)
+
+
+def group_members(store, group):
+    members = sorted(r["symbol"] for r in store.all("watch") if not r.get("deleted") and
+                     (group == "全部" or group in r.get("groups", []) or
+                      (group == "未分组" and not r.get("groups"))))
+    if not members:
+        raise ValueError("自选组不存在或已没有股票")
+    return members
+
+
+def _board_row(item):
+    result = {k: item[k] for k in ("id", "rev", "symbol")}
+    result.update(groups=item.get("groups", []), name="", quote=None)
+    try:
+        result["name"], result["quote"], warnings = _quote(item, board_row=True)
+        return result, warnings
+    except ValueError:
+        result["error"] = "行情不可用或已过期"
+        return result, []
+
+
+def board(store):
+    items = [r for r in store.all("watch") if not r.get("deleted")]
+    rows, warnings = [], []
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        for row, issues in pool.map(_board_row, items):
+            rows.append(row)
+            warnings.extend(issues)
+    quotes = [r for r in rows if r["quote"]]
+    real = [r for r in quotes if r["quote"]["source"] != "synthetic"]
+    if len(real) != len(quotes):
+        warnings.append("含合成快照，不与真实行情混排。" if real else "合成样本，仅用于验证。")
+    ranked = real or quotes
+    day = max((r["quote"]["quote_time"][:10] for r in ranked), default="")
+    for row in quotes:
+        if ((real and row["quote"]["source"] == "synthetic")
+                or row["quote"]["quote_time"][:10] != day):
+            row.update(quote=None, error="非同日行情或来源不同，已排除")
+    if day and day != datetime.now(market.SHANGHAI).date().isoformat():
+        warnings.append("盘前或休市，按最近可用交易日展示。")
+    leaders = sorted((r for r in rows if r["quote"]),
+                     key=lambda r: (-r["quote"]["change_pct"], r["symbol"]))[:3]
+    return dict(rows=rows, leaders=leaders, as_of=day, warnings=list(dict.fromkeys(warnings)))
+
+
+def snapshot(symbol, kind):
+    if kind not in ("fundamental", "technical"):
+        raise ValueError("请选择基本面或技术面快照")
+    technical = kind == "technical"
+    if technical:
+        now = datetime.now(market.SHANGHAI)
+        first = now.date() - timedelta(days=119)
+        last = stock_research._closed(now.date(), now)
+        data = stock_research._checked(lambda: stock_research._trend(symbol, first, last, include_volume=True))
+    else:
+        request = stock_research.Research(symbol=symbol, scope="valuation")
+        parts = stock_research.research(request)["sections"]
+        data = parts["financials"]
+    if data["status"] == "unavailable":
+        raise ValueError("资料不足或来源校验失败，暂时无法生成快照")
+    values = []
+
+    def add(label, value, unit=""):
+        if value is not None:
+            text = f"{value:.2f}" if type(value) in (float, int) else str(value)
+            values.append(dict(label=label, value=text + unit))
+
+    warnings = list(data["warnings"])
+    source = data["source"]
+    if technical:
+        as_of = data["end"]
+        add("收盘价", data["last_close"], " 元")
+        for n in (5, 20, 60):
+            add(f"MA{n}", data.get(f"ma{n}"), " 元")
+        ma = data.get("ma20")
+        if ma is not None:
+            add("相对 MA20", (data["last_close"] / ma - 1) * 100, "%")
+        add("成交量", data.get("volume_lots"), " 手")
+        add("成交量 / 前五日均量", data.get("volume_ratio"), " 倍")
+        add("区间起点", data["start"])
+        add("区间涨跌幅", data["return_pct"], "%")
+        add("最大回撤", data["max_drawdown_pct"], "%")
+        warnings.append(data["basis"])
+    else:
+        current = data["current"]
+        as_of = current["notice_date"]
+        add("报告期", current["period"])
+        add("披露日期", current["notice_date"])
+        add("更新日期", current["update_date"])
+        for key, label in (("revenue", "营业总收入"), ("net_profit_parent", "归母净利润")):
+            add(label, current.get(key), " 元")
+            add(label + "同比", data["yoy"].get(key + "_pct"), "%")
+        add("加权 ROE", current.get("weighted_roe_pct"), "%")
+        add("基本每股收益", current.get("basic_eps"), " 元")
+        pe = parts["valuation"]
+        if pe.get("static_pe") is not None:
+            add("静态市盈率", pe["static_pe"], " 倍")
+            add("估值年报", pe["annual_period"])
+            add("报价时间", pe["quote_time"])
+            source += " / " + parts["quote"]["source"]
+        warnings.extend(data["gaps"] + parts["quote"]["warnings"] + pe["warnings"])
+    return dict(as_of=as_of, source=source, values=values, warnings=list(dict.fromkeys(warnings)))
 
 
 def register(app, store):
@@ -107,6 +259,25 @@ def register(app, store):
     @app.post("/api/watch")
     def create(body: Create):
         return create_watch(store, body)
+
+    @app.post("/api/watch/quick")
+    def quick(body: Quick):
+        return create_watch(store, body)
+
+    @app.post("/api/watch/{key}/groups")
+    def regroup(key: Key, body: Regroup):
+        return store.put("watch", key, dict(current(key, body.rev), groups=body.groups), rev=body.rev)
+
+    @app.get("/api/watch/board")
+    def list_board():
+        return board(store)
+
+    @app.get("/api/watch/{key}/snapshot")
+    def refresh(key: Key, kind: Literal["fundamental", "technical"]):
+        row = get_watch(store, key)
+        result = snapshot(row["symbol"], kind)
+        current(key, row["rev"])
+        return result
 
     @app.post("/api/watch/{key}/update")
     def update(key: Key, body: Update):

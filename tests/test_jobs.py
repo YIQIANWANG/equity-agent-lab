@@ -113,6 +113,9 @@ class Jobs(ServiceCase):
             self.assertIn(result["result_id"],outputs[-1])
             self.assertEqual(result["session_id"],row["session_id"])
             screen.assert_called_once()
+            session = self.store.get("sessions", result["session_id"])
+            self.store.put("sessions", session["id"], dict(session, deleted=True), session["rev"])
+            self.assertIsNone(self.api.get("/api/jobs/runs").json()[0]["session_id"])
 
     def test_no_paths_or_implicit_enable(self):
         for change in ({"at":"14:30"}, {"at":"22:65"}, {"enabled":True},

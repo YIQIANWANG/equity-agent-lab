@@ -1,8 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
-import { api, events, sessionPath, type AgentCatalog, type ChatEvent, type Session, type ModelCatalog, type ModelRole } from './api'
+import { api, events, sessionPath, type AgentCatalog, type ChatEvent, type Session, type SessionContext, type ModelCatalog, type ModelRole } from './api'
 
 const terminal = new Set(['done', 'cancelled', 'error'])
 type Connection = 'loading' | 'ready' | 'reconnecting' | 'offline'
+
+function visible(item: Session) {
+  return item.sent || item.active || item.seq > 0 || item.owner === 'desktop'
+}
 
 function append(rows: ChatEvent[], event: ChatEvent) {
   const last = rows.at(-1)
@@ -28,13 +32,15 @@ export function useChat() {
   const [override, setOverride] = useState('')
   const [sessions, setSessions] = useState<Session[]>([])
   const [current, setCurrent] = useState('')
+  const [source, setSource] = useState<SessionContext>()
   const [rows, setRows] = useState<ChatEvent[]>([])
   const [drafts, setDrafts] = useState<Record<string, string>>({})
-  const draft = drafts[current] ?? ''
+  const draftKey = current || (source ? JSON.stringify([source.kind, source.id, source.rev]) : '')
+  const draft = drafts[draftKey] ?? ''
   const newConversation = useRef(false)
   function setDraft(text: string) {
     if (!current) newConversation.current = true
-    setDrafts(prev => ({ ...prev, [current]: text }))
+    setDrafts(prev => ({ ...prev, [draftKey]: text }))
   }
   const [connection, setConnection] = useState<Connection>('loading')
   const [error, setError] = useState('')
@@ -42,9 +48,11 @@ export function useChat() {
   const [revision, refresh] = useState(0)
   const controller = useRef<AbortController | null>(null)
   const cursor = useRef(0)
+  const creating = useRef<{ spec: string; title: string; request_id: string } | null>(null)
   const pending = useRef<{ id: string; message: string; request_id: string } | null>(null)
   const session = sessions.find(item => item.id === current)
-  const agentId = session ? session.agent_id : nextAgent || agents?.default
+  const roleAgent = role === 'stock' ? 'equity-research' : role === 'strategy' ? 'strategy-research' : agents?.default
+  const agentId = session ? session.agent_id : nextAgent || roleAgent
   const agent = agents?.items.find(item => item.id === agentId)
   const legacyAgent = !!session && session.agent_id == null
   const selected = session ? session.model_id : override || catalog?.defaults[role]
@@ -52,14 +60,20 @@ export function useChat() {
   const active = session?.active
   const observing = !!current && session?.owner !== 'web'
 
-  function select(id: string) {
+  function select(id: string, purpose: ModelRole = 'chat') {
+    if (id && sessions.find(s => s.id === id)?.archived) {
+      setError('请先恢复已归档的会话。')
+      return
+    }
     controller.current?.abort()
+    creating.current = null
     cursor.current = 0
     setRows([])
+    setSource(undefined)
     setOverride('')
     setNextAgent('')
-    setRole('chat')
-    if (!id) newConversation.current = true
+    setRole(purpose)
+    newConversation.current = !id
     setError('')
     setCurrent(id)
     refresh(n => n + 1)
@@ -80,9 +94,11 @@ export function useChat() {
     if (session) {
       if (!window.confirm('切换将新建会话，保留输入草稿，不发送原会话历史或关联资料。继续吗？')) return
       select('')
-      if (agent) setNextAgent(agent.id)
-      if (draft) setDrafts(prev => ({ ...prev, '': draft }))
+      setDrafts(prev => ({ ...prev, '': draft }))
     }
+    newConversation.current = true
+    if (nextRole !== (session?.role ?? role)) setNextAgent('')
+    else if (session && agent) setNextAgent(agent.id)
     setRole(nextRole === 'job' ? 'chat' : nextRole)
     setOverride(id)
   }
@@ -108,8 +124,9 @@ export function useChat() {
       }
       let previous: string | null = null
       try { previous = sessionStorage.getItem('lab.session') } catch { /* storage may be disabled */ }
-      setCurrent(id => list.some(s => s.id === id) || newConversation.current
-        ? id : (list.find(s => s.id === previous) ?? list.find(s => s.active) ?? list[0])?.id ?? '')
+      const recent = list.filter(s => visible(s) && !s.archived)
+      setCurrent(id => recent.some(s => s.id === id) || (!id && newConversation.current)
+        ? id : (recent.find(s => s.id === previous) ?? recent.find(s => s.active) ?? recent[0])?.id ?? '')
       setConnection('ready')
       refresh(n => n + 1)
     } catch {
@@ -146,8 +163,10 @@ export function useChat() {
           if (latest.epoch < prior.epoch) return list.map(s => s.id === current ? prior : s)
           return behind ? list.map(s => s.id === current ? { ...s, active: prior.active } : s) : list
         })
-        if (!current && !newConversation.current) {
-          const started = list.find(s => s.active || s.seq)
+        if (current && (!latest || latest.archived)) {
+          select('')
+        } else if (!current && !newConversation.current) {
+          const started = list.find(s => !s.archived && (s.active || s.seq))
           if (started) setCurrent(started.id)
         } else if (latest && latest.seq > cursor.current && !controller.current) {
           refresh(n => n + 1)
@@ -182,7 +201,7 @@ export function useChat() {
             setRows(prev => append(prev, event))
             if (event.type === 'user' || terminal.has(event.type)) {
               const next = event.type === 'user' ? event.turn : null
-              setSessions(prev => prev.map(s => s.id === current ? { ...s, active: next } : s))
+              setSessions(prev => prev.map(s => s.id === current ? { ...s, active: next, sent: true } : s))
             }
           }
           if (!signal.aborted) setConnection('ready')
@@ -226,12 +245,20 @@ export function useChat() {
       let id = current
       let epoch = session?.epoch
       if (!id) {
+        const context = source && { kind: source.kind, id: source.id, rev: source.rev }
+        const binding = { model_id: model.id, role, agent_id: agentId, context }
+        // A lost response to creation must not create another session on retry.
+        const spec = JSON.stringify(binding)
+        if (creating.current?.spec !== spec) {
+          creating.current = { spec, title: title(), request_id: crypto.randomUUID() }
+        }
         const created = await api<Session>('sessions', token, {
-          title: title(), model_id: model.id, role, agent_id: agentId,
+          ...binding, title: creating.current.title, request_id: creating.current.request_id,
         })
+        creating.current = null
         id = created.id
         epoch = created.epoch
-        setSessions(list => [created, ...list])
+        setSessions(list => [created, ...list.filter(s => s.id !== id)])
       }
       // Retrying an ambiguous POST must not submit the same turn twice.
       const prior = pending.current
@@ -242,12 +269,14 @@ export function useChat() {
         const turn = await api<{ id: string }>(sessionPath(id) + '/turns', token, { request_id, message, epoch })
         pending.current = null
         setDraft('')
-        setSessions(list => list.map(s => s.id === id ? { ...s, active: turn.id } : s))
+        setSessions(list => list.map(s => s.id === id ? { ...s, sent: true, active: turn.id } : s))
         refresh(n => n + 1)
       } catch (problem) {
-        if (!current) setDrafts(prev => ({ ...prev, '': '', [id]: draft }))
+        if (!current) setDrafts(prev => ({ ...prev, [draftKey]: '', [id]: draft }))
         throw problem
       } finally {
+        setSource(undefined)
+        newConversation.current = false
         setCurrent(id)
       }
     })
@@ -255,10 +284,25 @@ export function useChat() {
 
   function discuss(kind: string, id: string, rev?: number) {
     return act(async () => {
-      const created = await api<Session>('sessions', token, { title: title(), context: { kind, id, rev } })
-      setSessions(list => [created, ...list])
-      select(created.id)
+      const preview = await api<Session>('sessions/preview', token, { title: title(), context: { kind, id, rev } })
+      if (!preview.context) throw new Error('未能读取关联资料，请刷新后重试。')
+      select('')
+      setSource(preview.context)
+      setRole(preview.role ?? 'chat')
       location.hash = 'chat'
+    })
+  }
+
+  function changeStatus(id: string, action: 'archive' | 'restore' | 'delete') {
+    const target = sessions.find(s => s.id === id)
+    if (!target || target.active || target.owner !== 'web' || connection !== 'ready') return
+    return act(async () => {
+      const updated = await api<Session>(sessionPath(id) + '/status', token, { action, epoch: target.epoch })
+      if (id === current) select('')
+      if (action === 'delete') {
+        setSessions(list => list.filter(s => s.id !== id))
+        setDrafts(prev => ({ ...prev, [id]: '' }))
+      } else setSessions(list => list.map(s => s.id === id ? updated : s))
     })
   }
 
@@ -282,7 +326,8 @@ export function useChat() {
     })
   }
 
-  return { token, discuss, sessions, session, rows, draft, setDraft, select, send, control, connect,
+  return { token, discuss, sessions: sessions.filter(visible), session, context: session?.context ?? source,
+    rows, draft, setDraft, select, send, control, connect, changeStatus,
     agents, agent, legacyAgent, chooseAgent, catalog, model, role: session?.role ?? role, switchModel, refreshModels,
     desktop, observing, handoff, active, busy, connection, error, dismissError: () => setError('') }
 }

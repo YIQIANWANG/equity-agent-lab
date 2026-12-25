@@ -59,3 +59,17 @@
   .job-run .job-actions { gap: 7px; }
   .job-facts { padding: 12px; gap: 8px 18px; }
 }
+.jobs .page-heading, .routines .panel-title { flex-wrap: wrap; }
+.routines { margin-bottom: 28px; }
+.routines .job-form fieldset { margin: 0; grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr)); }
+.routines .job-form select {
+  width: 100%; min-width: 0; border: 1px solid #cfddda; border-radius: 8px;
+  background: white; font: inherit; font-size: 14px; color: var(--ink); padding: 9px;
+}
+.routines .job-index button { grid-template-columns: minmax(0,1fr); }
+.routines .job-analysis input { flex-shrink: 0; }
+.routines .job-detail { max-height: 68dvh; overflow-y: auto; }
+.routines a { color: var(--teal); font-size: 13px; }
+@media (max-width: 980px) {
+  .routines .job-detail { max-height: none; }
+}

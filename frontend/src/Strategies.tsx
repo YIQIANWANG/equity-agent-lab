@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { ArrowUpRight, GitBranch, MessageSquare, Plus, Layers3 } from 'lucide-react'
 import { api } from './api'
 import { StrategyEditor, StrategyRules, type Spec } from './StrategyEditor'
+import { MinuteStrategies } from './MinuteStrategies'
 import './strategies.css'
 
 type Result = {id:string; method:string; saved_at:string; synthetic?:boolean}
@@ -40,7 +41,9 @@ export function Strategies({token,discuss,open,initialId}:PageProps) {
     } finally { setSaving(false) }
   }
   return <div className="research">
-    <div className="bar"><h1>策略管理</h1><button className="primary" disabled={saving} onClick={()=>{fail('');setEdit('create')}}><Plus/>新建策略</button></div>
+    <h1>策略管理</h1>
+    <MinuteStrategies token={token} />
+    <div className="bar"><h2>日线策略</h2><button className="primary" disabled={saving} onClick={()=>{fail('');setEdit('create')}}><Plus/>新建策略</button></div>
     <div className="split">
       <div className="sheet versions"><h3>策略版本 · {items.length}</h3>
         {items.map(row=><button key={row.id} disabled={saving} aria-pressed={s.id===row.id} onClick={()=>{select(row.id);setEdit(null);fail('')}}>

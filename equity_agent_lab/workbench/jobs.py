@@ -217,7 +217,9 @@ def register(app, scheduler):
 
     @app.get("/api/jobs/runs")
     async def runs():
-        return store.all("runs")
+        rows = store.all("runs")
+        hidden = {r["id"] for r in store.all("sessions") if r.get("deleted") or r.get("archived")}
+        return [dict(r, session_id=None) if r["session_id"] in hidden else r for r in rows]
 
     @app.post("/api/jobs/runs/{key}/retry")
     async def retry(key: str, body: Revision):

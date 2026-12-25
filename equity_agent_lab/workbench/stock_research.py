@@ -110,7 +110,7 @@ def _daily(symbol, first, end, strategy=None):
     return result
 
 
-def _trend(symbol, first, end):
+def _trend(symbol, first, end, *, include_volume=False):
     if first > end:
         return _failure("所选区间尚无已完成的收盘日线")
     result = _daily(symbol, first, end)
@@ -129,6 +129,14 @@ def _trend(symbol, first, end):
     warnings = list(result.get("warnings", []))
     if any(r.get("cash_dividend") or r.get("unsupported_action") for r in result["data"]):
         warnings.append("区间存在除权息，价格变化可能受影响")
+    if include_volume:
+        volumes = [row.get("volume_lots") for row in result["data"][-6:]]
+        if not all(type(v) in (int, float) and math.isfinite(v) and v >= 0 for v in volumes):
+            warnings.append("成交量缺失或异常，无法计算量价指标")
+        else:
+            stats["volume_lots"] = volumes[-1]
+            if len(volumes) == 6 and sum(volumes[:-1]) > 0:
+                stats["volume_ratio"] = round(volumes[-1] / (sum(volumes[:-1]) / 5), 4)
     return dict(stats, **means, last_close=float(points[-1][1]),
                 basis="未复权收盘价，均线按交易日，回撤为收盘峰谷，非含息收益或策略回测",
                 status="partial" if warnings else "ok", warnings=warnings)

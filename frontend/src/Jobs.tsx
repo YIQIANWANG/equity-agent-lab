@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { ArrowUpRight, CalendarClock, Clock3, MessageCircle, Pause, Play, Plus, RefreshCw } from 'lucide-react'
 import { api, type ModelCatalog } from './api'
+import { Routines } from './Routines'
 import './jobs.css'
 
 type Job = {
@@ -212,8 +213,10 @@ export function Jobs({ token, open, choose, catalog, initialId }: Links & {
   }
 
   return <div className="jobs">
+    <div className="page-heading"><h1>定时任务</h1></div>
+    <Routines token={token} catalog={catalog} />
     <div className="page-heading">
-      <h1>定时任务</h1>
+      <h2>收盘选股</h2>
       {!creating && <button className="action primary" disabled={busy}
         onClick={() => { create(true); fail('') }}><Plus />新建任务</button>}
     </div>
@@ -228,11 +231,11 @@ export function Jobs({ token, open, choose, catalog, initialId }: Links & {
       void refresh()
     }} /> : !jobs ? (!readError && <p>正在读取任务…</p>) : !current && id ?
       <p role="alert">找不到指定的任务。<a href="#jobs">返回任务列表</a></p> : !current ?
-      <div className="panel empty-block"><CalendarClock /><strong>还没有定时任务</strong>
+      <div className="panel empty-block"><CalendarClock /><strong>还没有收盘选股任务</strong>
         <p>新建一个收盘选股计划，可以先手动执行一次，再决定是否启用。</p></div> :
       <div className="job-grid">
         <nav className="panel job-index" aria-label="任务列表">
-          <h2>全部任务 · {jobs.length}</h2>
+          <h2>收盘任务 · {jobs.length}</h2>
           {jobs.map(j => <button key={j.id} disabled={busy} aria-pressed={current.id === j.id}
             onClick={() => { select(j.id); fail('') }}>
             <b>{j.name}</b><small>{j.at}　{j.enabled ? '已启用' : '已停用'}</small>

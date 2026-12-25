@@ -13,10 +13,10 @@ import { UsageDetails, UsageSummary } from './Usage'
 import { safeEvidenceUrl, type ModelRole, type ChatEvent, type Original } from './api'
 
 const starters = [
-  { icon: ChartCandlestick, label: '个股分析', text: '分析贵州茅台，结合行情、走势、财报、公告和新闻，解释估值与主要风险。请注明来源、时点和证据缺口。' },
-  { icon: FlaskConical, label: '策略回测', text: '帮我设计一个连跌三天后买入、持有五个交易日的回测方案。' },
-  { icon: FileChartColumn, label: '财报解读', text: '对比贵州茅台（600519.SH）最近两年年报的营收、净利润和净资产收益率。' },
-]
+  { icon: ChartCandlestick, role: 'stock', label: '个股分析', text: '分析贵州茅台，结合行情、走势、财报、公告和新闻，解释估值与主要风险。请注明来源、时点和证据缺口。' },
+  { icon: FlaskConical, role: 'strategy', label: '策略回测', text: '帮我设计一个连跌三天后买入、持有五个交易日的回测方案。' },
+  { icon: FileChartColumn, role: 'chat', label: '财报解读', text: '对比贵州茅台（600519.SH）最近两年年报的营收、净利润和净资产收益率。' },
+] as const
 
 export function Mark() {
   return <svg viewBox="0 0 32 32" className="mark" aria-hidden="true">
@@ -237,9 +237,10 @@ function Transcript({ chat }: { chat: Chat }) {
 
 
 export function ChatView({ chat, open }: { chat: Chat; open: (id: string) => void }) {
-  const { active, busy, connection, session, observing, agents, agent, legacyAgent } = chat
+  const { active, busy, connection, session, context, observing, agents, agent, legacyAgent } = chat
   const input = useRef<HTMLTextAreaElement>(null)
   const [archiveRevision, reloadArchive] = useState(0)
+  const [advanced, setAdvanced] = useState(false)
   const empty = !chat.rows.length && !active
   const locked = !!active || busy || observing || connection !== 'ready'
   const missingAgent = !agent && !legacyAgent
@@ -250,10 +251,14 @@ export function ChatView({ chat, open }: { chat: Chat; open: (id: string) => voi
   }, [chat.draft])
 
   return <>
-      {session?.context && <ContextStrip key={session.id} context={session.context}
+      {context && <ContextStrip key={session?.id ?? context.id} context={context}
         token={chat.token} open={open} turn={chat.rows.at(-1)} />}
       <section className={empty ? 'welcome' : 'conversation'}>
-        {empty ? <div className="intro"><Motif /><h1>{session?.context ? '想从哪里开始分析？' : '今天想研究什么？'}</h1></div>
+        {empty ? <div className="intro"><Motif />
+          {session?.sent && !session.seq
+            ? <p role="status">此会话已有发送记录。服务重启后无法显示此前的对话正文，已保存的材料仍可查看。</p>
+            : <h1>{context ? '想从哪里开始分析？' : '今天想研究什么？'}</h1>}
+        </div>
           : <Transcript key={session?.id} chat={chat} />}
         <div className="column">
           {(chat.error || connection === 'offline') && <div role="alert" className="problem">
@@ -276,7 +281,7 @@ export function ChatView({ chat, open }: { chat: Chat; open: (id: string) => voi
           <form className="composer" onSubmit={event => { event.preventDefault(); void chat.send() }}>
             <textarea ref={input} aria-label="消息" rows={1} value={chat.draft} readOnly={busy} disabled={observing}
               placeholder={observing ? '工作台接手后可继续提问…'
-                : session?.context ? '围绕当前研究提问…' : empty ? '输入股票代码、研究问题或策略想法…' : '继续提问…'}
+                : context ? '围绕当前研究提问…' : empty && !session ? '输入股票代码、研究问题或策略想法…' : '继续提问…'}
               onChange={event => chat.setDraft(event.target.value)}
               onKeyDown={event => {
                 if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || event.keyCode === 229) return
@@ -285,19 +290,31 @@ export function ChatView({ chat, open }: { chat: Chat; open: (id: string) => voi
               }} />
             <div className="composer-bottom">
               <div className="agent"><Mark />
+                <select aria-label="模型用途" title="按用途选择默认模型和 Agent"
+                  disabled={locked} value={chat.role}
+                  onChange={e => chat.switchModel('', e.target.value as ModelRole)}>
+                  <option value="stock">股票模型</option><option value="chat">研究模型</option>
+                  <option value="strategy">策略模型</option>
+                  {chat.role === 'job' && <option value="job" disabled>任务模型</option>}
+                </select>
+                <button type="button" aria-expanded={advanced} aria-controls="chat-options"
+                  onClick={() => setAdvanced(v => !v)}>高级设置</button>
+              </div>
+              <span className="hint">Shift + Enter 换行</span>
+              {active
+                ? <button type="button" className="send stop" aria-label="停止生成" title="停止生成"
+                    onClick={() => chat.control()} disabled={busy || observing}><Square fill="currentColor" /></button>
+                : <button type="submit" className="send" aria-label="发送" title="发送"
+                    disabled={locked || missingAgent || !chat.model || !chat.draft.trim()}><ArrowUp /></button>}
+            </div>
+            <div id="chat-options" hidden={!advanced}>
+              <div className="agent job-model">
                 <select className="agent-preset" aria-label="Agent 预设"
                   title={session ? '此会话已绑定 Agent，切换角色请新建会话' : '选择本次研究的 Agent，发送后绑定到会话'}
                   disabled={locked || !!session || !agents?.items.length} value={agent?.id ?? ''}
                   onChange={e => chat.chooseAgent(e.target.value)}>
                   {!agent && <option value="" disabled>{legacyAgent ? '原版投研助手' : '选择 Agent'}</option>}
                   {agents?.items.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
-                </select>
-                <select aria-label="模型用途" title="按用途选择默认模型，保持当前 Agent"
-                  disabled={locked} value={chat.role}
-                  onChange={e => chat.switchModel('', e.target.value as ModelRole)}>
-                  <option value="chat">通用模型</option><option value="stock">股票模型</option>
-                  <option value="strategy">策略模型</option>
-                  {chat.role === 'job' && <option value="job" disabled>任务模型</option>}
                 </select>
                 <select aria-label="对话模型" value={chat.model?.id ?? ''}
                   disabled={locked || !chat.catalog?.models.length}
@@ -308,17 +325,11 @@ export function ChatView({ chat, open }: { chat: Chat; open: (id: string) => voi
                   </option>)}
                 </select>
               </div>
-              <span className="hint">Shift + Enter 换行</span>
-              {active
-                ? <button type="button" className="send stop" aria-label="停止生成" title="停止生成"
-                    onClick={() => chat.control()} disabled={busy || observing}><Square fill="currentColor" /></button>
-                : <button type="submit" className="send" aria-label="发送" title="发送"
-                    disabled={locked || missingAgent || !chat.model || !chat.draft.trim()}><ArrowUp /></button>}
             </div>
           </form>
-          {empty && !session?.context && !observing && <div className="starters">
-            {starters.map(({ icon: Icon, label, text }) => <button key={label} title={text} disabled={busy}
-              onClick={() => { chat.setDraft(text); input.current?.focus() }}><Icon />{label}</button>)}
+          {empty && !session && !context && !observing && <div className="starters">
+            {starters.map(({ icon: Icon, label, text, role }) => <button key={label} title={text} disabled={busy}
+              onClick={() => { chat.switchModel('', role); chat.setDraft(text); input.current?.focus() }}><Icon />{label}</button>)}
           </div>}
         </div>
       </section>

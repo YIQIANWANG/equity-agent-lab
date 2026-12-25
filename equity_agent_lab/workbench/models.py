@@ -320,10 +320,14 @@ def register(app, chat, scheduler):
         route = catalog.resolve(body.id)
         if route.source != "user":
             raise ValueError("请在本机配置中维护该模型")
+        if any(r["model_id"] == body.id and r["status"] == "running" for r in catalog.store.all("viewpoints")):
+            raise Conflict("该模型正在分析研究文档")
+        if (any(r.get("model_id") == body.id and r["enabled"] for r in catalog.store.all("routines"))
+                or any(r.get("model_id") == body.id and r["status"] == "running"
+                       for r in catalog.store.all("routine_runs"))):
+            raise Conflict("请先暂停使用该模型的自选任务并等待本次运行结束")
         if app.state.reviews.uses_model(body.id):
             raise Conflict("该模型正在执行投研评审")
-        if app.state.dashboard_ai.uses_model(body.id):
-            raise Conflict("该模型正在解读投研首页")
         if body.id in catalog.defaults.values() or body.id in catalog.testing:
             raise Conflict("请先更换默认模型或等待测试结束")
         if any(j.get("model_id") == body.id for j in catalog.store.all("jobs")):

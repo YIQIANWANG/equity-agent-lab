@@ -1,4 +1,4 @@
-"""User-authorized excerpts of completed, visible assistant turns."""
+"""Immutable research documents and authorized excerpts, with a separate trash index."""
 import re
 import unicodedata
 from difflib import SequenceMatcher
@@ -42,6 +42,36 @@ class Archive(BaseModel):
     previous_id: Optional[Key] = None
 
 
+class Relation(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
+    from_name: str = Field(min_length=1, max_length=20)
+    to_name: str = Field(min_length=1, max_length=20)
+    relation: str = Field(min_length=1, max_length=80)
+    evidence: str = Field(min_length=2, max_length=120)
+    inferred: bool
+
+
+class Graph(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    edges: list[Relation] = Field(min_length=1, max_length=10)
+
+
+class _Document(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, hide_input_in_errors=True)
+    title: str = Field(min_length=1, max_length=160)
+    excerpt: str = Field(min_length=1, max_length=30000)
+    summary: str = Field(min_length=1, max_length=2000)
+    source: str = Field(min_length=1, max_length=500)
+    evidence_date: str
+    symbol: Optional[str] = None
+    graph: Optional[Graph] = None
+
+
+class Status(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    deleted: StrictBool
+
+
 def _key(series, version):
     # All competing edits of the same predecessor occupy the same SQLite key.
     return fingerprint(["report", series, version])
@@ -59,6 +89,13 @@ def get_report(store, key):
     return _public(store.get("reports", key))
 
 
+def get_active_report(store, key):
+    row = get_report(store, key)
+    if (store.find("report_status", key) or {}).get("deleted"):
+        raise Conflict("报告已移至回收站，请先恢复")
+    return row
+
+
 def check_research_text(*values):
     """Keep credentials, code and recognizable raw series out of saved conclusions."""
     for value in values:
@@ -68,6 +105,39 @@ def check_research_text(*values):
                 or len(_DATED_VALUE.findall(table)) >= 2
                 or any(unicodedata.category(c) in ("Cc", "Cf") and c not in "\n\r" for c in text)):
             raise ValueError("仅允许结论和证据定位，请移除凭据、代码及原始数据")
+
+
+def create_document(store, *, request_id, title, excerpt, summary, source, evidence_date,
+                    symbol=None, graph=None):
+    """Only called by validated research flows, never directly with browser-supplied text."""
+    if not isinstance(request_id, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,80}", request_id):
+        raise ValueError("无效的文档请求编号")
+    document = _Document(title=title, excerpt=excerpt, summary=summary, source=source,
+                         evidence_date=evidence_date, symbol=symbol, graph=graph)
+    market._day(evidence_date)
+    check_research_text(title, excerpt, summary, source)
+    if document.graph:
+        seen = set()
+        for edge in document.graph.edges:
+            check_research_text(edge.from_name, edge.to_name, edge.relation, edge.evidence)
+            pair = (edge.from_name, edge.to_name)
+            if edge.from_name == edge.to_name or pair in seen:
+                raise ValueError("图中存在重复或自指的关系")
+            seen.add(pair)
+    if symbol is not None:
+        document.symbol = market.parse_symbol(symbol).canonical
+    series = fingerprint(["document", request_id])
+    key = _key(series, 1)
+    data = dict(document.model_dump(), series_id=series, version=1, previous_id=None,
+                session_id=None, turn=None, context=None)
+    digest = fingerprint(data)
+    try:
+        return _public(store.put("reports", key, dict(data, digest=digest)))
+    except Conflict:
+        row = get_active_report(store, key)
+        if row["digest"] != digest:
+            raise Conflict("此请求已生成不同文档，请刷新后核对") from None
+        return row
 
 
 def _archive(store, chat, request):
@@ -83,7 +153,7 @@ def _archive(store, chat, request):
         series = fingerprint(["series", request.session_id, request.turn, request.title])
         version = 1
     else:
-        previous = get_report(store, request.previous_id)
+        previous = get_active_report(store, request.previous_id)
         if request.title != previous["title"]:
             raise ValueError("新版本须沿用原报告标题")
         series, version = previous["series_id"], previous["version"] + 1
@@ -93,7 +163,7 @@ def _archive(store, chat, request):
     digest = fingerprint(data)
 
     def retry():
-        saved = get_report(store, key)
+        saved = get_active_report(store, key)
         if saved["digest"] != digest:
             raise Conflict("报告已有新版本，请刷新后重试")
         return saved
@@ -115,16 +185,37 @@ def _archive(store, chat, request):
     visible = "".join(reversed(tail))
     if request.excerpt not in visible:
         raise ValueError("摘录必须是该轮可见回复的连续原文")
+
+    def save(_):
+        # Recheck the previous version under the same write lock as the insertion.
+        if request.previous_id:
+            get_active_report(store, request.previous_id)
+        return dict(data, digest=digest)
+
     try:
-        return _public(store.put("reports", key, dict(data, digest=digest)))
+        return _public(store.put("reports", key, save))
     except Conflict:
+        if store.find("reports", key) is None:
+            raise
         return retry()
 
 
 def register(app, store, chat):
     @app.get("/api/reports")
     def versions():
-        return [_public(row) for row in store.all("reports")]
+        rows = store.snapshot("reports", "report_status")
+        deleted = {r["id"] for r in rows["report_status"] if r["deleted"]}
+        ordered = sorted(rows["reports"], key=lambda r: (r["updated"], r["id"]), reverse=True)
+        return [dict(_public(row), deleted=row["id"] in deleted) for row in ordered]
+
+    @app.post("/api/reports/{key}/status")
+    def status(key: Key, body: Status):
+        with store.atomic() as tx:
+            row = get_report(tx, key)
+            old = tx.find("report_status", key) or {}
+            if old.get("deleted", False) != body.deleted:
+                tx.put("report_status", key, body.model_dump(), old.get("rev", 0))
+            return dict(row, deleted=body.deleted)
 
     @app.post("/api/reports")
     async def archive(body: Archive):

@@ -1,0 +1,10 @@
+.source-import fieldset { border: 0; padding: 0; margin: 0; display: grid; min-width: 0; gap: 18px; grid-template-columns: minmax(0, 1fr); }
+.source-import .segments { justify-self: start; }
+.source-import fieldset > label { display: grid; grid-template-columns: minmax(0,1fr); gap: 8px; font-weight: 550; font-size: 14px; }
+.source-import :is(input:not([type=checkbox]), textarea) { padding: 10px 12px; width: 100%; font: inherit; font-weight: 400; border: 1px solid #cfddda; border-radius: 8px; color: var(--ink); }
+.source-import :is(input, textarea):focus-visible { outline: 2px solid #73c3b6; }
+.source-import textarea { line-height: 1.7; resize: vertical; }
+.source-import fieldset > p:not(.problem) { color: var(--muted); font-size: 14px; line-height: 1.65; }
+.source-import .action { justify-self: end; }
+.source-import .report-bar strong { flex: 1 1 200px; }
+.source-import > .problem { margin-top: 12px; }

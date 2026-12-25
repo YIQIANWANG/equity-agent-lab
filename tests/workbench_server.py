@@ -1,8 +1,8 @@
 """For local browser tests only. The factory requires an isolated empty directory."""
 import asyncio
 import json
-from datetime import date
 import tempfile
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
@@ -11,8 +11,10 @@ from paper_fixture import paper_fixture
 from job_fixture import sample_screen
 from review_fixture import review_reply
 
-from equity_agent_lab.workbench.app import create_app
+from equity_agent_lab.market import SHANGHAI
 from equity_agent_lab.periodic import run_job
+from equity_agent_lab.workbench import minute_feed, minute_paper
+from equity_agent_lab.workbench.app import create_app
 
 
 async def fixture_run(message, resume, emit, approve):
@@ -20,10 +22,23 @@ async def fixture_run(message, resume, emit, approve):
     counts = dict(input_tokens=100, output_tokens=50, uncached_input_tokens=10,
                   cache_read_tokens=70, cache_write_tokens=20)
     emit("usage", dict(**counts, cost_usd=None, attempts=[dict(**counts, step=1, retry=0, status="done")]))
-    if message.startswith("投研评审：首页解读"):
-        assert resume is None
-        emit("delta", json.dumps({"insights": [
-            {"ref": "S1", "insight": "首条材料需要复核", "question": "还需要哪些原件？"}]}))
+    if message.startswith("投研评审：报告五方/"):
+        material = json.loads(message.splitlines()[-1])
+        opinion = dict(opinion="核实销量变化", quote=material["excerpt"][:4])
+        if message.splitlines()[0].endswith("risk"):
+            due = date.fromisoformat(material["start"]) + timedelta(days=6)
+            opinion.update(hypothesis="上穿均线后维持强势", support=["需求增加"],
+                           opposition=["库存压力"], invalid_if="收盘跌回均线下方",
+                           rule=dict(kind="ma", direction="up", period=20,
+                                     trigger_by=due.isoformat(), horizon=5))
+        emit("delta", json.dumps(opinion))
+        return
+    if message.startswith("投研评审：文档整理"):
+        emit("delta", json.dumps(dict(summary="关注测试行业需求。", body="行业需求上升。需要留意库存。",
+             edges=[dict(from_name="需求", to_name="销量", relation="影响", evidence="需求影响销量", inferred=True)])))
+        return
+    if message.startswith("投研评审：个股简评"):
+        emit("delta", "样本指标变化，待进一步验证。")
         return
     if message.startswith("投研评审："):
         assert resume is None
@@ -118,10 +133,25 @@ def scheduled_screen(*args):
     return sample_screen(*args)
 
 
+def sample_minutes(symbols, days, intervals, now):
+    batches, warnings = minute_feed.sample(symbols, intervals)
+    return ({i: [f for f in frames if date.fromisoformat(f["time"][:10]) in days
+                 and datetime.fromisoformat(f["time"]) <= now] for i, frames in batches.items()}, warnings)
+
+
 if __name__ == "__main__":
+    create_portfolio = minute_paper.create
+    opening = datetime(2025, 1, 6, 9, 0, tzinfo=SHANGHAI)
+    settlement = datetime(2025, 1, 8, 16, 0, tzinfo=SHANGHAI)
     with tempfile.TemporaryDirectory() as root, paper_fixture(), \
+            patch.object(minute_paper, "create", side_effect=lambda db, body, now: create_portfolio(db, body, opening)), \
+            patch.object(minute_feed, "load", side_effect=sample_minutes), \
+            patch("equity_agent_lab.workbench.minute_service.clock", return_value=settlement), \
             patch("equity_agent_lab.periodic.runner.latest_close", return_value=date(2025, 1, 9)), \
             patch("equity_agent_lab.workbench.screening.compute", side_effect=scheduled_screen), \
+            patch("equity_agent_lab.workbench.watch.snapshot", return_value=dict(
+                as_of="2025-01-17", values=[dict(label="样本指标", value="12")],
+                warnings=[], source="synthetic")), \
             patch("equity_agent_lab.market.get_quote", side_effect=sample_quote), \
             patch("equity_agent_lab.workbench.stock_research._quote", return_value={"status": "partial"}):
         models = Path(root) / "data"

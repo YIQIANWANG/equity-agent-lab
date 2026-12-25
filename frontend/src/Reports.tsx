@@ -1,11 +1,15 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { BookOpen, GitCompareArrows, MessageCircle, NotebookPen, X } from 'lucide-react'
+import { BookOpen, Download, GitCompareArrows, MessageCircle, RotateCcw, Trash2, X } from 'lucide-react'
 import { api, type SessionContext } from './api'
+import { SourceImport } from './SourceImport'
+import { ReportGraph, appendGraph, type Graph } from './ReportGraph'
+import { Viewpoints } from './Viewpoints'
 import './reports.css'
 
 type Report = {
   id: string; series_id: string; version: number; previous_id: string | null
-  session_id: string; turn: string; title: string; excerpt: string; source: string
+  session_id: string | null; turn: string | null; title: string; excerpt: string; source: string
+  summary?: string; symbol?: string | null; deleted?: boolean; graph?: Graph | null
   evidence_date: string; updated: string; context: SessionContext | null; digest: string
 }
 type Comparison = {
@@ -35,10 +39,10 @@ function useReports(token: string) {
   for (const r of rows) {
     if (r.version > (series.get(r.series_id)?.version ?? 0)) series.set(r.series_id, r)
   }
-  const latest = Array.from(series.values()).sort((a, b) => b.updated.localeCompare(a.updated))
+  const latest = Array.from(series.values()).filter(r => !r.deleted).sort((a, b) => b.updated.localeCompare(a.updated))
   const status = loading ? <p>正在读取报告…</p> : error ?
     <p role="alert" className="problem">{error}<button onClick={() => retry(n => n + 1)}>重新读取</button></p> : null
-  return { rows, latest, status }
+  return { rows, latest, status, reload: () => retry(n => n + 1) }
 }
 
 function unsafe(text: string) {
@@ -140,7 +144,7 @@ export function ArchiveDialog({ token, sessionId, turn, answer, close }: {
 
 function Compare({ versions, current, token }: { versions: Report[]; current: Report; token: string }) {
   const others = versions.filter(r => r.id !== current.id)
-  const [id, setId] = useState(current.previous_id ?? others[0]?.id)
+  const [id, setId] = useState(others.find(r => r.id === current.previous_id)?.id ?? others[0]?.id)
   const before = others.find(row => row.id === id)
   const [diff, setDiff] = useState<Comparison>()
   const [busy, setBusy] = useState(false)
@@ -189,56 +193,141 @@ function Compare({ versions, current, token }: { versions: Report[]; current: Re
   </div>
 }
 
+function download(report: Report) {
+  // Store only text nodes. Neither the report nor a pasted source is trusted HTML.
+  const doc = document.implementation.createHTMLDocument(report.title)
+  doc.documentElement.lang = 'zh-CN'
+  const encoding = doc.createElement('meta')
+  encoding.setAttribute('charset', 'utf-8')
+  const policy = doc.createElement('meta')
+  policy.httpEquiv = 'Content-Security-Policy'
+  policy.content = "default-src 'none'; style-src 'unsafe-inline'"
+  doc.head.prepend(encoding, policy)
+  const style = doc.createElement('style')
+  style.textContent = 'body{font:16px/1.85 system-ui,sans-serif;max-width:48rem;margin:auto;padding:2em;color:#182f34;overflow-wrap:anywhere}p{white-space:pre-wrap}h1{font-size:1.6em}h2{font-size:1.15em;color:#087b69}'
+  doc.head.append(style)
+  function add(tag: string, value: string) {
+    const node = doc.createElement(tag)
+    node.textContent = value
+    doc.body.append(node)
+  }
+  add('h1', report.title)
+  add('p', [report.symbol, 'v' + report.version, report.evidence_date].filter(Boolean).join(' · '))
+  if (report.summary && !report.excerpt.startsWith(report.summary)) add('p', report.summary)
+  add('p', report.excerpt)
+  if (report.graph) appendGraph(doc, report.graph)
+  add('h2', '证据来源')
+  add('p', report.source)
+  const blob = new Blob(['<!doctype html>', doc.documentElement.outerHTML], { type: 'text/html;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  const title = report.title.replace(/[\\/:*?"<>|]/g, '_').slice(0, 60)
+  link.download = title + '-v' + report.version + '.html'
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(url), 10000)
+}
+
 export function Reports({ token, id, discuss }: {
   token: string; id?: string; discuss: (kind: string, id: string) => void
 }) {
-  const { latest, rows, status } = useReports(token)
-  const current = id ? rows.find(r => r.id === id) : latest[0]
-  const versions = rows.filter(r => r.series_id === current?.series_id).sort((a, b) => b.version - a.version)
+  const { rows, status, reload } = useReports(token)
+  const [creating, create] = useState(false)
+  const [trash, setTrash] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, fail] = useState('')
+  const current = rows.find(r => r.id === id)
+  const versions = rows.filter(r => r.series_id === current?.series_id && (!r.deleted || r.id === id))
+    .sort((a, b) => b.version - a.version)
+  const visible = rows.filter(r => !!r.deleted === trash).sort((a, b) => b.updated.localeCompare(a.updated))
+
+  async function change(report: Report) {
+    if (busy) return
+    const deleted = !report.deleted
+    if (deleted && !window.confirm('将「' + report.title + '」v' + report.version + ' 移入回收站？已有观点、复盘及其他版本会保留。')) return
+    setBusy(true)
+    fail('')
+    try {
+      await api('reports/' + encodeURIComponent(report.id) + '/status', token, { deleted })
+      if (id && deleted) location.hash = 'reports'
+      else reload()
+    } catch (e) {
+      fail(errorText(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function actions(r: Report) {
+    return <>
+      <button className="quiet" onClick={() => download(r)}><Download />下载</button>
+      <button className={r.deleted ? 'quiet' : 'quiet report-delete'} disabled={busy}
+        onClick={() => void change(r)}>{r.deleted ? <><RotateCcw />恢复</> : <><Trash2 />删除</>}</button>
+    </>
+  }
+
+  if (creating && !id) return <SourceImport token={token} close={() => create(false)} open={detail} />
   return <div className="reports">
-    <div className="page-heading"><h1>研究报告</h1>
-      <button className="quiet" onClick={() => { location.hash = 'chat' }}><MessageCircle />返回对话</button>
+    <div className="page-heading"><h1>研究文档</h1>
+      {id ? <button className="quiet" onClick={() => { location.hash = 'reports' }}>全部报告</button>
+        : <div className="report-bar">
+          <button className="action primary" onClick={() => create(true)}>新建研究</button>
+          <div className="segments" role="group" aria-label="文档分类">
+            <button aria-pressed={!trash} onClick={() => setTrash(false)}>全部报告</button>
+            <button aria-pressed={trash} onClick={() => setTrash(true)}>回收站</button>
+          </div>
+        </div>}
     </div>
-    {status || (!latest.length ? <div className="panel empty-block">
-      <BookOpen /><strong>还没有归档的报告</strong><p>在研究对话中点击“归档回答”，选择最终结论并填写证据来源。</p>
-    </div> : <div className="report-grid">
-      <div className="panel report-index">
-        <h2>全部报告 · {latest.length}</h2>
-        {latest.map(r => <button key={r.id} aria-pressed={current?.series_id === r.series_id} onClick={() => detail(r.id)}>
-          <strong>{r.title}</strong><small>v{r.version}　{r.updated.slice(0, 10)}</small>
-        </button>)}
-      </div>
-      {current ? <div className="report-body">
-        <article className="panel">
-          <div className="report-bar">
-            <h2>{current.title}</h2>
-            <select aria-label="报告版本" value={current.id} onChange={e => detail(e.target.value)}>
-              {versions.map(r => <option key={r.id} value={r.id}>v{r.version}</option>)}
-            </select>
-            <button className="quiet" onClick={() => { location.hash = 'theses/new/report/' + current.id + '/' + current.version }}>
-              <NotebookPen />提炼论点
-            </button>
-            <button className="action primary" onClick={() => discuss('report', current.id)}>
-              <MessageCircle />讨论此报告
-            </button>
-          </div>
-          <div className="report-excerpt">{current.excerpt}</div>
-          <div className="report-evidence">
-            <h3>证据来源</h3><time>{current.evidence_date}</time><p>{current.source}</p>
-          </div>
-          <details><summary>版本与来源会话</summary>
-            <dl>
-              <dt>归档时间</dt><dd>{new Date(current.updated).toLocaleString('zh-CN')}</dd>
-              {current.context && <><dt>研究对象</dt><dd>{current.context.label}</dd></>}
-              <dt>会话编号</dt><dd>{current.session_id}</dd><dt>回答轮次</dt><dd>{current.turn}</dd>
-              <dt>版本编号</dt><dd>{current.id}</dd>
-              {current.previous_id && <><dt>前一版本</dt><dd>{current.previous_id}</dd></>}
-              <dt>内容指纹</dt><dd>{current.digest}</dd>
-            </dl>
-          </details>
-        </article>
-        {versions.length > 1 && <Compare key={current.id} versions={versions} current={current} token={token} />}
-      </div> : <p role="alert">找不到此报告版本，请核对编号。</p>}
-    </div>)}
+    {error && <p className="problem" role="alert">{error}</p>}
+    {status || (!id ? <div className="panel report-index">
+      {!visible.length && <div className="empty-block"><BookOpen />
+        <strong>{trash ? '回收站为空' : '还没有研究文档'}</strong>
+        {!trash && <p>完成个股分析或在研究对话中归档回答，即可在这里查看。</p>}
+      </div>}
+      {visible.map(r => <article key={r.id} className="report-row">
+        <div><strong>{r.title}</strong>
+          <div className="report-meta">{[r.symbol, 'v' + r.version, r.summary ? '完整报告' : '归档摘录',
+            new Date(r.updated).toLocaleDateString('zh-CN', {timeZone:'Asia/Shanghai'})].filter(Boolean).join(' · ')}</div>
+        </div>
+        <div className="report-bar">
+          <button className="quiet" onClick={() => detail(r.id)}><BookOpen />预览</button>
+          {actions(r)}
+        </div>
+      </article>)}
+    </div> : current ? <div className="report-body">
+      <article className="panel">
+        <div className="report-bar">
+          <h2>{current.title}</h2>
+          <select aria-label="报告版本" value={current.id} onChange={e => detail(e.target.value)}>
+            {versions.map(r => <option key={r.id} value={r.id}>v{r.version}</option>)}
+          </select>
+          {actions(current)}
+          {!current.deleted && <button className="action primary" onClick={() => discuss('report', current.id)}>
+            <MessageCircle />讨论此报告
+          </button>}
+        </div>
+        {current.deleted && <p className="report-recycled" role="status">该版本已移入回收站。恢复后可以继续研究。</p>}
+        {current.summary && !current.excerpt.startsWith(current.summary) && <p className="report-summary">{current.summary}</p>}
+        <div className="report-excerpt">{current.excerpt}</div>
+        {current.graph && <ReportGraph graph={current.graph} />}
+        <div className="report-evidence">
+          <h3>证据来源</h3><time>{current.evidence_date}</time><p>{current.source}</p>
+        </div>
+        <details><summary>版本与来源</summary>
+          <dl>
+            <dt>归档时间</dt><dd>{new Date(current.updated).toLocaleString('zh-CN', {timeZone:'Asia/Shanghai'})}</dd>
+            {current.symbol && <><dt>股票</dt><dd>{current.symbol}</dd></>}
+            {current.context && <><dt>研究对象</dt><dd>{current.context.label}</dd></>}
+            {current.session_id && <><dt>会话编号</dt><dd>{current.session_id}</dd></>}
+            {current.turn && <><dt>回答轮次</dt><dd>{current.turn}</dd></>}
+            <dt>版本编号</dt><dd>{current.id}</dd>
+            {current.previous_id && <><dt>前一版本</dt><dd>{current.previous_id}</dd></>}
+            <dt>内容指纹</dt><dd>{current.digest}</dd>
+          </dl>
+        </details>
+      </article>
+      <Viewpoints key={'viewpoints/' + current.id} report={current} token={token} />
+      {versions.length > 1 && <Compare key={current.id} versions={versions} current={current} token={token} />}
+    </div> : <p role="alert">找不到此报告版本，请核对编号。</p>)}
   </div>
 }

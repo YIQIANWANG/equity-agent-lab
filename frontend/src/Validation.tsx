@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { ArrowUpRight, ChartNoAxesCombined, LoaderCircle, Play } from 'lucide-react'
 import { api } from './api'
+import { MinuteComparison } from './MinuteComparison'
 import './validation.css'
 
 type Strategy = { id: string; name: string; version: number }
@@ -232,8 +233,10 @@ export function Validation({ token, open }: { token: string; open: (id: string) 
   const defaultStrategy = strategies.find(s => s.name === 'three-down' && s.version === 1) ?? strategies[0]
   const waiting = !strategies.length || (portfolio && online && !template)
   return <div className="validation">
-    <div className="page-heading"><h1>历史验证</h1></div>
+    <div className="page-heading"><h1>历史验证</h1><a href="#lab">高级验证 · 策略实验室</a></div>
+    <MinuteComparison token={token} />
     <form className="panel validation-form" onSubmit={submit} onChange={reset}>
+      <h2>日线与样本外验证</h2>
       <fieldset disabled={running}>
         <div className="validation-choices">
           <div className="segments" role="group" aria-label="验证方式">

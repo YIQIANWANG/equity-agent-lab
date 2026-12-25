@@ -2,7 +2,7 @@
 
 [工作台说明](../README.md) · [现有系统架构](../README.md#整体架构) · [目标架构](#目标架构) · [交付顺序与验收](#交付顺序与验收)
 
-**当前实现为 M37，核对版本为 DSH `0.3.0-rc.3`。** 工作台可从对话生成有来源的研究草稿和策略预览。归档、评审和跟踪分别授权，已有业务页面仍可独立使用。
+**核对版本为 DSH `0.3.0-rc.3`。** 工作台可从对话生成有来源的研究草稿和策略预览。归档、评审和跟踪分别授权，已有业务页面仍可独立使用。
 
 ## 现在怎样加载 Agent
 
@@ -22,7 +22,7 @@
 打开仓库根目录，选择支持项目指令和 Skill 的 [Standard 预设](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/bundle/web-app/presets/standard.patch.yml)。DSH 通过[项目 Skill 发现规则](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/subsystems/skills.md)查找 `.agents/skills/` 和 `.dsh/skills/`。发现 Skill 后，模型再按任务选择加载。
 
 - **Desktop 普通会话**使用桌面端所选预设。项目名只标识工作区，无法据此判断当前会话用了哪个 Loop、Hook 或工具。打开目录不会自动执行仓库里的 Python 预设构造函数。
-- **工作台研究会话**由 FastAPI 启动 DSH，按会话注入所选的 `eal-*` 角色（旧会话保留 `equity-research`）、Skill 目录、权限 Hook 和 `equity-lab` 研究 MCP 服务。模型测试、投研评审和首页解读使用隔离预设，不注入研究工具。
+- **工作台研究会话**由 FastAPI 启动 DSH，按会话注入所选的 `eal-*` 角色（旧会话保留 `equity-research`）、Skill 目录、权限 Hook 和 `equity-lab` 研究 MCP 服务。模型测试与投研评审使用隔离预设，不注入研究工具。
 - **Desktop 操作同一会话**需要按[桌面控制说明](../README.md#dsh-运行时和可选桌面扩展)启用独立的控制服务，再从工作台移交。控制工具负责转发，研究仍由工作台后端执行。只想日常使用工作台时无需打开 Desktop。
 
 ### 会话、对话轮次与热重载
@@ -36,7 +36,7 @@
 | 工作台所用 Profile 的补丁 | 下次启动子进程重新合成配置，项目生成的补丁后应用。当前轮次不切换配置，续聊仍受会话恢复规则约束 |
 | 工作台 Python 预设、路由或环境变量 | 更新后重启工作台后端。涉及插件组合或 Loop 时，用新会话验证，再单独验证旧会话恢复 |
 
-[工作台预设](../equity_agent_lab/workbench/preset.py)关闭配置和 Skill 热重载。普通研究对话由[进程池](../equity_agent_lab/workbench/runtime_pool.py)按会话复用 DSH 和 MCP。重启和回收后通过 session/resume 恢复。首页解读、评审和连通测试均使用隔离短进程。修改宿主配置后重启后端再验证新会话。
+[工作台预设](../equity_agent_lab/workbench/preset.py)关闭配置和 Skill 热重载。普通研究对话由[进程池](../equity_agent_lab/workbench/runtime_pool.py)按会话复用 DSH 和 MCP。重启和回收后通过 session/resume 恢复。评审和连通测试均使用隔离短进程。修改宿主配置后重启后端再验证新会话。
 
 在隔离目录中用 `--dump-config` 核对过配置合成。单独把 `cordis.patch.yml` 放在仓库根目录、项目 `.dsh/` 或 `agents/`，均未改变本版 `sdk-preset`。生效的用户层位于 `$DSH_HOME/profiles/sdk-preset/cordis.patch.yml`。配置合成只能验证声明，不能证明自定义插件能执行或恢复会话。当前工作台也会拒绝额外的 `EAL_DSH_PATCH`。
 
@@ -92,7 +92,7 @@ flowchart TB
 3. **分开形成研究与实验结果。** 股票研究整理公司判断、正反证据、失效条件、产业链和复核事项。策略研究预先固定参数、成本、基准和样本外区间。Python 返回可复算摘要。后见信息不得回填为历史决策依据。
 4. **集中预览。** 展示报告、投资论点、事件、候选池与策略定义的依赖关系。组合实验仍在实验室单独确认。用户可逐项勾选、修改或退回。未确认的项不进入正式档案。依赖项被修改或剔除时，重新核对受影响的内容。
 5. **单独处理高影响动作。** 发起多角色评审前展示材料、模型、调用次数上限和可能的费用。启用模拟、持续跟踪及调度分别确认。评审结果与用户最终决定分开保存，不自动交易。
-6. **回到首页。** 按来源版本展示已保存成果与复核进度。首页解读仍需核对发送材料并授权。已保存的解读按材料指纹恢复，历史解读保留生成时的来源编号。模型输出不能替用户确认投资判断。跨日、数据变更或网络中断后先核对状态，避免重复写入和重复计费。
+6. **回到首页。** 按来源版本展示已保存成果与复核进度。首页汇总个股和策略榜单、事件与研究记录，不发起模型请求。模型输出不能替用户确认投资判断。跨日、数据变更或网络中断后先核对状态，避免重复写入和重复计费。
 
 ### 插件与工具边界
 
@@ -129,7 +129,7 @@ equity-agent-lab/
     └── sessions/                    DSH 会话状态
 ```
 
-根目录的 `AGENTS.md` 给出工作约定，`.agents/skills/` 提供可独立调用的方法与资源。M26 的工作台加载器按 `agents/*/preset.yml` 发现角色，校验唯一 ID、提示词、工具权限和子 Agent 引用，再向 DSH 注册。角色清单直接来自目录。当前五角色评审仍由[评审服务](../equity_agent_lab/workbench/reviews.py)依次发起独立调用。
+根目录的 `AGENTS.md` 给出工作约定，`.agents/skills/` 提供可独立调用的方法与资源。M26 的工作台加载器按 `agents/*/preset.yml` 发现角色，校验唯一 ID、提示词、工具权限和子 Agent 引用，再向 DSH 注册。角色清单直接来自目录。旧论点的五角色评审由[评审服务](../equity_agent_lab/workbench/reviews.py)依次发起独立调用。新工作台的[文档评审](../equity_agent_lab/workbench/opinions.py)按同一份报告、同一研究型号发起五次隔离调用，前四方互不读取意见，风控汇总。每步核对原文引用并记录进度。只有规则可执行时才在同一事务中保存观点及日历事件。[观点复核](../equity_agent_lab/workbench/verdict.py)按证据时点判断，与模型分离。
 
 `integrations/` 集中放置外部系统适配代码。当前 [desktop-gpt.mjs](../integrations/dsh/desktop-gpt.mjs) 解析允许的桌面凭据引用，[research-policy.mjs](../integrations/dsh/research-policy.mjs) 校验研究工具和权限。两者由工作台加载。可复用的代码随仓库发布，凭据由各自宿主管理。
 
@@ -157,4 +157,4 @@ DSH 的[预设注册表](https://github.com/deepseek-ai/deepseek-harness/blob/ma
 | 3 | 集中审核与可恢复执行 | 未选内容不写入，修改后旧授权失效，断线重试不重复归档。原有页面可打开同一条记录 |
 | 4 | 评审与后续跟踪 | 分别验证模型预算、取消、模拟、调度、到期复核及来源回跳。无授权时不启动额外服务或任务 |
 
-各阶段的功能范围见[开发计划](../README.md#开发计划)，包括 [M25 至 M34 投研自动化](../README.md#m25-至-m34-投研自动化)和 [M35 至 M38 投研体验与版本维护](../README.md#m35-至-m38-投研体验与版本维护)。
+各阶段的功能范围见[开发计划](../README.md#开发计划)，包括 [M25 至 M34 投研自动化](../README.md#m25-至-m34-投研自动化)、[M35 至 M38 投研体验与版本维护](../README.md#m35-至-m38-投研体验与版本维护)和 [M39 至 M48 工作台改版](../README.md#m39-至-m48-工作台改版)。

@@ -13,8 +13,6 @@
 .menu button[aria-expanded=true] .menu-chevron { transform: rotate(90deg); }
 .menu-items { margin: 0 0 5px 18px; padding-left: 8px; border-left: 1px solid #d1dfdd; }
 .menu-items button { padding: 7px 10px; font-size: 13px; line-height: 1.4; }
-.menu-items small { display: block; margin-top: 2px; color: #5c7075; font-size: 12px; font-weight: 400; }
-.menu-items button[aria-current=true] small { color: #306b63; }
 @media (max-height: 850px) {
   .side .brand { height: 56px; }
   .side .new, .menu { margin-bottom: 8px; }
@@ -111,3 +109,12 @@
   .context-strip small { display: none; }
   .report dl { gap: 12px 16px; }
 }
+
+.session-tabs, .session-row { display: flex; align-items: center; }
+.session-tabs { gap: 4px; margin-bottom: 8px; }
+.session-tabs button { font-size: 13px; padding: 6px 10px; color: var(--muted); }
+.session-tabs [aria-pressed=true] { color: var(--teal); font-weight: 600; background: #e4efed; }
+.session-row .session { min-width: 0; flex: 1; padding: 0 5px; gap: 6px; font-size: 13px; }
+.session-row .icon { width: 28px; }
+.session-row .icon svg { width: 15px; }
+.session-row .session:disabled { opacity: .85; }

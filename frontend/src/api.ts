@@ -27,7 +27,7 @@ export type Usage = TokenUsage & {
 export type Session = {
   id: string; title: string; seq: number; active: string | null; context?: SessionContext | null
   model_id?: string | null; role?: ModelRole; agent_id: string | null
-  owner: 'web' | 'desktop'; epoch: number
+  owner: 'web' | 'desktop'; epoch: number; sent: boolean; archived: boolean
 }
 export type Original = {
   title: string; date: string; url: string; pages: number[]

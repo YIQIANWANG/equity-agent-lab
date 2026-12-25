@@ -246,7 +246,7 @@ class Reviews(unittest.TestCase):
         self.assertEqual(self.store.all("jobs"), [])
         self.assertEqual(self.store.all("paper"), [])
         session = self.post("sessions", title="讨论评审", context=ref)
-        self.assertEqual(session["role"], "stock")
+        self.assertEqual(session["role"], "chat")
         before = context.prompt(self.store, session["context"], "复核")
         self.post("theses", **dict(self.thesis, previous_id=self.version["id"], title="新判断"))
         self.disconnect()

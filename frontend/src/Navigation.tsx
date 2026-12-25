@@ -10,26 +10,27 @@ const shortcuts: Page[] = [
 const settings: Page = { hash: 'settings', name: '模型与服务', icon: Settings2, hint: '选择模型、检查连接和查看用量' }
 const groups = [
   { id: 'tracking', name: '选股与跟踪', icon: Radar, items: [
-    { hash: 'watch', name: '股票追踪', hint: '查行情，记录关注理由' },
-    { hash: 'pools', name: '研究与观察池', hint: '管理候选股和策略触发条件' },
-    { hash: 'events', name: '事件日历', hint: '跟踪关键事件和复核日期' },
-    { hash: 'jobs', name: '定时任务', hint: '安排收盘后选股和分析' },
+    { hash: 'watch', name: '自选股', hint: '管理分组，查看行情与快照' },
+    { hash: 'analysis', name: '个股分析', hint: '分析个股基本面和技术面' },
+    { hash: 'jobs', name: '定时任务', hint: '配置和检查自动执行的任务' },
+    { hash: 'tracking-calendar', name: '事件日历', hint: '跟踪个股观察条件和截止日期' },
   ] },
   { id: 'research', name: '研究与复盘', icon: BookOpen, items: [
-    { hash: 'reports', name: '研究报告', hint: '回看研究结论，比较版本' },
-    { hash: 'chains', name: '产业链研究', hint: '梳理上下游和影响路径' },
-    { hash: 'theses', name: '投资论点', hint: '记录假设、证据和失效条件' },
-    { hash: 'reviews', name: '投研评审', hint: '让多个 AI 角色交叉核查' },
-    { hash: 'retrospectives', name: '判断复盘', hint: '对照实际结果，找出偏差' },
+    { hash: 'reports', name: '研究文档', hint: '查看研究报告与来源' },
+    { hash: 'theses', name: '论点分析', hint: '查看判断、评审和复盘' },
+    { hash: 'events', name: '事件日历', hint: '跟踪观点和复核日期' },
   ] },
   { id: 'strategy', name: '策略与回测', icon: ChartLine, items: [
     { hash: 'strategies', name: '策略管理', hint: '定义交易规则，保存版本' },
     { hash: 'validation', name: '历史验证', hint: '回测单股或组合的历史表现' },
-    { hash: 'lab', name: '策略实验室', hint: '比较多版本的样本外表现' },
     { hash: 'paper', name: '模拟收益', hint: '从启用日起模拟持仓和盈亏' },
   ] },
 ]
-export const pages: Page[] = [...shortcuts, ...groups.flatMap(group => group.items), settings]
+export const pages: Page[] = [...shortcuts, ...groups.flatMap(group => group.items), settings,
+  {hash:'pools', name:'研究与观察池', hint:''}, {hash:'chains', name:'产业链研究', hint:''},
+  {hash:'lab', name:'策略实验室', hint:''}, {hash:'reviews', name:'投研评审', hint:''},
+  {hash:'retrospectives', name:'判断复盘', hint:''},
+]
 
 export function Navigation({ current, go }: { current?: string; go: (hash: string) => void }) {
   const selected = groups.find(group => group.items.some(item => item.hash === current))?.id
@@ -40,7 +41,7 @@ export function Navigation({ current, go }: { current?: string; go: (hash: strin
     return <button key={hash} aria-current={current === hash} onClick={() => go(hash)}
       aria-label={name} aria-description={hint} title={Icon ? hint : undefined}>
       {Icon && <Icon />}
-      <span>{name}{!Icon && <small>{hint}</small>}</span>
+      <span>{name}</span>
     </button>
   }
 

@@ -97,8 +97,8 @@ def resolve(store, kind, key):
                                 "support_gap", "opposition_gap", "invalid_if", "review_on", "origin",
                                 "context", "support_note", "opposition_note") if k in row}
     if kind == "report":
-        from .reports import get_report
-        row = get_report(store, key)
+        from .reports import get_active_report
+        row = get_active_report(store, key)
         return f'{row["title"]} · v{row["version"]}', {
             k: row[k] for k in ("title", "version", "excerpt", "evidence_date", "source", "digest")}
     if kind == "watch":

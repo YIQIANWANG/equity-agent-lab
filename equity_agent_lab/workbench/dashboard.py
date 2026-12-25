@@ -1,10 +1,8 @@
 """Read-only, Shanghai-time research overview with links to the original versions."""
 import re
 from datetime import datetime, timedelta
-from itertools import zip_longest
 
-from ..backtest.data import fingerprint
-from . import chains, dashboard_ai, dashboard_results, events, pools, reports, retrospectives, reviews, theses
+from . import chains, dashboard_results, events, pools, reports, retrospectives, reviews, theses
 from . import store as records
 from .reports import check_research_text
 from .theses import _day, _local
@@ -12,10 +10,9 @@ from .theses import _day, _local
 
 _SOURCES = {
     "theses": "投资论点", "events": "事件", "briefs": "事件简报", "reviews": "投研评审",
-    "retrospectives": "判断复盘", "chains": "产业链", "reports": "研究报告",
+    "retrospectives": "判断复盘", "chains": "产业链", "reports": "研究报告", "report_status": "报告状态",
     "pools": "入池记录", "pool_closures": "出池记录", "pool_links": "入池关联",
     "strategies": "策略版本", "lab": "策略实验", "paper": "模拟账户",
-    "dashboard_readings": "首页解读",
 }
 _INVALID = (ValueError, KeyError, TypeError, IndexError, AttributeError, ArithmeticError, RecursionError)
 _EVENT = {"catalyst": "催化剂计划", "opposition": "新增反证", "support": "新增支持证据", "neutral": "核对结果"}
@@ -210,7 +207,9 @@ def _research(view, changes, risks):
         return _card("chain", item, "产业链研究", _title(item),
                      f'{len(item["relations"])} 条关系 · {_short(item["scope"])}')
 
-    changes.extend(view.validated("reports", report))
+    hidden = {key for key, row in view.data["report_status"].items() if row.get("deleted", True)}
+    hidden.update(key for kind, key in view.skipped if kind == "report_status")
+    changes.extend(card for card in view.validated("reports", report) if card["id"] not in hidden)
     changes.extend(view.validated("chains", chain))
     # Do not present an entry as active if another record in its lifecycle is damaged.
     try:
@@ -235,26 +234,6 @@ def _research(view, changes, risks):
         view.skipped.add(("pools", None))
 
 
-def _brief(data, today):
-    # Alternate sections so a busy event feed cannot crowd out experiments and pending decisions.
-    sections = ("待复核论点", "风险线索", "近 7 日变化", "历史验证", "前向模拟", "其他成果")
-    groups = (data[k] for k in ("due", "risks", "changes", "history", "paper", "other"))
-    facts, seen = [], set()
-    for row in zip_longest(*groups):
-        for section, card in zip(sections, row):
-            if not card or (card["kind"], card["id"]) in seen:
-                continue
-            seen.add((card["kind"], card["id"]))
-            fact = {k: card[k] for k in ("kind", "id", "title", "label", "detail", "updated",
-                                         "synthetic", "return_pct") if k in card}
-            facts.append(dict(fact, ref=f"S{len(facts) + 1}", section=section))
-            if len(facts) == 8:
-                break
-        if len(facts) == 8:
-            break
-    return dict(facts=facts, digest=fingerprint([today.isoformat(), facts]))
-
-
 def overview(store):
     at = _local(records.now())
     view = _Snapshot(store, at)
@@ -264,19 +243,15 @@ def overview(store):
     _reviews(view, versions, current, changes, risks)
     _research(view, changes, risks)
     results = dashboard_results.collect(view)
-    # A reading never feeds its own next prompt or changes the dashboard digest.
-    readings = sorted(view.validated("dashboard_readings", dashboard_ai.reading),
-                      key=lambda item: (item["updated"], item["id"]), reverse=True)
     warnings = results["warnings"]
     for kind, label in _SOURCES.items():
         if any(source == kind for source, _ in view.skipped):
             warnings.append(f"部分{label}校验失败，对应条目或关联信息可能缺失。")
-    data = dict(as_of=at.isoformat(), since=view.since.isoformat(), readings=readings[:20],
+    data = dict(as_of=at.isoformat(), since=view.since.isoformat(),
                 due=sorted(due, key=lambda r: (r["due_on"], r["id"])),
                 risks=sorted(risks, key=_recent, reverse=True),
                 changes=sorted((r for r in changes if _local(r["updated"]).date() >= view.since),
                                key=_recent, reverse=True), **results)
-    data["brief"] = _brief(data, at.date())
     return data
 
 
@@ -284,5 +259,3 @@ def register(app, chat):
     @app.get("/api/dashboard")
     def dashboard():
         return overview(chat.store)
-
-    dashboard_ai.register(app, chat, lambda: overview(chat.store)["brief"])

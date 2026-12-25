@@ -125,24 +125,15 @@ class Dashboard(ServiceCase):
         self.assertEqual(self.home()["risks"], [])
         self.assertIn(outcome["id"], str(self.home()["changes"]))
 
-    def test_material_limit_dedup_and_refresh_are_stable_across_unrelated_changes(self):
+    def test_risks_and_refresh_are_stable_across_unrelated_changes(self):
         t = self.thesis()
         self.at("2025-01-03T08:00")
         for i in range(15):
             self.event(t, "opposition", "反证线索" + str(i))
         data = self.home()
-        brief = data["brief"]
         self.assertEqual(len(data["risks"]), 15)
-        facts = brief["facts"]
-        self.assertEqual(len({(f["kind"], f["id"]) for f in facts}), 8)
-        self.assertEqual([f["ref"] for f in facts], ["S" + str(i + 1) for i in range(8)])
-        self.assertEqual(facts[0]["section"], "待复核论点")
-        self.assertEqual(facts[1]["section"], "风险线索")
-        self.at("2025-01-03T12:00")
-        self.post("sessions", title="不应带给模型")
-        self.assertEqual(self.home()["brief"], brief)
-        self.at("2025-01-04T00:00")
-        self.assertNotEqual(self.home()["brief"]["digest"], brief["digest"])
+        self.post("sessions", title="与首页无关")
+        self.assertEqual(self.home()["risks"], data["risks"])
 
     def test_pool_closure_and_reentry_keep_their_own_round(self):
         body = dict(pool="research", symbol="600001.SH", reason="重点客户", invalid_if="项目取消",

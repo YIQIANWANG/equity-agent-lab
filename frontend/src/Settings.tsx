@@ -12,7 +12,7 @@ type Health = {
   market: LastCheck | null; models: Record<string, LastCheck>
 }
 type Props = { token: string; catalog: ModelCatalog; connected: boolean; refresh: () => Promise<void> }
-const roles = { chat: '通用对话', stock: '股票分析', strategy: '策略研究', job: '定时任务' }
+const roles = { stock: '股票模型', chat: '研究模型', strategy: '策略模型', job: '定时任务' }
 const usageRoles = { ...roles, test: '连接测试', review: '投研评审', dashboard: '首页解读' }
 const states = { done: '完成', error: '失败', cancelled: '已取消' }
 const commands = { status: '查看状态', start: '后台启动', stop: '停止服务', restart: '重启服务', enable: '开启登录自启', disable: '关闭登录自启', configure: '重设启动配置' }

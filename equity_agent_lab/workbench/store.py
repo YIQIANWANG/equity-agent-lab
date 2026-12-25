@@ -50,6 +50,18 @@ class Store:
             if dry_run:
                 conn.rollback()
 
+    def sessions(self):
+        # One indexed range probe per session in a single SQLite snapshot. An empty
+        # in-memory stream after a restart is not evidence of an unused session.
+        with self.connection() as conn:
+            rows = conn.execute("""
+                SELECT s.body, EXISTS(
+                    SELECT 1 FROM records t WHERE t.kind='turns'
+                    AND t.id>=s.id||'/' AND t.id<s.id||'0'
+                ) FROM records s WHERE s.kind='sessions' ORDER BY s.updated DESC, s.id
+            """)
+            return [(json.loads(body), bool(sent)) for body, sent in rows]
+
     def session_turns(self, key):
         with self.connection() as conn:
             return [json.loads(row[0]) for row in conn.execute(

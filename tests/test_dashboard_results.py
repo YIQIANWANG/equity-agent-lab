@@ -110,7 +110,7 @@ class DashboardResults(ServiceCase):
         self.assertFalse(index["history"])
         self.assertTrue(index["warnings"])
 
-    def test_mixed_data_or_inconsistent_returns_do_not_enter_the_brief(self):
+    def test_mixed_data_or_inconsistent_returns_do_not_enter_history(self):
         trial = run_job(SAMPLES / "jobs/holdout.json", directory=self.results)
         test = trial["out_of_sample"]
         next(iter(test["inputs"].values()))["source"] = "tencent"
@@ -126,7 +126,7 @@ class DashboardResults(ServiceCase):
         index = self.load()
         self.assertTrue(index["warnings"])
         self.assertEqual([item["label"] for item in index["history"]], ["样本外验证"])
-        self.assertEqual([fact["return_pct"] for fact in index["brief"]["facts"]], [.4548])
+        self.assertEqual([fact["return_pct"] for fact in index["history"]], [.4548])
 
     def test_paper_is_not_history_and_pending_does_not_advance(self):
         with paper_fixture():

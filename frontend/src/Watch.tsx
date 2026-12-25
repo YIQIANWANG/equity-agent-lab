@@ -1,154 +1,124 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { Eye, ListChecks, LoaderCircle, MessageCircle, Network, NotebookPen, Plus, RefreshCw, Star } from 'lucide-react'
+import { ArrowDown, ArrowUp, ArrowUpRight, MessageCircle, Plus, RefreshCw, Star } from 'lucide-react'
 import { api } from './api'
 import './watch.css'
 
-const indicators = {
-  price: ['最新价', '元'], change_pct: ['涨跌幅', '%'], volume_lots: ['成交量', '手'],
-  high: ['最高价', '元'], low: ['最低价', '元'],
-} as const
-type Metric = keyof typeof indicators
+type Quote = {
+  price: number; change_pct: number; volume_lots: number; high: number; low: number
+  quote_time: string; source: string
+}
 type Entry = {
-  id: string; rev: number; symbol: string; reason: string; invalid_if: string; metrics: Metric[]
-  events: { date: string; note: string; source: string }[]
+  id: string; rev: number; symbol: string; name: string; groups: string[]; quote: Quote | null; error?: string
 }
-type Snapshot = {
-  source: string; quote_time: string; fetched_at: string; values: Record<Metric, number>
-  freshness: string; warnings: string[]
-}
-type Mode = 'add' | 'edit' | 'event' | 'delete' | null
+export type Board = { rows: Entry[]; leaders: Entry[]; as_of: string; warnings: string[] }
+type Snapshot = { as_of: string; source: string; values: { label: string; value: string }[]; warnings: string[] }
+type Mode = 'add' | 'edit' | 'delete' | null
 const url = (item: Entry) => 'watch/' + encodeURIComponent(item.id)
 const failure = (e: unknown) => e instanceof Error && !(e instanceof TypeError) ? e.message : '请求失败，请检查连接并重试。'
-const today = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date())
-const time = (stamp: string) => stamp.slice(0, 19).replace('T', ' ')
+const source = (name: string) => ({ tencent: '腾讯证券', sina: '新浪财经', synthetic: '合成快照' } as Record<string, string>)[name] ?? name
+const groupsOf = (text: string) => [...new Set(text.split(/[,，]/).map(x => x.trim()).filter(Boolean))]
 
-function Quote({ token, item }: { token: string; item: Entry }) {
-  const [snapshot, setSnapshot] = useState<Snapshot>()
+function SnapshotCard({ kind, token, item }: { kind: 'fundamental' | 'technical'; token: string; item: Entry }) {
+  const name = kind === 'fundamental' ? '基本面' : '技术面'
+  const [data, show] = useState<Snapshot>()
   const [error, fail] = useState('')
-  const [busy, setBusy] = useState(false)
-
-  async function query() {
-    setBusy(true)
-    setSnapshot(undefined)
+  const [attempt, refresh] = useState(0)
+  const [busy, loading] = useState(true)
+  useEffect(() => {
+    const controller = new AbortController()
+    const { signal } = controller
+    loading(true)
     fail('')
-    try {
-      const data = await api<Snapshot>(url(item) + '/quote', token)
-      if (!data.quote_time || !data.fetched_at || !data.source || !Array.isArray(data.warnings)
-          || !item.metrics.every(k => Number.isFinite(data.values?.[k]))) {
-        throw new Error('行情指标缺失或格式错误，请刷新列表后重试。')
-      }
-      setSnapshot(data)
-    } catch (problem) {
-      fail(failure(problem))
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  return <div className="panel watch-quote">
-    <div className="watch-bar"><h2>关注指标</h2>
-      <button className="quiet" disabled={busy} onClick={query}>
-        <RefreshCw className={busy ? 'spin' : ''} />查询行情
-      </button>
+    show(undefined)
+    api<Snapshot>(url(item) + '/snapshot?kind=' + kind, token, undefined, signal)
+      .then(result => { if (!signal.aborted) show(result) })
+      .catch(problem => { if (!signal.aborted) fail(failure(problem)) })
+      .finally(() => { if (!signal.aborted) loading(false) })
+    return () => controller.abort()
+  }, [item.id, token, kind, attempt])
+  return <section className="panel" aria-label={name + '快照'}>
+    <div className="panel-title"><h2>{name}快照</h2>
+      <button disabled={busy} aria-label={'刷新' + name} onClick={() => refresh(x => x+1)}>
+        <RefreshCw className={busy ? 'spin' : ''} />刷新</button>
     </div>
-    <div className="watch-values">{item.metrics.map(key => {
-      const [name, unit] = indicators[key]
-      const value = snapshot?.values[key]
-      return <div key={key}>
-        <span>{name}（{unit}）</span>
-        <strong className={key === 'change_pct' && value ? (value > 0 ? 'rise' : 'fall') : ''}>
-          {value == null ? '—' : value.toLocaleString('zh-CN', {
-            minimumFractionDigits: key === 'volume_lots' ? 0 : 2, maximumFractionDigits: 4,
-          })}
-        </strong>
-      </div>
-    })}</div>
-    {error ? <p role="alert" className="problem">{error}</p> : snapshot ? <>
-      <div className="quote-times">
-        <span>{snapshot.source === 'synthetic' ? '合成快照' : snapshot.source === 'tencent' ? '腾讯证券' : '新浪财经'}</span>
-        <span>{snapshot.freshness === 'last_session' ? '最近可用快照' : '行情快照'}</span>
-        <span>行情时间 {time(snapshot.quote_time)}</span>
-        <span>查询时间 {time(snapshot.fetched_at)}</span>
-      </div>
-      {snapshot.warnings.map((warning, i) => <p key={i}>{warning}</p>)}
-    </> : <p>{busy ? '正在读取行情…' : '点击查询后获取行情，报价不会写入追踪记录。'}</p>}
-  </div>
-}
-
-function Fields({ item }: { item?: Entry }) {
-  return <>
-    {!item && <label>证券代码<input name="symbol" placeholder="例如 600036.SH" required /></label>}
-    <label>关注理由<textarea name="reason" defaultValue={item?.reason} rows={3} required /></label>
-    <fieldset><legend>关注指标</legend>
-      {(Object.keys(indicators) as Metric[]).map(key => <label key={key}>
-        <input type="checkbox" name="metrics" value={key}
-          defaultChecked={item ? item.metrics.includes(key) : key === 'price' || key === 'change_pct'} />
-        {indicators[key][0]}
-      </label>)}
-    </fieldset>
-    <label>失效条件<textarea name="invalid_if" defaultValue={item?.invalid_if} rows={2} required /></label>
-  </>
+    {busy && <p>读取中…</p>}
+    {error && <p role="alert" className="problem">{error}</p>}
+    {data && <>
+      {data.values.length ? <dl>{data.values.map(row => <div key={row.label}>
+        <dt>{row.label}</dt><dd>{row.value}</dd>
+      </div>)}</dl> : <p>暂无有效数据</p>}
+      <p>{source(data.source)} · {data.as_of}</p>
+      {data.warnings.map((warning,i) => <p key={i}>{warning}</p>)}
+    </>}
+  </section>
 }
 
 export function Watch({ token, id, revision, discuss }: {
   token: string; id?: string; revision?: number; discuss: (kind: string, id: string, rev: number) => void
 }) {
-  const [rows, setRows] = useState<Entry[]>([])
-  const [mode, setMode] = useState<Mode>(null)
+  const [board, setBoard] = useState<Board>()
+  const [mode, edit] = useState<Mode>(null)
   const [busy, setBusy] = useState(false)
   const [loading, setLoading] = useState(true)
   const [attempt, reload] = useState(0)
   const [error, fail] = useState('')
-  const found = id ? rows.find(r => r.id === id) : rows[0]
-  const expired = revision !== undefined && revision !== found?.rev
+  const [group, choose] = useState('全部')
+  const [labels, update] = useState('')
+  const [selected, select] = useState(id)
+  const [descending, sort] = useState(true)
+  const rows = board?.rows ?? []
+  const groups = [...new Set(rows.flatMap(row => row.groups))]
+  const filtered = rows.filter(row => group === '全部' || (group === '未分组' ? !row.groups.length : row.groups.includes(group)))
+    .sort((a,b) => {
+      if (!a.quote || !b.quote) return Number(!!b.quote) - Number(!!a.quote)
+      return (descending ? -1 : 1) * (a.quote.change_pct - b.quote.change_pct) || a.symbol.localeCompare(b.symbol)
+    })
+  const found = selected ? filtered.find(r => r.id === selected) : filtered[0]
+  const expired = revision !== undefined && selected === id && revision !== found?.rev
   const current = expired ? undefined : found
 
   useEffect(() => {
-    let stale = false
+    const controller = new AbortController()
+    const { signal } = controller
     setLoading(true)
-    setMode(null)
     fail('')
-    api<Entry[]>('watch', token).then(list => {
-      if (!stale) setRows(list)
-    }).catch(e => { if (!stale) fail(failure(e)) })
-      .finally(() => { if (!stale) setLoading(false) })
-    return () => { stale = true }
+    api<Board>('watch/board', token, undefined, signal).then(value => {
+      if (!signal.aborted) setBoard(value)
+    }).catch(problem => {
+      if (!signal.aborted) { setBoard(undefined); fail(failure(problem)) }
+    }).finally(() => { if (!signal.aborted) setLoading(false) })
+    return () => controller.abort()
   }, [token, attempt])
 
-  function edit(next: Mode) {
+  function start(next: Mode) {
     fail('')
-    setMode(next)
+    edit(next)
+    update(next === 'edit' ? current?.groups.join('，') ?? '' : groups.includes(group) ? group : '')
   }
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (busy || !mode) return
-    const data = new FormData(event.currentTarget)
-    const value = (key: string) => String(data.get(key) ?? '').trim()
-    const metrics = data.getAll('metrics')
-    if ((mode === 'edit' || mode === 'add') && !metrics.length) return fail('请至少选择一个关注指标。')
-    const spec = { reason: value('reason'), invalid_if: value('invalid_if'), metrics }
-    const action = mode === 'event' ? 'events' : mode === 'edit' ? 'update' : 'delete'
-    const payload = mode === 'event'
-      ? { date: value('date'), note: value('note'), source: value('source') } : mode === 'edit' ? spec : {}
+    if (busy || loading || !mode) return
+    const symbol = String(new FormData(event.currentTarget).get('symbol') ?? '').trim()
+    const groups = groupsOf(labels)
     setBusy(true)
     fail('')
     try {
-      let row: Entry
+      let result: Entry
       if (mode === 'add') {
-        row = await api<Entry>('watch', token, { symbol: value('symbol'), ...spec })
+        result = await api<Entry>('watch/quick', token, { symbol, groups })
       } else {
-        if (!current) throw new Error('自选项已不存在，请刷新列表。')
-        row = await api<Entry>(url(current) + '/' + action, token, { rev: current.rev, ...payload })
+        if (!current) throw new Error('自选项已更新，请刷新后重试。')
+        result = await api<Entry>(url(current) + (mode === 'edit' ? '/groups' : '/delete'), token,
+          { rev: current.rev, ...(mode === 'edit' ? { groups } : {}) })
       }
-      if (mode === 'delete') {
-        setRows(prev => prev.filter(item => item.id !== row.id))
-        location.hash = 'watch'
-      } else {
-        setRows(prev => [row, ...prev.filter(item => item.id !== row.id)])
-        location.hash = url(row)
-      }
-      setMode(null)
+      const next = mode === 'delete' ? 'watch' : url(result)
+      edit(null)
+      if (location.hash === '#' + next) {
+        choose('全部')
+        select(mode === 'delete' ? undefined : result.id)
+        reload(n => n + 1)
+      } else location.hash = next
     } catch (problem) {
       fail(failure(problem))
     } finally {
@@ -158,83 +128,81 @@ export function Watch({ token, id, revision, discuss }: {
 
   return <div className="watch">
     <div className="page-heading">
-      <h1>股票追踪</h1>
-      <button className="action primary" disabled={busy || loading} onClick={() => edit('add')}>
-        <Plus />添加自选
-      </button>
+      <h1>自选股</h1>
+      <button className="quiet" disabled={loading || !!mode} onClick={() => reload(n => n+1)}>
+        <RefreshCw className={loading ? 'spin' : ''}/>刷新行情</button>
+      <button className="action primary" disabled={loading || !!mode} onClick={() => start('add')}>
+        <Plus />添加自选</button>
     </div>
-    <div className="watch-grid">
-      <div className="panel watch-list">
-        <div className="watch-bar"><h2>自选股 · {rows.length}</h2>
-          <button className="icon" aria-label="刷新列表" disabled={loading || busy}
-            onClick={() => reload(n => n + 1)}><RefreshCw className={loading ? 'spin' : ''} /></button>
+    {error && <p role="alert" className="problem">{error}</p>}
+    {mode && <form className="panel watch-form" onSubmit={save}>
+      <h2>{mode === 'add' ? '添加自选' : mode === 'edit' ? '编辑分组' : '删除自选'}</h2>
+      {mode === 'delete' ? <p>从自选股及所属分组移除 {current?.symbol}？已保存的研究报告仍会保留。</p> : <>
+        {mode === 'add' && <label>股票名称或代码<input required name="symbol" placeholder="例如 贵州茅台、600519" /></label>}
+        <label>自选分组<input value={labels} onChange={e => update(e.target.value)} placeholder="可选，多个分组用逗号分隔" /></label>
+        {groups.length > 0 && <div className="watch-tabs">{groups.map(g => {
+          const selected = groupsOf(labels)
+          return <button key={g} type="button" aria-pressed={selected.includes(g)} onClick={() =>
+            update((selected.includes(g) ? selected.filter(v => v !== g) : [...selected,g]).join('，'))}>{g}</button>
+        })}</div>}
+      </>}
+      <div className="watch-actions">
+        <button type="button" className="quiet" disabled={busy} onClick={() => start(null)}>取消</button>
+        <button className={'action primary' + (mode === 'delete' ? ' destructive' : '')} disabled={busy}>
+          {mode === 'delete' ? '确认删除' : mode === 'edit' ? '保存分组' : '保存自选'}</button>
+      </div>
+    </form>}
+    {!mode && board && <>
+      <div className="watch-tabs">{['全部',...groups,'未分组'].map(g =>
+        <button key={g} aria-pressed={group === g} onClick={() => { choose(g); select(undefined) }}>{g}</button>)}</div>
+      {board.warnings.map((warning,i) => <p key={i}>{warning}</p>)}
+      {!filtered.length ? <div className="panel empty-block">
+        <Star/><strong>{expired ? '追踪版本已失效' : id && selected ? '这条追踪记录已不存在' : '暂无自选股'}</strong>
+      </div> : <div className="panel watch-list">
+        <table><thead><tr><th>股票</th><th>最新价</th>
+          <th aria-sort={descending ? 'descending' : 'ascending'}>
+            <button aria-label="涨跌幅" onClick={() => { select(current?.id ?? selected); sort(value => !value) }}>涨跌幅{descending ? <ArrowDown/> : <ArrowUp/>}</button>
+          </th><th>成交量（手）</th><th>最高</th><th>最低</th><th>行情时间</th>
+        </tr></thead>
+        <tbody>{filtered.map(row => {
+          const q = row.quote
+          return <tr key={row.id} data-current={current?.id === row.id}>
+            <th><button aria-pressed={current?.id === row.id} onClick={() => {
+              if (expired && row.id === id) location.hash = url(row)
+              else select(row.id)
+            }}>{row.name && row.name !== row.symbol && <strong>{row.name}</strong>}{row.symbol}</button></th>
+            {q ? <>
+              <td>{q.price.toFixed(2)}</td>
+              <td className={q.change_pct > 0 ? 'rise' : q.change_pct < 0 ? 'fall' : ''}>
+                {q.change_pct > 0 ? '+' : ''}{q.change_pct.toFixed(2)}%</td>
+              <td>{q.volume_lots.toLocaleString('zh-CN')}</td><td>{q.high.toFixed(2)}</td><td>{q.low.toFixed(2)}</td>
+              <td>{q.quote_time.slice(0,19).replace('T',' ')}<span>{source(q.source)}</span></td>
+            </> : <td colSpan={6}>{row.error || '行情暂不可用'}</td>}
+          </tr>
+        })}</tbody></table>
+      </div>}
+      {current ? <>
+        <div className="watch-bar">
+          <h2>{current.name || current.symbol}</h2>
+          <button disabled={loading} onClick={() => start('edit')}>编辑分组</button>
+          <button className="danger" disabled={loading} onClick={() => start('delete')}>删除</button>
+          <button className="quiet" onClick={() => discuss('watch', current.id, current.rev)}>
+            <MessageCircle />讨论此股</button>
+          <a className="action primary" href={'#analysis/' + current.symbol}>个股分析<ArrowUpRight/></a>
         </div>
-        {rows.map(row => <button key={row.id} disabled={busy}
-          aria-pressed={row.id === current?.id && mode !== 'add'} onClick={() => {
-            edit(null)
-            location.hash = url(row)
-          }}>
-          <strong>{row.symbol}</strong><small>{expired && id === row.id ? '版本已更新' : row.reason}</small>
-        </button>)}
-      </div>
-      <div className="watch-content">
-        {error && <p role="alert" className="problem">{error}</p>}
-        {loading ? <p>正在读取自选股…</p> : mode ?
-          <form className="panel watch-form" key={mode} onSubmit={save}>
-            <h2>{mode === 'add' ? '添加自选' : mode === 'edit' ? '编辑追踪' :
-              mode === 'event' ? '记录事件' : '删除自选'}{mode !== 'add' && current && ' · ' + current.symbol}</h2>
-            {mode === 'delete' ? <p>删除后，关注理由、失效条件和事件记录将从自选列表移除。</p>
-              : mode === 'event' ? <>
-                <label>发生日期<input type="date" name="date" required max={today()} defaultValue={today()} /></label>
-                <label>事件内容<textarea name="note" rows={4} required /></label>
-                <label>来源定位<input name="source" required placeholder="公告编号、报告页码或原文链接" /></label>
-              </> : <Fields item={mode === 'edit' ? current : undefined} />}
-            <div className="watch-actions">
-              <button type="button" className="quiet" disabled={busy} onClick={() => edit(null)}>取消</button>
-              <button className={'action primary' + (mode === 'delete' ? ' destructive' : '')} disabled={busy}>
-                {busy && <LoaderCircle className="spin" />}
-                {mode === 'delete' ? '确认删除' : mode === 'event' ? '保存事件' : '保存自选'}
-              </button>
-            </div>
-          </form> : current ? <>
-            <div className="panel">
-              <div className="watch-bar">
-                <h2>{current.symbol}<small>v{current.rev}</small></h2>
-                <button onClick={() => edit('edit')}>编辑</button>
-                <button className="danger" onClick={() => edit('delete')}>删除</button>
-                <button className="quiet" onClick={() => { location.hash = 'pools/new/' + current.symbol }}>
-                  <ListChecks />加入候选池</button>
-                <button className="quiet" onClick={() => { location.hash = 'chains/company/' + current.symbol }}>
-                  <Network />反查产业链
-                </button>
-                <button className="quiet" onClick={() => { location.hash = 'theses/new/watch/' + current.id + '/' + current.rev }}>
-                  <NotebookPen />提炼论点
-                </button>
-                <button className="action primary" onClick={() => discuss('watch', current.id, current.rev)}>
-                  <MessageCircle />讨论此股
-                </button>
-              </div>
-              <h3>关注理由</h3><p>{current.reason}</p>
-              <h3>失效条件</h3><p>{current.invalid_if}</p>
-            </div>
-            <Quote key={current.id + ':' + current.rev} token={token} item={current} />
-            <div className="panel">
-              <div className="watch-bar">
-                <h2>事件时间线</h2>
-                <button className="quiet" onClick={() => edit('event')}><Plus />记录事件</button>
-              </div>
-              {current.events.length ? <ol>
-                {[...current.events].sort((a, b) => b.date.localeCompare(a.date)).map((entry, i) =>
-                  <li key={i}><time>{entry.date}</time><p>{entry.note}</p><small>{entry.source}</small></li>)}
-              </ol> : <p className="no-events">暂无研究事件。</p>}
-            </div>
-          </> : !error && <div className="panel empty-block">
-            {id ? <><Eye /><strong>{expired ? '追踪版本已失效' : '这条追踪记录已不存在'}</strong>
-                {found ? <button className="quiet" onClick={() => { location.hash = url(found) }}>查看最新版本</button>
-                  : <p>请从当前自选列表中重新选择。</p>}</>
-              : <><Star /><strong>从一只股票开始</strong><p>添加自选股，记录关注理由和判断失效的条件。</p></>}
-          </div>}
-      </div>
-    </div>
+        <div className="watch-snapshots" key={current.id}>
+          <SnapshotCard token={token} item={current} kind="fundamental" />
+          <SnapshotCard token={token} item={current} kind="technical" />
+        </div>
+        <details><summary>历史功能</summary>
+          <button className="quiet" onClick={() => { location.hash = 'pools/new/' + current.symbol }}>加入候选池</button>
+          <button className="quiet" onClick={() => { location.hash = 'theses/new/watch/' + current.id + '/' + current.rev }}>提炼论点</button>
+        </details>
+      </> : !!filtered.length && <div className="panel empty-block">
+        <strong>{expired ? '追踪版本已失效' : '这条追踪记录已不存在'}</strong>
+        {found && <button className="quiet" onClick={() => { location.hash = url(found) }}>查看最新版本</button>}
+      </div>}
+    </>}
+    {loading && !board && <p>正在读取自选股…</p>}
   </div>
 }

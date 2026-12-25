@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1680" height="1144" viewBox="0 0 1680 1144" role="img" aria-labelledby="title desc" lang="zh-CN">
   <title id="title">Equity Agent Lab · 系统架构</title>
-  <desc id="desc">Web 工作台按会话绑定角色与模型，复用 DSH 进程和 MCP 连接。只读工具返回有来源的证据，用户确认后业务服务在同一事务中归档选中材料。评审、追踪、模拟和定时任务分别授权。投研首页按上海时间汇总 SQLite 记录和本地成果，分列历史验证与前向模拟。核对材料并授权后才发起一次隔离的 DSH 解读。解读按材料指纹保存及恢复，引用可回到原记录。桌面端可经移交控制同一会话。FastAPI 按会话和任务绑定的模型调用 DSH，记录用量。追踪和报告可提炼为论点，产业链和事件关联指定论点版本。投研评审用四个隔离的 DSH 会话独立审阅该版证据，程序核对来源与冲突，第五个会话汇总风险，由用户确认。评审不调用工具。判断复盘按原论点版本与复核日对照实际结果、沪深 300 与前向模拟，分别记录判断、执行偏差和未成交原因。策略管理按版本组合八类规则。策略实验室预检并锁定参数，复用组合验证引擎，固定训练胜者后比较样本外成本和市场阶段。研究候选池按股票、策略观察池按股票和策略版本记录依据，支持按时点回看与关联回测、实验及前向模拟。SQLite 保存入池变更、实验摘要、评审决定和复盘记录。业务服务可直接执行 Python 计算，或接受研究对话经 MCP 发起的只读调用。行情和基准按需读取。</desc>
+  <desc id="desc">Web 工作台按用途绑定股票、研究和策略模型。DSH 按会话复用进程和只读 MCP 连接。个股分析或授权整理的公开网页、截图和 PDF 形成研究文档。五方评审产出可核验的观点，由程序核验并与事件日历同步。盘中历史验证与分组模拟共享分钟撮合引擎，按交易周期计算，独立日结。首页按需汇总自选股、策略榜和总日历。自选定时任务与账户更新独立。SQLite 保存文档、规则、交易结果和必要的检查点，原始市场数据按需获取。</desc>
   <defs>
     <style>
       text { font-family: "PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif; fill:#262932; font-size:21px; text-anchor:middle; }
@@ -42,14 +42,14 @@
     <g id="workbench">
       <rect class="entry" x="428" y="148" width="824" height="90" rx="13"/>
       <text class="label" x="840" y="185">Web 工作台 · 主入口</text>
-      <text class="sub" x="620" y="217">投研首页、研究对话与材料审核</text>
+      <text class="sub" x="620" y="217">首页、研究对话与研究文档</text>
       <path d="M840 198 v22" stroke="#adcbc5" stroke-width="1.5"/>
-      <text class="sub" x="1060" y="217">策略实验室、投研评审与判断复盘</text>
+      <text class="sub" x="1060" y="217">选股与跟踪、复盘与策略验证</text>
     </g>
     <g id="schedule">
       <rect class="entry" x="1276" y="148" width="352" height="90" rx="13"/>
       <text class="label" x="1452" y="185">定时任务</text>
-      <text class="sub" x="1452" y="217">收盘后选股，可选 AI 分析</text>
+      <text class="sub" x="1452" y="217">自选任务、观点核验、账户更新</text>
     </g>
   </g>
 
@@ -58,7 +58,7 @@
     <g id="sessions">
       <rect class="api" x="52" y="294" width="728" height="162" rx="16"/>
       <text class="group" x="74" y="336">FastAPI 会话服务</text>
-      <text class="sub right" x="758" y="335">会话绑定角色和模型，首页解读单独授权</text>
+      <text class="sub right" x="758" y="335">会话绑定角色与模型，支持归档和恢复</text>
       <g>
         <rect class="node" x="70" y="354" width="220" height="84" rx="10"/>
         <text class="label" x="180" y="388">任务与会话</text>
@@ -66,7 +66,7 @@
       </g>
       <g>
         <rect class="node" x="306" y="354" width="220" height="84" rx="10"/>
-        <text class="label" x="416" y="388">投研评审</text>
+        <text class="label" x="416" y="388">五方评审</text>
         <text class="sub" x="416" y="420">四方独立审阅与风控</text>
       </g>
       <g>
@@ -81,18 +81,18 @@
       <text class="sub right" x="1606" y="335">归档按事务提交，评审和跟踪分别授权</text>
       <g>
         <rect class="node" x="918" y="354" width="220" height="84" rx="10"/>
-        <text class="label" x="1028" y="388">策略管理与实验</text>
-        <text class="sub" x="1028" y="420">组件、预检与锁定</text>
+        <text class="label" x="1028" y="388">策略管理与模拟</text>
+        <text class="sub" x="1028" y="420">版本、验证与独立账户</text>
       </g>
       <g>
         <rect class="node" x="1154" y="354" width="220" height="84" rx="10"/>
-        <text class="label" x="1264" y="388">研究与观察池</text>
-        <text class="sub" x="1264" y="420">名单回看与成果关联</text>
+        <text class="label" x="1264" y="388">自选分组与任务</text>
+        <text class="sub" x="1264" y="420">快照、分析与日程</text>
       </g>
       <g>
         <rect class="node" x="1390" y="354" width="220" height="84" rx="10"/>
-        <text class="label" x="1500" y="388">论点与到期复盘</text>
-        <text class="sub" x="1500" y="420">判断、执行与成交限制</text>
+        <text class="label" x="1500" y="388">研究文档与复盘</text>
+        <text class="sub" x="1500" y="420">图文、观点与事件</text>
       </g>
     </g>
   </g>
@@ -119,7 +119,7 @@
         <text class="sub" x="652" y="655">评审隔离与指纹校验</text>
       </g>
       <text class="caption" x="74" y="714">研究对话 · 7 项只读 MCP 工具</text>
-      <text class="sub right purple" x="758" y="714">评审与首页解读不加载工具或 Skill</text>
+      <text class="sub right purple" x="758" y="714">隔离评审不加载工具或 Skill</text>
       <g>
         <rect class="node" x="70" y="734" width="220" height="96" rx="10"/>
         <text class="label" x="180" y="774">证券名称查询</text>
@@ -153,7 +153,7 @@
       <g>
         <rect class="node" x="1390" y="588" width="220" height="86" rx="10"/>
         <text class="label" x="1500" y="623">回测与模拟</text>
-        <text class="sub" x="1500" y="655">风控、撮合与费用</text>
+        <text class="sub" x="1500" y="655">日线与分钟撮合</text>
       </g>
       <text class="caption" x="922" y="714">研究、验证与复盘</text>
       <text class="sub right purple" x="1606" y="714">校验交易日、资料时点与缺口</text>
@@ -180,11 +180,11 @@
     <g id="retention">
       <rect class="data" x="52" y="920" width="728" height="182" rx="16"/>
       <text class="group" x="74" y="962">本地记录</text>
-      <text class="sub right" x="758" y="961">首页只读本机记录和已保存成果</text>
+      <text class="sub right" x="758" y="961">按需取数，只保存必要成果</text>
       <g>
         <rect class="node" x="70" y="983" width="220" height="100" rx="10"/>
         <text class="label" x="180" y="1025">SQLite</text>
-        <text class="sub" x="180" y="1057">实验、评审、解读与复盘</text>
+        <text class="sub" x="180" y="1057">文档、日历与账户进度</text>
       </g>
       <g>
         <rect class="node" x="306" y="983" width="220" height="100" rx="10"/>
@@ -204,7 +204,7 @@
       <g>
         <rect class="node" x="918" y="983" width="220" height="100" rx="10"/>
         <text class="label" x="1028" y="1025">行情与交易日历</text>
-        <text class="sub" x="1028" y="1057">快照、日线与指数</text>
+        <text class="sub" x="1028" y="1057">快照、分钟、日线与指数</text>
       </g>
       <g>
         <rect class="node" x="1154" y="983" width="220" height="100" rx="10"/>
@@ -221,7 +221,7 @@
 
   <g id="connections">
     <path class="arrow" d="M228 239 V293"><title>桌面控制</title></path>
-    <path class="arrow" d="M620 239 V293"><title>对话与解读</title></path>
+    <path class="arrow" d="M620 239 V293"><title>研究对话</title></path>
     <path class="arrow" d="M1060 239 V293"><title>首页与业务页面</title></path>
     <path class="arrow" d="M1452 239 V293"><title>定时执行</title></path>
     <path class="arrow" d="M900 356 H781"><title>可选分析</title></path>

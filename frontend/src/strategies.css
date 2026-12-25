@@ -48,3 +48,16 @@
 .strategy-part small { margin: 0; font-size: 12px; line-height: 1.65; }
 .strategy-part small[role=status] { display: block; color: var(--teal); margin-bottom: 8px; }
 .strategy-editor > .bar:last-child { margin-bottom: 0; }
+
+.minute-editor { margin: 20px 0 28px; }
+.minute-editor .bar { margin-bottom: 12px; }
+.minute-editor .fields { gap: 4px 14px; }
+.minute-editor .fields label { margin: 6px 0; }
+.minute-editor .strategy-editor .bar { margin-top: 20px; justify-content: flex-end; }
+.minute-view { display: grid; grid-template-columns: minmax(180px, 26%) minmax(0, 1fr); gap: 24px; }
+.minute-view label, .minute-view h3 { margin: 0 0 10px; }
+.minute-view p { margin: 8px 0 0; }
+@media (max-width: 760px) {
+  .minute-view { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .minute-editor .fields { grid-template-columns: repeat(auto-fit,minmax(min(100%, 128px),1fr)); }
+}

@@ -1,10 +1,12 @@
 import { createRoot } from 'react-dom/client'
 import { useEffect, useState } from 'react'
 import {
-  ArrowLeftRight, ChevronRight, CircleAlert, MessageSquare, PanelLeft, Plus, RotateCw, X,
+  Archive, ArchiveRestore, Trash2, ArrowLeftRight, ChevronRight, CircleAlert, MessageSquare, PanelLeft, Plus, RotateCw, X,
 } from 'lucide-react'
 import { ChatView, Mark } from './Chat'
 import { Navigation, pages } from './Navigation'
+import { CalendarView } from './CalendarView'
+import { Analysis } from './Analysis'
 import { Dashboard } from './Dashboard'
 import { RecordDetail } from './Results'
 import { Watch } from './Watch'
@@ -32,6 +34,7 @@ function App() {
   const chat = useChat()
   const { active, busy, connection, session, token } = chat
   const [sidebar, setSidebar] = useState(() => !matchMedia(narrow).matches)
+  const [archived, setArchived] = useState(false)
   const [hash, setHash] = useState(location.hash.slice(1))
   const record = hash.match(/^record\/([a-zA-Z0-9_-]{1,80})$/)?.[1]
   const watch = hash.match(/^watch\/([a-zA-Z0-9_.-]{1,80})(?:\/([0-9]+))?$/)
@@ -39,7 +42,7 @@ function App() {
   const reportId = hash.match(/^reports\/([a-zA-Z0-9_-]{1,80})$/)?.[1]
   const strategyId = hash.match(/^strategies\/([a-f0-9]{64})$/)?.[1]
   const jobId = hash.match(/^jobs\/([a-f0-9]{64})$/)?.[1]
-  const section = jobId ? 'jobs' : strategyId ? 'strategies' : hash.startsWith('chains/') ? 'chains' : hash.startsWith('theses/') ? 'theses'
+  const section = hash.startsWith('analysis/') ? 'analysis' : jobId ? 'jobs' : strategyId ? 'strategies' : hash.startsWith('chains/') ? 'chains' : hash.startsWith('theses/') ? 'theses'
     : hash.startsWith('reviews/') ? 'reviews'
     : hash.startsWith('retrospectives/') ? 'retrospectives'
     : hash.startsWith('events/') ? 'events' : hash.startsWith('lab/') ? 'lab'
@@ -70,27 +73,46 @@ function App() {
   }
 
   function choose(id: string) {
+    setArchived(false)
     chat.select(id)
     go('chat')
   }
 
   const open = (id: string) => go('record/' + id)
   const { discuss } = chat
+  const visibleSessions = chat.sessions.filter(item => !!item.archived === archived)
+  const parent = ({lab: 'validation', pools: 'watch', chains: 'reports', reviews: 'theses',
+    retrospectives: 'theses'} as Record<string,string>)[page.hash] ?? page.hash
 
   return <div className="workbench" onKeyDown={event => { if (event.key === 'Escape') setSidebar(false) }}>
     {sidebar && <button aria-label="关闭侧栏" className="shade" onClick={() => setSidebar(false)} />}
     {sidebar && <aside className="side">
       <button className="brand" onClick={() => go('home')}><Mark />Equity Agent Lab</button>
       <button className="new primary" onClick={() => choose('')} disabled={busy}><Plus />新建会话</button>
-      <Navigation current={record ? undefined : page.hash} go={go} />
-      <div className="label">最近会话</div>
+      <Navigation current={record ? undefined : parent} go={go} />
+      <div className="session-tabs">
+        <button aria-pressed={!archived} onClick={() => setArchived(false)}>最近会话</button>
+        <button aria-pressed={archived} onClick={() => setArchived(true)}>已归档</button>
+      </div>
       <nav className="recent" aria-label="会话列表">
-        {chat.sessions.length === 0 && <p>发送第一条消息后，会话将显示在这里。</p>}
-        {chat.sessions.map(item => <button key={item.id} className="session" disabled={busy}
-          title={item.context?.label ?? item.title} aria-current={inChat && item.id === session?.id}
-          onClick={() => choose(item.id)}>
-          <MessageSquare /><span>{item.context?.label ?? item.title}</span>{item.active && <i />}
-        </button>)}
+        {!visibleSessions.length && <p>{archived ? '暂无归档会话。' : '发送第一条消息后，会话将显示在这里。'}</p>}
+        {visibleSessions.map(item => {
+          const title = item.context?.label ?? item.title
+          const locked = busy || !!item.active || item.owner !== 'web'
+          return <div className="session-row" key={item.id}>
+            <button className="session" disabled={busy || archived} title={title}
+              aria-current={inChat && item.id === session?.id} onClick={() => choose(item.id)}>
+              <MessageSquare /><span>{title}</span>{item.active && <i />}
+            </button>
+            <button className="icon" disabled={locked} aria-label={archived ? '恢复会话' : '归档会话'}
+              title={archived ? '恢复至最近会话' : '移至已归档'}
+              onClick={() => void chat.changeStatus(item.id, archived ? 'restore' : 'archive')}>
+              {archived ? <ArchiveRestore /> : <Archive />}</button>
+            <button className="icon" disabled={locked} title="删除会话" aria-label="删除会话"
+              onClick={() => { if (window.confirm('从工作台删除「' + title + '」？无法从列表恢复。已存研究成果和 DSH 日志会保留。'))
+                void chat.changeStatus(item.id, 'delete') }}><Trash2 /></button>
+          </div>
+        })}
       </nav>
       <div className="aside-note">对话内容仅在本次服务运行期间可见。</div>
     </aside>}
@@ -128,7 +150,10 @@ function App() {
               : page.hash === 'retrospectives' ? <Retrospectives key={token} token={token} route={hash}
                   connected={connection === 'ready'} discuss={discuss} />
               : page.hash === 'chains' ? <Chains token={token} route={hash} discuss={discuss} />
-              : page.hash === 'events' ? <Events key={token} token={token} route={hash} discuss={discuss} />
+              : page.hash === 'analysis' ? <Analysis token={token} symbol={hash.split('/')[1]} />
+              : page.hash === 'tracking-calendar' ? <CalendarView token={token} scope="stock" />
+              : hash === 'events' ? <CalendarView token={token} scope="research" />
+              : page.hash === 'events' ? <Events key={token} token={token} route={hash === 'events/all' ? 'events' : hash} discuss={discuss} />
               : page.hash === 'watch' ? <Watch token={token} id={watchId}
                   revision={watch?.[2] ? Number(watch[2]) : undefined} discuss={discuss} />
               : page.hash === 'pools' ? <Pools key={token} token={token} route={hash}
@@ -138,7 +163,7 @@ function App() {
               : page.hash === 'lab' ? <Lab key={token} token={token} route={hash}
                   connected={connection === 'ready'} discuss={discuss} />
               : page.hash === 'strategies' ? <Strategies token={token} discuss={discuss} open={open} initialId={strategyId} />
-              : <Dashboard key={token} token={token} sessions={chat.sessions.length} catalog={chat.catalog}
+              : <Dashboard key={token} token={token} sessions={chat.sessions.length}
                   connected={connection === 'ready'} discuss={discuss} />}
           </div>
         </div>}

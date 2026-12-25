@@ -269,7 +269,7 @@ class ThesisTests(ServiceCase):
         first = self.save()
         session = self.api.post("/api/sessions", json=dict(title="回看论点",
                                 context=dict(kind="thesis", id=first["id"]))).json()
-        self.assertEqual(session["role"], "stock")
+        self.assertEqual(session["role"], "chat")
         self.save(request_id=str(uuid4()), previous_id=first["id"], hypothesis="后来的判断")
         self.api.post(self.path + "/delete", json={"rev": 1}).raise_for_status()
         prompt = context.prompt(self.store, session["context"], "复核")

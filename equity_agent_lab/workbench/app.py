@@ -17,8 +17,8 @@ from ..periodic import list_records, read_record, run_job
 from ..periodic.history import is_synthetic
 from .chat import Chat
 from . import agents, tasks, archive, task_reviews, followup
-from . import (chains, dashboard, desktop, events, jobs, lab, models, paper, pools, reports, retrospectives, reviews,
-               stock_research, theses, validation, watch)
+from . import (analysis, sources, calendar_view, chains, dashboard, desktop, events, jobs, lab, models, paper, pools, reports, retrospectives, reviews,
+               minute_service, minute_strategies, minute_validation, routines, stock_research, theses, validation, viewpoints, watch)
 from .store import Conflict, Store
 from .context import related
 from .strategies import strategies, create_strategy
@@ -38,6 +38,7 @@ class Reference(Input):
 
 
 class Session(Input):
+    request_id: Optional[Key] = None
     agent_id: Key = agents.DEFAULT_AGENT
     title: str = Field(min_length=1, max_length=100)
     context: Optional[Reference] = None
@@ -47,6 +48,10 @@ class Session(Input):
 
 class Epoch(Input):
     epoch: int = Field(default=1, gt=0, strict=True)
+
+
+class SessionStatus(Epoch):
+    action: Literal["archive", "restore", "delete"]
 
 
 class Handoff(Epoch):
@@ -84,6 +89,9 @@ def create_app(root=ROOT, run=None, *, bridge=None):
     chat = Chat(store, run, catalog)
     scheduler = jobs.Scheduler(store, chat)
     panel = reviews.Reviews(chat)
+    decisions = viewpoints.Viewpoints(chat)
+    scheduled = routines.Routines(chat)
+    simulation = minute_service.MinuteService(store)
     token = secrets.token_hex(32)
 
     @asynccontextmanager
@@ -92,11 +100,17 @@ def create_app(root=ROOT, run=None, *, bridge=None):
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             with desktop.channel(store, bridge) as secret:
                 app.state.desktop_secret = secret
+                decisions.start()
+                scheduled.start()
+                simulation.start()
                 scheduler.start()
                 try:
                     yield
                 finally:
                     app.state.desktop_secret = None
+                    await simulation.close()
+                    await scheduled.close()
+                    await decisions.close()
                     await panel.close()
                     await scheduler.close()
                     await chat.close()
@@ -152,12 +166,19 @@ def create_app(root=ROOT, run=None, *, bridge=None):
 
     @app.get("/api/sessions")
     async def sessions():
-        return [chat.describe(row) for row in store.all("sessions")]
+        return [chat.describe(row, sent) for row, sent in store.sessions() if not row.get("deleted")]
+
+    @app.post("/api/sessions/preview")
+    async def preview(body: Session):
+        return chat.create(**body.model_dump(exclude_none=True), preview=True)
 
     @app.post("/api/sessions")
     async def create(body: Session):
-        return chat.create(body.title, body.context.model_dump(exclude_none=True) if body.context else None,
-                           model_id=body.model_id, role=body.role, agent_id=body.agent_id)
+        return chat.create(**body.model_dump(exclude_none=True))
+
+    @app.post("/api/sessions/{key}/status")
+    async def session_status(key: Key, body: SessionStatus):
+        return chat.change_status(key, body.action, body.epoch)
 
     @app.post("/api/sessions/{key}/turns")
     async def send(key: Key, body: Turn):
@@ -242,6 +263,17 @@ def create_app(root=ROOT, run=None, *, bridge=None):
     def advance(key: Key, body: Input):
         return paper.advance(store, key)
 
+    app.state.simulation = simulation
+    minute_service.register(app, simulation)
+    app.state.routines = scheduled
+    routines.register(app, scheduled)
+    minute_strategies.register(app, store)
+    minute_validation.register(app, store)
+    app.state.viewpoints = decisions
+    viewpoints.register(app, decisions)
+    sources.register(app, chat)
+    analysis.register(app, chat)
+    calendar_view.register(app, store)
     dashboard.register(app, chat)
     validation.register(app, store)
     lab.register(app, store)

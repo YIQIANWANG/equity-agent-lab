@@ -212,7 +212,7 @@ class ChainTests(ServiceCase):
         chain = self.save(relations=[dict(self.link, thesis_id=thesis["id"])])
         session = self.api.post("/api/sessions", json=dict(title="复核影响",
                                 context=dict(kind="chain", id=chain["id"]))).json()
-        self.assertEqual(session["role"], "stock")
+        self.assertEqual(session["role"], "chat")
         updated = self.api.post("/api/theses", json=dict(body, request_id=str(uuid4()),
                                 previous_id=thesis["id"], hypothesis="新版论点正文")).json()
         self.save(previous_id=chain["id"], request_id=str(uuid4()), scope="新版产业链",

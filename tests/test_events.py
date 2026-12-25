@@ -292,7 +292,7 @@ class EventTests(ServiceCase):
         outcome = self.save(catalyst_id=plan["id"])
         report = self.post(BRIEFS, self.batch(outcome))["report"]
         session = self.post("/api/sessions", dict(title="订单复核", context=dict(kind="brief", id=report["id"])))
-        self.assertEqual(session["role"], "stock")
+        self.assertEqual(session["role"], "chat")
         original = context.prompt(self.store, session["context"], "复核")
         later = self.save(kind="opposition", text="下一期出现退单")
         self.post(BRIEFS, self.batch(later))
