@@ -115,7 +115,19 @@ class Scheduler:
         if row["rev"] != rev or row["status"] != "failed":
             raise Conflict("只有最新失败记录可以重试")
         job = self.store.get("jobs", row["job_id"])
-        row = self.update(row, status="running", error=None, attempt=row["attempt"] + 1)
+        if row.get("model_id") and row["model_id"] not in self.chat.catalog.routes:
+            raise Conflict("原分析模型已停用或移除，请核对任务模型后发起新执行")
+        sid = row["session_id"]
+        if sid:
+            session = self.store.get("sessions", sid)
+            stream = self.chat.streams.get(sid)
+            if session.get("owner", "web") != "web" or (stream and (stream.active or stream.pending)):
+                raise Conflict("原会话正在使用中，请先结束对话或交还工作台控制权")
+            # Only an explicit retry can replace a hidden session. Keep the run's
+            # original screening result and model even if the job has been rebound.
+            if session.get("archived") or session.get("deleted"):
+                sid = None
+        row = self.update(row, status="running", error=None, attempt=row["attempt"] + 1, session_id=sid)
         return self.submit(job, row)
 
     async def work(self, job, row):

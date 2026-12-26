@@ -6,7 +6,7 @@ from pydantic import Field, StrictBool
 from ..backtest.data import fingerprint
 from . import reviews, store as records
 from .store import Conflict
-from .theses import Input, Key
+from .theses import Input, Key, require_active
 
 
 class Preview(Input):
@@ -26,13 +26,15 @@ def latest(store, thesis):
         return next((r["id"] for r in store.all("reviews") if r.get("thesis_id")==thesis), None)
 
 
-def _preview(panel, key, body):
+def _preview(panel, key, body, *, replay=False):
     chat = panel.chat
     chat.check(key,"web",body.epoch)
     saved = chat.store.get("archives",body.task_id)
     if saved["session_id"] != key or not saved["saved"].get("thesis"):
         raise Conflict("请从该会话已归档的论点版本发起评审")
     thesis = saved["saved"]["thesis"]
+    if not replay:
+        require_active(chat.store, thesis)
     route = chat.catalog.resolve(body.model_id or chat.catalog.defaults.get("stock"))
     result = dict(thesis_id=thesis, material=reviews._material(chat.store,thesis,records.now()),
                   model=dict(id=route.id,provider=route.provider,model=route.model),
@@ -50,12 +52,12 @@ def register(app,panel):
     async def launch(key:str,body:Launch):
         if not body.authorized:
             raise ValueError("请核对评审材料、模型与五次调用上限后授权")
-        plan = _preview(panel,key,body)
+        request = fingerprint(["review-task",key,body.task_id,body.request_id])
+        prior = panel.store.find("reviews", fingerprint(["review",request]))
+        plan = _preview(panel,key,body,replay=prior is not None)
         if plan["approval"] != body.approval:
             raise Conflict("材料或模型变化，请重新预览")
-        request = fingerprint(["review-task",key,body.task_id,body.request_id])
-        old = fingerprint(["review",request])
-        if plan["existing"] and not panel.store.find("reviews",old):
+        if plan["existing"] and not prior:
             raise Conflict("该归档已有评审，请打开原评审。重新发起请在评审页单独授权")
         result = panel.start(reviews.Start(request_id=request,authorized=True,
                              thesis_id=plan["thesis_id"],model_id=plan["model"]["id"]))

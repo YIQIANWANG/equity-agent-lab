@@ -1,0 +1,8 @@
+button.delete-research {
+  display: inline-flex; align-items: center; justify-content: center;
+  padding: 0; width: 32px; height: 32px; flex: none; border-radius: 8px;
+  background: transparent; color: #65777a; border: 0;
+}
+button.delete-research svg { width: 16px; height: 16px; color: inherit; }
+button.delete-research:is(:hover, :focus-visible):not(:disabled) { background: #fff0ec; color: #ab3524; }
+.delete-error { color: #ab3524; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }

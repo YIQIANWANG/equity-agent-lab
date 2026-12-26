@@ -155,14 +155,23 @@ def get_thesis(store, key):
     return _public(store.get("theses", key))
 
 
+def require_active(store, key):
+    row = get_thesis(store, key)
+    if store.find("deleted_theses", row["series_id"]):
+        raise Conflict("论点已删除，请刷新列表")
+    return row
+
+
 def _save(store, body):
     if not body.authorized:
         raise ValueError("请先人工核对论点、证据和复核计划")
-    previous = get_thesis(store, body.previous_id) if body.previous_id else None
+    previous = require_active(store, body.previous_id) if body.previous_id else None
     if previous:
         series, version = previous["series_id"], previous["version"] + 1
     else:
         series, version = fingerprint(["thesis-series", body.request_id]), 1
+    if store.find("deleted_theses", series):
+        raise Conflict("论点已删除，无法重放原请求")
     key = _key(series, version)
     data = body.model_dump(exclude={"request_id", "authorized"})
     # Preserve pre-M36 digests on retries, without changing old stored versions.
@@ -196,6 +205,8 @@ def _save(store, body):
         saved = _local(stamp)
         if saved < at or saved.date() != at.date():
             raise Conflict("保存时已跨日或系统时间变化，请重新核对日期")
+        if store.find("deleted_theses", series):
+            raise Conflict("论点已删除，无法保存修订")
         origin = previous["origin"] if previous else _source(store, body.origin, saved)[1]
         values = dict(data, origin=origin, updated=stamp)
         return dict(values, digest=fingerprint(values))
@@ -209,10 +220,14 @@ def _save(store, body):
         raise
 
 
-def visible_theses(store, at, cutoff):
+def visible_theses(store, at, cutoff, *, historical=False):
     # Never reconstruct an earlier judgment from today's watch or a later report.
     items = []
+    removed = {r["id"] for r in store.all("deleted_theses")
+               if not historical or _local(r["updated"]).date() <= cutoff}
     for row in store.all("theses"):
+        if row["series_id"] in removed:
+            continue
         saved = _local(row["updated"])
         if saved <= at and saved.date() <= cutoff:
             items.append(_public(row))
@@ -235,4 +250,4 @@ def register(app, store):
         cutoff = _day(as_of) if as_of is not None else at.date()
         if cutoff > at.date():
             raise ValueError("回看日期不能晚于上海今天")
-        return dict(today=at.date().isoformat(), as_of=cutoff.isoformat(), items=visible_theses(store, at, cutoff))
+        return dict(today=at.date().isoformat(), as_of=cutoff.isoformat(), items=visible_theses(store, at, cutoff, historical=as_of is not None))

@@ -31,12 +31,17 @@ PLANS = {
 def _snapshot(message):
     # Only a standalone quote request may bypass semantic routing and restrict MCP.
     # In particular, “这只股票” is not a restriction and a historical quote needs bars.
-    request = re.sub(r"[，,。 ]*(?:不要|不用|无需)(?:做)?(?:任何)?(?:分析|解读|展开)[。！ ]*$", "", message)
+    no_analysis = r"(?:请)?(?:不要|不用|无需|不必|别|勿)(?:做)?(?:任何)?(?:分析|解读|展开)"
+    request = re.sub(r"^" + no_analysis + r"[，,。 ]*", "", message)
+    request = re.sub(r"[，,。 ]*" + no_analysis + r"[。！ ]*$", "", request)
     if not re.search(r"(?:报价|行情|快照|现价|最新价|股价|多少钱)\s*"
                      r"(?:(?:是|为)?多少(?:钱)?|[沪深]?(?:sh|sz)?\d{6}(?:\.(?:sh|sz))?)?[?？。！ ]*$",
                      request, re.I):
         return False
-    if (re.search(r"历史|过去|最近|去年|昨日|昨天|上周|上月|上个|未来|预测|走势|趋势|日线|分钟|近.{0,4}[天周月年]|复权|\d{4}[-年]"
+    if (re.search(r"历史|过去|最近|去年|昨日|昨天|上周|上月|上个|未来|预测|走势|趋势|日线|分钟|近.{0,4}[天周月年]|复权"
+                  r"|前天|前日|前一|上一|此前|当时|之前|明天|明日|[日天周月年]前|[年月周][初末底]|小时[前后]"
+                  r"|\d{1,2}[:：./-]\d{1,2}|(?:19|20)\d{6}"
+                  r"|[0-9零一二三四五六七八九十几两]\s*(?:[年月点]|日(?!内)|个?交易日)"
                   r"|不要?只|不仅|除了|别只|和|以及|同时|再|对比|比较|分析|研究|解释|原因|为什么"
                   r"|公告|新闻|基本面|技术面|回测|预览|策略|提醒|跟踪|监控|定时|[,，、；;\n]", request)
             or dispatch.specialist_request(request)):

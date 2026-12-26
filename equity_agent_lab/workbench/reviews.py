@@ -10,7 +10,7 @@ from ..backtest.data import fingerprint
 from . import models, review_evidence as evidence, store as records
 from .reports import check_research_text
 from .store import Conflict
-from .theses import Input, Key, Note, _local, get_thesis
+from .theses import Input, Key, Note, _local, get_thesis, require_active
 
 
 class Start(Input):
@@ -64,6 +64,7 @@ def _save(store, key, prior=None, **changes):
         data = dict(prior or {}, **changes, id=key, rev=rev + 1, updated=stamp)
         data.pop("digest", None)
         if not prior:
+            require_active(store, data["thesis_id"])
             packet = _material(store, data["thesis_id"], stamp)
             data.update(started_at=stamp, title=packet["title"], version=packet["version"],
                         material_digest=fingerprint(packet))

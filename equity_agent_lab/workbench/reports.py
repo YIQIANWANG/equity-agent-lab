@@ -230,7 +230,7 @@ def _purge_plan(store, ids):
     if len(selected) != len(ids):
         raise ValueError("请勿重复选择文档")
     rows = store.snapshot("reports", "report_status", "sessions", "archives", "theses",
-                          "viewpoints", "deadlines", "routine_runs")
+                          "viewpoints", "deadlines", "routine_runs", "deleted_theses")
     versions = {r["id"]: r for r in rows["reports"]}
     status = {r["id"]: r for r in rows["report_status"] if r["deleted"] and not r.get("purged")}
     if not (selected <= versions.keys() and selected <= status.keys()):
@@ -243,8 +243,9 @@ def _purge_plan(store, ids):
         if key in versions:
             reasons.setdefault(versions[key]["series_id"], reason)
 
+    retired = {r["id"] for r in rows["deleted_theses"]}
     for row in rows["theses"]:
-        if row["origin"]["kind"] == "report":
+        if row.get("series_id") not in retired and row["origin"]["kind"] == "report":
             retain(row["origin"]["id"], "已关联手动论点")
     for kind, reason in (("viewpoints", "已关联论点分析"), ("deadlines", "已关联事件日历")):
         for row in rows[kind]:

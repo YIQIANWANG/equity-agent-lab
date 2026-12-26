@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
 from .chat import Chat
-from . import agents, tasks, archive, task_reviews, followup
+from . import agents, tasks, archive, task_reviews, followup, removals
 from . import (analysis, sources, calendar_view, chains, dashboard, desktop, events, jobs, lab, models, paper, pools, reports, retrospectives, reviews,
                minute_service, minute_strategies, minute_validation, routines, stock_research, theses, validation, viewpoints, watch)
 from .store import Conflict, Store
@@ -271,6 +271,7 @@ def create_app(root=ROOT, run=None, *, bridge=None):
     sources.register(app, chat)
     analysis.register(app, chat)
     calendar_view.register(app, store)
+    removals.register(app, decisions, panel)
     dashboard.register(app, chat)
     validation.register(app, store)
     lab.register(app, store)

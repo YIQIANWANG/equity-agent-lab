@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { ArrowUpRight, CalendarClock, Clock3, MessageCircle, Pause, Play, Plus, RefreshCw } from 'lucide-react'
-import { api, type ModelCatalog } from './api'
+import { api, modelLabel, type ModelCatalog } from './api'
 import { Routines } from './Routines'
 import './jobs.css'
 
@@ -30,7 +30,7 @@ function ModelField({ catalog, value, change, disabled }: {
       onChange={event => change(event.target.value)}>
       {!valid && <option value="" disabled>请选择可用模型</option>}
       {catalog.models.map(m => <option value={m.id} key={m.id}>
-        {m.model} · {m.mode === 'desktop' ? '桌面 GPT' : m.provider}
+        {modelLabel(m, catalog.models)}
       </option>)}
     </select>
   </div>
@@ -120,7 +120,7 @@ function Execution({ run, open, choose, retry, busy, catalog, analyze }: Links &
       {run.session_id && <button className="quiet" onClick={() => choose(run.session_id!)}><MessageCircle />打开会话</button>}
     </div>
     {analyze && <p>{model
-      ? '本次分析与重试使用 ' + model.model + ' · ' + (model.mode === 'desktop' ? '桌面 GPT' : model.provider)
+      ? '本次分析与重试使用 ' + modelLabel(model, catalog.models)
       : '原模型不可用，请为任务指定模型后发起新执行。'}</p>}
     {run.error && <p className="job-reason">{run.error}</p>}
     <details>

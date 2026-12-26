@@ -60,7 +60,10 @@ def _apply(chat, key, body, *, confirm):
         saved = archive["saved"]
         if archive["session_id"] != key or not saved.get("thesis") or not archive.get("symbol"):
             raise Conflict("须选择当前会话已归档的公司论点")
-        thesis = theses.get_thesis(tx, saved["thesis"])
+        prior = tx.find("followups", ref)
+        # Only a replay of a completed action may read a retired thesis.
+        load = theses.get_thesis if confirm and prior else theses.require_active
+        thesis = load(tx, saved["thesis"])
         symbol = parse_symbol(archive["symbol"]).canonical
         now = theses._local(records.now())
         if (thesis["origin"]["kind"] != "report" or thesis["origin"]["id"] != saved.get("report")
@@ -70,7 +73,6 @@ def _apply(chat, key, body, *, confirm):
         summary = [f"{symbol} · {thesis['title']} v{thesis['version']}", "跟踪理由 · " + thesis["hypothesis"],
                    "失效条件 · " + thesis["invalid_if"],
                    f"复核日 {thesis['review_on']} · " + ("已到期，待复核" if due else "未到复核日")]
-        prior = tx.find("followups", ref)
         if confirm and prior:
             if (prior["request"], prior["approval"]) != (request, body.approval):
                 raise Conflict("本任务已确认同类操作，请查看原记录")

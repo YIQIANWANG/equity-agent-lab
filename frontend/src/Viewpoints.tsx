@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { ArrowUpRight, ChevronDown, RefreshCw } from 'lucide-react'
 import { api } from './api'
+import { DeleteResearch } from './DeleteResearch'
 import type { Thesis } from './Theses'
 import './viewpoints.css'
 
@@ -23,7 +24,8 @@ const shanghai = new Intl.DateTimeFormat('sv-SE', {
 })
 const emptyFilters = { query: '', source: '', status: '', from: '', to: '' }
 
-function ThesisRecords({ index, rows, detail }: {
+function ThesisRecords({ index, rows, detail, deletion }: {
+  deletion: (row: Thesis | Viewpoint) => ReactNode
   index: ThesisIndex; rows: Viewpoint[]; detail: (row: Viewpoint, deleted: boolean) => ReactNode
 }) {
   const [filters, setFilters] = useState(emptyFilters)
@@ -42,7 +44,14 @@ function ThesisRecords({ index, rows, detail }: {
     b.row.updated.localeCompare(a.row.updated) || a.row.id.localeCompare(b.row.id))
   const documents = new Map(records.flatMap(({ source }) => source ? [[source.id, source] as const] : []))
   const statuses = new Set(records.map(r => r.status))
-  if (filters.status) statuses.add(filters.status)
+  const hasWatch = records.some(r => r.watch)
+  const invalidSource = filters.source === 'watch' ? !hasWatch : !!filters.source && !documents.has(filters.source)
+  const invalidStatus = !!filters.status && !statuses.has(filters.status)
+  useEffect(() => {
+    if (invalidSource || invalidStatus) setFilters(old => ({
+      ...old, source: invalidSource ? '' : old.source, status: invalidStatus ? '' : old.status,
+    }))
+  }, [invalidSource, invalidStatus])
   const query = filters.query.trim().toLowerCase()
   const invalid = !!filters.to && filters.from > filters.to
   const visible = records.filter(({ row, source, status, date, symbol, watch }) => {
@@ -63,7 +72,7 @@ function ThesisRecords({ index, rows, detail }: {
         {[...documents.values()].map(doc => <option key={doc.id} value={doc.id}>
           {doc.title} · v{doc.version} · {shanghai.format(new Date(doc.updated))}{doc.deleted && '（回收站）'}
         </option>)}
-        {records.some(r => r.watch) && <option value="watch">自选股记录</option>}
+        {hasWatch && <option value="watch">自选股记录</option>}
       </select></label>
       <label>论点状态<select aria-label="论点状态" value={filters.status}
         onChange={e => setFilters({ ...filters, status: e.target.value })}>
@@ -98,10 +107,13 @@ function ThesisRecords({ index, rows, detail }: {
                   {source.deleted && '（回收站）'}<ArrowUpRight /></a> : <span>文档不可用</span>}
               {source ? <time dateTime={source.updated}>{date}</time> : <span>—</span>}
               <div><span className="thesis-state" data-status={status}>{status}</span>{due && <small>{due}</small>}</div>
-              {'origin' in row ? <a href={'#theses/' + row.id}>查看详情</a>
-                : <button aria-expanded={open === row.id} onClick={() => setOpen(open === row.id ? '' : row.id)}>
-                  {open === row.id ? '收起详情' : '查看详情'}<ChevronDown />
-                </button>}
+              <div className="thesis-actions">
+                {'origin' in row ? <a href={'#theses/' + row.id}>查看详情</a>
+                  : <button aria-expanded={open === row.id} onClick={() => setOpen(open === row.id ? '' : row.id)}>
+                    {open === row.id ? '收起详情' : '查看详情'}<ChevronDown />
+                  </button>}
+                {deletion(row)}
+              </div>
             </div>
             {open === row.id && !('origin' in row) &&
               <div className="viewpoints">{detail(row, !source || !!source.deleted)}</div>}
@@ -170,12 +182,26 @@ export function Viewpoints({ token, report, index }: { token: string; report?: R
     }
   }
 
+  function deletion(row: Thesis | Viewpoint) {
+    return <DeleteResearch token={token} kind={'origin' in row ? 'thesis' : 'viewpoint'}
+      id={row.id} title={row.title} stamp={row.updated}
+      disabled={blocked || (!('origin' in row) && row.status === 'running')} onDeleted={() => {
+        fail('')
+        if ('origin' in row) index?.refresh()
+        else {
+          setRows(old => old?.filter(item => item.id !== row.id))
+          refresh(n => n + 1)
+        }
+      }} />
+  }
+
   function detail(row: Viewpoint, deleted: boolean) {
     const entries = Object.entries(row.opinions)
     const result = row.verdict
     return <article key={row.id} className={'viewpoint-' + row.status}>
       <div className="viewpoint-bar">
         <strong>{row.symbol}</strong><time>{row.start}</time>
+        {!index && deletion(row)}
       </div>
       {row.status === 'running' && <p role="status">评审进行中 · 已完成 {entries.length}/5</p>}
       {row.status === 'failed' && <div className="viewpoint-bar">
@@ -229,7 +255,7 @@ export function Viewpoints({ token, report, index }: { token: string; report?: R
     </form>}
     {(readError || error) && <p role="alert" className="problem">{readError || error}</p>}
     {!rows && !readError && <p role="status">正在读取观点…</p>}
-    {rows && (index ? <ThesisRecords index={index} rows={rows} detail={detail} />
+    {rows && (index ? <ThesisRecords index={index} rows={rows} detail={detail} deletion={deletion} />
       : rows.map(row => detail(row, !!report?.deleted)))}
   </section>
 }

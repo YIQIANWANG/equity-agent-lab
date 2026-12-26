@@ -9,7 +9,7 @@ from ..research import attribution
 from . import events, retrospective_paper, reviews, store as records
 from .reports import check_research_text
 from .store import Conflict
-from .theses import Day, Input, Key, Note, _day, _local, get_thesis, visible_theses
+from .theses import Day, Input, Key, Note, _day, _local, get_thesis, require_active, visible_theses
 
 
 class Compare(Input):
@@ -85,8 +85,10 @@ def _draft(store, thesis, at):
     basis = _basis(thesis, _latest(store, thesis, at))
     decisions, digest = _decisions(store, thesis, at)
     facts = []
-    for row in store.snapshot("events")["events"]:
-        if (row["thesis_id"] != thesis["id"] or row["kind"] == "catalyst"
+    rows = store.snapshot("events", "deleted_events")
+    deleted = {r["id"] for r in rows["deleted_events"]}
+    for row in rows["events"]:
+        if (row["id"] in deleted or row["thesis_id"] != thesis["id"] or row["kind"] == "catalyst"
                 or not _in_window(thesis, row["updated"], at)):
             continue
         event = events._checked("events", row)
@@ -184,6 +186,7 @@ def _save(store, body):
     if existing:
         return retry(existing)
     at = _local(records.now())
+    require_active(store, body.thesis_id)
     thesis = _thesis(store, body.thesis_id, at)
     _validate(thesis, body)
     if _decisions(store, thesis, at)[1] != body.draft_id:
@@ -199,6 +202,7 @@ def _save(store, body):
         saved = _local(stamp)
         if saved < at:
             raise Conflict("复盘期间系统时间回退，请重新核对")
+        require_active(store, body.thesis_id)
         current = _thesis(store, body.thesis_id, saved)
         decisions, digest = _decisions(store, current, saved)
         if digest != body.draft_id:
@@ -257,11 +261,13 @@ def register(app, store):
     @app.get("/api/retrospectives/draft/{key}")
     def draft(key: Key):
         at = _local(records.now())
+        require_active(store, key)
         return _draft(store, _thesis(store, key, at), at)
 
     @app.post("/api/retrospectives/preview")
     def preview(body: Compare):
         at = _local(records.now())
+        require_active(store, body.thesis_id)
         return _preview(store, _thesis(store, body.thesis_id, at), body, at)[0]
 
     @app.get("/api/retrospectives/{key}")

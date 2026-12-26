@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Activity, Check, CircleCheck, Clock3, Copy, Cpu, Plus, RefreshCw, Server, Terminal, Trash2 } from 'lucide-react'
-import { api, modelRoles as roles, type ModelCatalog, type ModelOption, type ModelRole, type Usage } from './api'
+import { api, modelLabel, modelRoles as roles, type ModelCatalog, type ModelOption, type ModelRole, type Usage } from './api'
 import { cacheCount, count, dollars, rate, UsageDetails } from './Usage'
 import './settings.css'
 
@@ -105,24 +105,24 @@ function ModelForm({ busy, save, close }: { busy: boolean; save: (values: object
   </form>
 }
 
-function ModelRow({ option, last, busy, act }: {
-  option: ModelOption; last?: LastCheck; busy: string; act: (method: 'models/test' | 'models/remove') => void
+function ModelRow({ option, label, last, busy, act }: {
+  option: ModelOption; label: string; last?: LastCheck; busy: string; act: (method: 'models/test' | 'models/remove') => void
 }) {
   const { model, provider, source, mode, input_rate, output_rate } = option
   return <div className="model-row">
     <div>
-      <strong>{model}</strong>
+      <strong>{label}</strong>
       <p>{provider} · {mode === 'desktop' ? '桌面 GPT' : '独立 DSH'} · {sources[source]}</p>
       {input_rate != null && output_rate != null && <p>输入 / 输出单价　{input_rate} / {output_rate} 美元 / 百万 Token</p>}
     </div>
     <div className="settings-actions">
-      <button className="quiet" aria-label={'测试 ' + model} disabled={!!busy}
+      <button className="quiet" aria-label={'测试 ' + label} disabled={!!busy}
         onClick={() => {
           if (window.confirm('将向 ' + provider + ' / ' + model + ' 发送一条测试请求，可能产生费用。确认继续？')) act('models/test')
         }}>{busy === option.id ? '测试中…' : '测试连接'}</button>
-      {source === 'user' && <button className="icon" aria-label={'移除 ' + model} disabled={!!busy}
+      {source === 'user' && <button className="icon" aria-label={'移除 ' + label} disabled={!!busy}
         onClick={() => {
-          if (window.confirm('确定从工作台移除 ' + model + '？')) act('models/remove')
+          if (window.confirm('确定从工作台移除 ' + label + '？')) act('models/remove')
         }}><Trash2 /></button>}
     </div>
     <p className={'model-check ' + (!last ? '' : last.ok ? 'good' : 'bad')}>
@@ -138,13 +138,13 @@ function Defaults({ catalog, busy, save }: { catalog: ModelCatalog; busy: boolea
   const dirty = fields.some(key => catalog.defaults[key] !== defaults[key])
   return <section className="panel role-models">
     <h2>默认模型</h2>
-    <p>空白会话默认使用研究模型。多种用途可以共用同一型号，已有会话保持原绑定。</p>
+    <p>新对话默认使用研究模型，由投研助手分派任务。各用途可共用同一型号，已有会话保持原绑定。</p>
     {fields.map(key => <label key={key}>{roles[key]}
       <select aria-label={roles[key]} disabled={busy || !catalog.models.length} value={defaults[key] ?? ''}
         onChange={e => edit({ ...defaults, [key]: e.target.value })}>
         {!catalog.models.some(m => m.id === defaults[key]) &&
           <option disabled value={defaults[key] ?? ''}>{defaults[key] ? '模型不可用，请重新选择' : '未配置'}</option>}
-        {catalog.models.map(m => <option key={m.id} value={m.id}>{m.model} · {m.mode === 'desktop' ? '桌面 GPT' : m.provider}</option>)}
+        {catalog.models.map(m => <option key={m.id} value={m.id}>{modelLabel(m, catalog.models)}</option>)}
       </select>
     </label>)}
     <button className="primary action" disabled={busy || !dirty || !valid}
@@ -265,7 +265,7 @@ export function Settings({ token, catalog, connected, refresh }: Props) {
         {!catalog.models.length && !catalog.disabled && <div className="empty-block">
           <Cpu /><strong>尚未配置模型</strong><p>请先完成桌面 GPT 绑定或独立 DSH 配置，再重启后端。</p>
         </div>}
-        {catalog.models.map(m => <ModelRow key={m.id} option={m} last={health?.models[m.id]}
+        {catalog.models.map(m => <ModelRow key={m.id} option={m} label={modelLabel(m, catalog.models)} last={health?.models[m.id]}
           busy={busy || (catalog.disabled ? 'disabled' : '')} act={path => act(path, { id: m.id })} />)}
       </section>
       {catalog.models.length > 0 && !catalog.disabled &&

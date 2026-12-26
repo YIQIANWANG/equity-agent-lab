@@ -57,6 +57,26 @@ class Followup(ServiceCase):
     def confirm(self, body, code=200):
         return self.post(self.path + "/followup/confirm", body, code)
 
+    def test_deleted_thesis_blocks_pending_and_new_followups_but_preserves_receipts(self):
+        key = self.archive()["thesis"]
+        paper = self.authorize("paper", strategy_id=self.ids[0])
+        receipt = self.confirm(paper)
+        watch = self.authorize("watch")
+        job = self.authorize("job")
+        self.post(f"/api/research/thesis/{key}/delete",
+                  dict(confirmed=True, updated=self.store.get("theses", key)["updated"]))
+        self.confirm(watch, 409)
+        self.confirm(job, 409)
+        self.preview("watch", 409)
+        self.preview("job", 409)
+        self.preview("paper", 409, strategy_id=self.ids[0])
+        self.assertEqual(self.confirm(paper), receipt)
+        self.confirm(dict(paper, approval=watch["approval"]), 409)
+        self.assertFalse(self.store.all("watch"))
+        self.assertFalse(self.store.all("jobs"))
+        self.assertEqual(len(self.store.all("paper")), 1)
+        self.assertEqual(len(self.store.all("followups")), 1)
+
     def test_watch_paper_job_confirm_independently_and_never_execute(self):
         saved = self.archive()
         watch = self.authorize("watch")

@@ -18,6 +18,30 @@ class PlannedTasks(ServiceCase):
                 self.assertNotIn("财务",proposal["scope"])
         self.assertFalse(self.store.all("turns"))
 
+    def test_historical_dates_never_restrict_the_runner_to_current_quotes(self):
+        self.start()
+        scopes = []
+
+        async def run(message, resume, emit, approve):
+            scopes.append(emit.quote_only)
+            emit.activity(model=True)
+            emit("delta", "按时间核对")
+
+        self.app.state.chat.run = run
+        past = ["查询贵州茅台上一交易日的行情", "前天茅台的股价", "茅台三天前的行情",
+                "查贵州茅台2025/01/10的股价", "600519本月初的行情", "贵州茅台1月10日的股价",
+                "查贵州茅台20250110的股价", "600519 今天10:30的行情",
+                "查前一交易日的股价", "查茅台前五个交易日的行情"]
+        live = ["查询贵州茅台当前股价", "帮我查今天的实时行情 600519.SH", "请联网查600519最新价",
+                "600519日内实时股价", "请勿分析，只查贵州茅台现价", "只查茅台股价，请勿展开"]
+        for i, message in enumerate(past + live):
+            with self.subTest(message=message):
+                quote = message in live
+                self.api.post(self.path+"/turns", json=dict(request_id=str(i), message=message)).raise_for_status()
+                self.api.get(self.path+"/events").raise_for_status()
+                self.assertEqual(scopes[-1], quote)
+                self.assertEqual(tasks.plan(message)["kind"], "quote" if quote else "question")
+
     def test_duplicate_replay_and_safe_summary(self):
         self.start()
         activity=[]

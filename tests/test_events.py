@@ -59,6 +59,37 @@ class EventTests(ServiceCase):
         return self.post("/api/theses", dict(self.thesis, request_id=str(uuid4()), previous_id=self.key,
                                              hypothesis="后续修订的论点"))["id"]
 
+    def test_published_brief_keeps_its_evidence_after_removal(self):
+        plan = self.save(**self.plan)
+        outcome = self.save(kind="opposition", catalyst_id=plan["id"])
+        report = self.post(BRIEFS, self.batch(plan, outcome))["report"]
+        url = BRIEFS + "/" + report["id"]
+        response = self.api.get(url)
+        response.raise_for_status()
+        edition = response.json()
+        self.assertCountEqual([e["id"] for e in edition["events"]], [plan["id"], outcome["id"]])
+        self.clock.return_value = "2025-01-22T05:00:00+00:00"
+        self.post("/api/research/event/" + plan["id"] + "/delete", dict(confirmed=True, updated=plan["updated"]))
+        self.assertEqual(self.calendar()["items"], [outcome])
+        thesis = self.store.get("theses", self.key)
+        self.post("/api/research/thesis/" + self.key + "/delete", dict(confirmed=True, updated=thesis["updated"]))
+        self.assertEqual(self.calendar()["items"], [])
+        self.assertCountEqual(self.calendar(as_of="2025-01-20")["items"], [plan, outcome])
+        self.assertFalse(edition["thesis_removed"])
+        self.assertEqual(self.api.get(url).json(), dict(edition, thesis_removed=True))
+
+    def test_missing_prior_plan_cannot_reappear_in_a_new_brief_or_discussion(self):
+        plan = self.save(**self.plan)
+        self.post(BRIEFS, self.batch(plan))
+        item = self.save(kind="opposition", catalyst_id=plan["id"])
+        self.post("/api/research/event/" + plan["id"] + "/delete", dict(confirmed=True, updated=plan["updated"]))
+        stale = self.batch(item, prior_plan_ids=[plan["id"]])
+        self.assertEqual(self.api.post(BRIEFS, json=stale).status_code, 409)
+        report = self.post(BRIEFS, self.batch(item, prior_plan_ids=[]))["report"]
+        edition = self.api.get(BRIEFS + "/" + report["id"]).json()
+        self.assertEqual(edition["prior_plans"], [])
+        self.assertEqual(edition["events"], [item])
+
     def test_background_evidence_cannot_be_reposted_as_new_signal(self):
         evidence = {k: self.event[k] for k in ("text", "date", "source")}
         revised = self.post("/api/theses", dict(self.thesis, previous_id=self.key, request_id=str(uuid4()),

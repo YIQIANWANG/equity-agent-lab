@@ -66,6 +66,32 @@ class TaskReviews(ServiceCase):
     def start(self, body, code=200):
         return self.post(self.path + "/review/start", body, code)
 
+    def delete_thesis(self, key):
+        self.post(f"/api/research/thesis/{key}/delete",
+                  dict(confirmed=True, updated=self.store.get("theses", key)["updated"]))
+
+    def test_deleted_thesis_blocks_new_preview_and_pending_launch(self):
+        thesis = self.archive()
+        _, body = self.prepare()
+        self.delete_thesis(thesis)
+        self.post(self.path + "/review/preview", self.query, 409)
+        self.start(body, 409)
+        self.assertFalse(self.calls)
+        self.assertFalse(self.store.all("reviews"))
+
+    def test_deleted_thesis_preserves_only_the_original_review_receipt(self):
+        thesis = self.archive()
+        _, body = self.prepare()
+        receipt = self.start(body)
+        self.assertEqual(self.completed(receipt["id"])["status"], "ready")
+        self.delete_thesis(thesis)
+        self.assertEqual(self.start(body), receipt)
+        self.start(dict(body, approval="0" * 64), 409)
+        self.start(dict(body, request_id=str(uuid4())), 409)
+        self.post(self.path + "/review/preview", self.query, 409)
+        self.assertEqual(len(self.calls), 5)
+        self.assertEqual(len(self.store.all("reviews")), 1)
+
     def completed(self, key):
         deadline = time.monotonic() + 3
         while time.monotonic() < deadline:

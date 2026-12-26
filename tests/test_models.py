@@ -139,6 +139,37 @@ class Models(unittest.TestCase):
         self.assertEqual(self.calls, [])
         self.assertEqual(self.store.all("turns"), [])
 
+    def test_material_preview_keeps_source_when_default_model_disappears(self):
+        watch = self.post("watch", symbol="600001.SH", reason="新增产能", metrics=["price"], invalid_if="延期")
+        source = dict(kind="watch", id=watch["id"], rev=watch["rev"])
+        body = dict(title="讨论", context=source, auto_dispatch=True)
+        self.post("models/defaults", rev=0, defaults=dict(self.catalog["defaults"], stock=self.stock_id))
+        self.assertEqual(self.post("sessions/preview", **body)["model_id"], self.stock_id)
+        old = self.post("sessions", **body)
+        self.file.unlink()
+        self.app.state.chat.catalog = models.Catalog(self.store)
+
+        preview = self.post("sessions/preview", **body)
+        self.assertIsNone(preview["model_id"])
+        self.assertEqual(preview["role"], "stock")
+        self.assertEqual(preview["context"], old["context"])
+        self.post("sessions/preview", 409, **body, model_id=self.stock_id)
+        self.post("sessions", 409, **body)
+        self.send(old["id"], expected=409)
+        self.assertEqual(len(self.store.all("sessions")), 1)
+        self.assertFalse(self.calls)
+        chosen = self.post("sessions", **body, model_id=self.desktop_id)
+        self.assertEqual(chosen["model_id"], self.desktop_id)
+        self.assertEqual(chosen["context"], old["context"])
+        self.assertEqual(self.app.state.chat.catalog.defaults["stock"], self.stock_id)
+
+    def test_fixed_agent_backtest_error_points_to_strategy_shortcut(self):
+        legacy = self.post("sessions", title="财报", agent_id="financial-analysis")
+        error = self.post("sessions/" + legacy["id"] + "/turns", 400, request_id="one", message="回测已有策略")
+        self.assertIn("策略分析", error["detail"])
+        self.assertNotIn("模型", error["detail"])
+        self.assertFalse(self.calls)
+
     def test_promoted_user_model_preserves_prices_and_uses_new_limits(self):
         self.post("models/add", rev=0, model="gpt-extra", contextWindow=4096, maxTokens=500,
                   input_rate=3, output_rate=4)

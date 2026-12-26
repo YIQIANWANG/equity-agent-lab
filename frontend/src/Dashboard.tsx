@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import { ArrowUpRight, RefreshCw } from 'lucide-react'
+import { ArrowUpRight, ChevronDown, RefreshCw } from 'lucide-react'
 import type { Board } from './Watch'
-import { CalendarView } from './CalendarView'
+import { CalendarAgenda, useCalendar, type CalendarData } from './CalendarView'
 import { useResource } from './Results'
 import './dashboard.css'
 
@@ -49,16 +49,65 @@ function StrategyLeaders({token}: {token: string}) {
   </section>
 }
 
+function DailyAgenda({ today, items }: CalendarData) {
+  const [open, setOpen] = useState('')
+  // Use the server's Shanghai calendar day, independent of the browser time zone.
+  const date = new Date(today + 'T00:00:00Z')
+  const weekday = '日一二三四五六'[date.getUTCDay()]
+  const [year, month, day] = today.split('-')
+  date.setUTCDate(date.getUTCDate() + 7)
+  const end = date.toISOString().slice(0, 10)
+  const groups = [
+    { key: 'late', label: '已逾期', rows: items.filter(e => e.status === 'late') },
+    { key: 'today', label: '今日到期', rows: items.filter(e => e.status === 'today') },
+    { key: 'week', label: '未来 7 天', rows: items.filter(e => e.status === 'future' && e.date <= end) },
+  ]
+  const selected = groups.find(g => g.key === open)
+  return <section className="daily-agenda" aria-label="投研待办">
+    <div className="daily-summary">
+      <time dateTime={today}>
+        <strong>{day}</strong>
+        <span>星期{weekday}<small>{year} 年 {Number(month)} 月</small></span>
+      </time>
+      <div className="daily-counts">
+        {groups.map(({ key, rows, label }) => <button key={key} type="button" data-group={key} data-empty={rows.length ? undefined : true}
+          aria-expanded={open === key} aria-controls="daily-items" aria-label={label + '，' + rows.length + ' 项'}
+          onClick={() => setOpen(open === key ? '' : key)}>
+          <span>{label}<ChevronDown /></span>
+          <strong>{rows.length}</strong>
+        </button>)}
+      </div>
+      <svg className="daily-hills" viewBox="0 0 300 104" preserveAspectRatio="xMaxYMax slice" aria-hidden="true">
+        <circle cx="219" cy="35" r="16" fill="#edbf76" />
+        <path d="M0 93Q45 88 88 58T161 47T226 45T300 20V104H0Z" fill="#c7e6dd" />
+        <path d="M0 101Q65 99 91 74T153 59T216 68T300 39V104H0Z" fill="#a1d4c8" />
+        <path d="M0 102Q90 95 151 74T225 82T300 58V104H0Z" fill="#70b8a9" />
+        {Array.from({ length: 11 }, (_, i) =>
+          <path key={i} d="M0 97C74 106 91 53 158 83S248 62 300 68" transform={'translate(0 ' + (i * 3) + ')'}
+            stroke="#f7fffb" strokeWidth=".8" opacity=".6" fill="none" />)}
+      </svg>
+    </div>
+    <div id="daily-items" hidden={!selected}>
+      {selected && (selected.rows.length ? selected.rows.map(e =>
+        <a key={e.source + e.id} href={'#' + e.href}>
+          <time dateTime={e.date}>{e.date}</time><span>{e.title}</span><ArrowUpRight />
+        </a>) : <p>{open === 'week' ? '未来 7 天暂无到期事项' : open === 'today' ? '今天没有到期事项' : '没有逾期事项'}</p>)}
+    </div>
+  </section>
+}
+
 export function Dashboard({ token }: { token: string }) {
   const [revision, refresh] = useState(0)
+  const calendar = useCalendar(token, 'all', revision)
   return <div className="dashboard">
     <div className="page-heading"><h1>首页</h1>
       <button className="quiet" onClick={() => refresh(n => n + 1)}><RefreshCw />刷新</button>
     </div>
+    {!calendar.fallback && calendar.data && <DailyAgenda {...calendar.data} />}
     <div className="dash-grid rankings" key={revision}>
       <StockLeaders token={token} />
       <StrategyLeaders token={token} />
     </div>
-    <CalendarView token={token} scope="all" refreshKey={revision} />
+    <CalendarAgenda {...calendar} />
   </div>
 }

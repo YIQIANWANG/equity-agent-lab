@@ -9,6 +9,7 @@ from .theses import _day, _local
 
 
 _SOURCES = {
+    "deleted_theses": "已删除论点", "deleted_events": "已删除事件", "deleted_reminders": "已删除提醒",
     "theses": "投资论点", "events": "事件", "briefs": "事件简报", "reviews": "投研评审",
     "retrospectives": "判断复盘", "chains": "产业链", "reports": "研究报告", "report_status": "报告状态",
     "pools": "入池记录", "pool_closures": "出池记录", "pool_links": "入池关联",
@@ -93,6 +94,7 @@ def _judgments(view, due, changes, risks):
         if t["version"] > latest.get(t["series_id"], 0):
             latest[t["series_id"]] = t["version"]
     current = {t["id"] for t in versions.values() if t["version"] == latest[t["series_id"]]
+               and t["series_id"] not in view.data["deleted_theses"]
                and ("theses", theses._key(t["series_id"], t["version"] + 1)) not in view.skipped}
 
     def archive(row):
@@ -110,12 +112,14 @@ def _judgments(view, due, changes, risks):
             if row["judgment"] == "refuted" or row["execution"] in ("deviated", "unfilled"):
                 risks.append(item)
     for t in versions.values():
+        if t["series_id"] in view.data["deleted_theses"]:
+            continue
         if _local(t["updated"]).date() >= view.since:
             changes.append(_card("thesis", t, "新论点" if t["version"] == 1 else "论点修订",
                                  _title(t), _short(t["hypothesis"])))
         if ("retrospectives", retrospectives._key(t["id"])) in view.skipped:
             current.discard(t["id"])
-        if t["id"] not in current:
+        if t["id"] not in current or t["id"] in view.data["deleted_reminders"]:
             continue
         days = (view.at.date() - _day(t["review_on"])).days
         if days >= 0:
@@ -143,7 +147,10 @@ def _evidence(view, versions, current, changes, risks):
         text = f'{"计划日" if plan else "可得日"} {date} · {_short(item["text"])} · {_short(item["source"], 55)}'
         return item, _card("event", item, _EVENT[item["kind"]], _title(t), text, thesis_id=t["id"])
 
-    entries = list(view.validated("events", event))
+    # Keep original rows for resolving published briefs, omit deleted entries from current signals.
+    entries = [(item, card) for item, card in view.validated("events", event)
+               if item["id"] not in view.data["deleted_events"]
+               and versions[item["thesis_id"]]["series_id"] not in view.data["deleted_theses"]]
     resolved = {row["catalyst_id"] for row, _ in entries if row["catalyst_id"]}
     for item, card in entries:
         changes.append(card)

@@ -30,17 +30,17 @@
         }
       },
       {
-        "id": "preset-eal-financial-analysis",
+        "id": "preset-eal-industry-research",
         "name": "@deepseek-ai/dsh-agent-preset",
         "config": {
-          "id": "eal-financial-analysis",
+          "id": "eal-industry-research",
           "order": 301,
           "plugins": [
             {
               "id": "persona",
               "name": "@deepseek-ai/dsh-persona",
               "config": {
-                "prefix": "财务分析\n优先核对同一报告期的利润、现金流、资产负债结构和披露日期。区分累计值与单季值，说明合并范围、单位及可比基数。用 investing-company-research 核查差异，无法取得原件时列出待核对项目。\n当前是桌面独立任务。仅按已加载的项目 Skill 解读材料。工作台查询和归档请在工作台执行，工具未提供时明确说明，禁止编造结果。"
+                "prefix": "行业分析\n先界定市场边界和产业链环节，使用 investing-industry-research 检查供需、成本传导和市场份额。列出代表性公司的可比口径及缺失数据。避免用单一公司的财报推断整个行业。\n当前是桌面独立任务。仅按已加载的项目 Skill 解读材料。工作台查询和归档请在工作台执行，工具未提供时明确说明，禁止编造结果。"
               }
             },
             {
@@ -58,17 +58,17 @@
         }
       },
       {
-        "id": "preset-eal-industry-research",
+        "id": "preset-eal-financial-analysis",
         "name": "@deepseek-ai/dsh-agent-preset",
         "config": {
-          "id": "eal-industry-research",
+          "id": "eal-financial-analysis",
           "order": 302,
           "plugins": [
             {
               "id": "persona",
               "name": "@deepseek-ai/dsh-persona",
               "config": {
-                "prefix": "行业分析\n先界定市场边界和产业链环节，使用 investing-industry-research 检查供需、成本传导和市场份额。列出代表性公司的可比口径及缺失数据。避免用单一公司的财报推断整个行业。\n当前是桌面独立任务。仅按已加载的项目 Skill 解读材料。工作台查询和归档请在工作台执行，工具未提供时明确说明，禁止编造结果。"
+                "prefix": "财务分析\n优先核对同一报告期的利润、现金流、资产负债结构和披露日期。区分累计值与单季值，说明合并范围、单位及可比基数。用 investing-company-research 核查差异，无法取得原件时列出待核对项目。\n当前是桌面独立任务。仅按已加载的项目 Skill 解读材料。工作台查询和归档请在工作台执行，工具未提供时明确说明，禁止编造结果。"
               }
             },
             {
@@ -114,17 +114,17 @@
         }
       },
       {
-        "id": "preset-eal-equity-research",
+        "id": "preset-eal-valuation",
         "name": "@deepseek-ai/dsh-agent-preset",
         "config": {
-          "id": "eal-equity-research",
+          "id": "eal-valuation",
           "order": 304,
           "plugins": [
             {
               "id": "persona",
               "name": "@deepseek-ai/dsh-persona",
               "config": {
-                "prefix": "个股分析\n聚焦单家公司的经营表现、竞争力、近期催化因素和股价走势，解释哪些事实改变了公司判断。先核实标的和截止时间，按需核对财报与公告，区分披露、媒体说法和推断。列出关键反证和下次复核条件。估值倍数只作背景，未要求定价时不展开估值模型或推算目标价。\n当前是桌面独立任务。仅按已加载的项目 Skill 解读材料。工作台查询和归档请在工作台执行，工具未提供时明确说明，禁止编造结果。"
+                "prefix": "估值分析\n聚焦当前价格隐含的增长假设、合理价值区间和敏感性。单问估值指标时仅解释指标、日期和口径。需要定价时使用 investing-valuation 核对市值、币种、股本、盈利期和非经常项目。区分已核实的输入与情景假设，复用已有公司和财务证据，不重复撰写公司综述。缺少可核实的盈利或现金流时说明缺口，不给出目标价。\n当前是桌面独立任务。仅按已加载的项目 Skill 解读材料。工作台查询和归档请在工作台执行，工具未提供时明确说明，禁止编造结果。"
               }
             },
             {
@@ -142,17 +142,17 @@
         }
       },
       {
-        "id": "preset-eal-valuation",
+        "id": "preset-eal-equity-research",
         "name": "@deepseek-ai/dsh-agent-preset",
         "config": {
-          "id": "eal-valuation",
+          "id": "eal-equity-research",
           "order": 305,
           "plugins": [
             {
               "id": "persona",
               "name": "@deepseek-ai/dsh-persona",
               "config": {
-                "prefix": "估值分析\n聚焦当前价格隐含的增长假设、合理价值区间和敏感性。单问估值指标时仅解释指标、日期和口径。需要定价时使用 investing-valuation 核对市值、币种、股本、盈利期和非经常项目。区分已核实的输入与情景假设，复用已有公司和财务证据，不重复撰写公司综述。缺少可核实的盈利或现金流时说明缺口，不给出目标价。\n当前是桌面独立任务。仅按已加载的项目 Skill 解读材料。工作台查询和归档请在工作台执行，工具未提供时明确说明，禁止编造结果。"
+                "prefix": "个股分析\n聚焦单家公司的经营表现、竞争力、近期催化因素和股价走势，解释哪些事实改变了公司判断。先核实标的和截止时间，按需核对财报与公告，区分披露、媒体说法和推断。列出关键反证和下次复核条件。估值倍数只作背景，未要求定价时不展开估值模型或推算目标价。\n当前是桌面独立任务。仅按已加载的项目 Skill 解读材料。工作台查询和归档请在工作台执行，工具未提供时明确说明，禁止编造结果。"
               }
             },
             {

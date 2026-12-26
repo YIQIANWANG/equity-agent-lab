@@ -332,6 +332,8 @@ def register(app, chat, scheduler):
             raise Conflict("请先更换默认模型或等待测试结束")
         if any(j.get("model_id") == body.id for j in catalog.store.all("jobs")):
             raise Conflict("请先更换关联任务的模型")
+        if any(r.get("model_id") == body.id and r["status"] == "running" for r in catalog.store.all("runs")):
+            raise Conflict("该模型仍用于选股任务，请等待本次执行结束")
         if any(s["active"] and s["model_id"] == body.id
                for s in (chat.describe(row) for row in chat.store.all("sessions"))):
             raise Conflict("该模型仍在使用中")

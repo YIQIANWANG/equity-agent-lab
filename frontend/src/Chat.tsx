@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import {
-  Archive, ArrowUp, Bot, ChartCandlestick, Check, ChevronDown, CircleAlert, Cpu, FileChartColumn, SlidersHorizontal,
+  Archive, ArrowUp, Bot, ChartCandlestick, Check, CircleAlert, FileChartColumn,
   FlaskConical, LoaderCircle, Network, RotateCw, Scale,
   ShieldCheck, Square, Wrench, X,
 } from 'lucide-react'
@@ -10,22 +10,22 @@ import { ArchiveDialog } from './Reports'
 import { Materials } from './Materials'
 import { ResearchTask } from './ResearchTask'
 import { dollars, UsageDetails, UsageSummary } from './Usage'
-import { modelRoles, safeEvidenceUrl, type ModelRole, type ChatEvent, type Original } from './api'
+import { modelLabel, safeEvidenceUrl, type ChatEvent, type Original } from './api'
 
 const starters = [
-  { id: 'investment-assistant', icon: Bot, role: 'chat',
+  { id: 'investment-assistant', icon: Bot,
     text: '为贵州茅台（600519.SH）整理一份研究提纲，列出核心问题、待核假设和所需资料。' },
-  { id: 'financial-analysis', icon: FileChartColumn, role: 'chat',
-    text: '对比贵州茅台（600519.SH）最近两年年报的营收、净利润和净资产收益率。' },
-  { id: 'industry-research', icon: Network, role: 'chat',
+  { id: 'industry-research', icon: Network,
     text: '梳理白酒行业的竞争格局，说明渠道库存和终端需求如何影响企业定价。' },
-  { id: 'risk-review', icon: ShieldCheck, role: 'chat',
+  { id: 'financial-analysis', icon: FileChartColumn,
+    text: '对比贵州茅台（600519.SH）最近两年年报的营收、净利润和净资产收益率。' },
+  { id: 'risk-review', icon: ShieldCheck,
     text: '审视贵州茅台（600519.SH）的主要风险，列出反方证据和判断失效的条件。' },
-  { id: 'equity-research', icon: ChartCandlestick, role: 'stock',
-    text: '分析贵州茅台（600519.SH）近期的经营变化和股价走势，结合最新披露解释股价变动的主要驱动因素。请注明来源、时点和证据缺口。' },
-  { id: 'valuation', icon: Scale, role: 'chat',
+  { id: 'valuation', icon: Scale,
     text: '评估贵州茅台（600519.SH）的估值水平，说明估值方法、关键假设和敏感性。' },
-  { id: 'strategy-research', icon: FlaskConical, role: 'strategy',
+  { id: 'equity-research', icon: ChartCandlestick,
+    text: '分析贵州茅台（600519.SH）近期的经营变化和股价走势，结合最新披露解释股价变动的主要驱动因素。请注明来源、时点和证据缺口。' },
+  { id: 'strategy-research', icon: FlaskConical,
     text: '用已有策略 three-down v1 回测贵州茅台（600519.SH），区间为 2025-01-06 至 2025-02-28，核对成交和费用。' },
 ] as const
 
@@ -248,10 +248,10 @@ export function ChatView({ chat, open }: { chat: Chat; open: (id: string) => voi
   const { active, busy, connection, session, context, observing, agents, agent, legacyAgent } = chat
   const input = useRef<HTMLTextAreaElement>(null)
   const [archiveRevision, reloadArchive] = useState(0)
-  const [advanced, setAdvanced] = useState(false)
   const empty = !chat.rows.length && !active
   const locked = !!active || busy || observing || connection !== 'ready'
   const missingAgent = !agent && !legacyAgent
+  const models = chat.catalog?.models ?? []
   useEffect(() => {
     const field = input.current!
     field.style.height = 'auto'
@@ -297,16 +297,17 @@ export function ChatView({ chat, open }: { chat: Chat; open: (id: string) => voi
               }} />
             <div className="composer-bottom">
               <div className="chat-controls">
-                <select aria-label="模型用途" title="选择该用途的默认型号，投研助手按问题自动分派任务"
-                  disabled={locked} value={chat.role}
-                  onChange={e => chat.switchModel('', e.target.value as ModelRole)}>
-                  <option value="chat">{modelRoles.chat}</option>
-                  <option value="stock">{modelRoles.stock}</option>
-                  <option value="strategy">{modelRoles.strategy}</option>
-                  {chat.role === 'job' && <option value="job" disabled>任务模型</option>}
+                <select aria-label="对话模型" value={chat.model?.id ?? ''}
+                  title={chat.model ? modelLabel(chat.model, models) + (session ? ' · 切换型号将新建会话' : '') : '选择模型'}
+                  disabled={locked || !models.length}
+                  onChange={e => chat.switchModel(e.target.value)}>
+                  {!chat.model && <option value="" disabled>选择模型</option>}
+                  {models.map(m => <option key={m.id} value={m.id}>{modelLabel(m, models)}</option>)}
                 </select>
-                <button type="button" aria-expanded={advanced} aria-controls="chat-options"
-                  onClick={() => setAdvanced(v => !v)}><SlidersHorizontal />高级设置<ChevronDown /></button>
+                {!chat.autoDispatch && <span className="agent-binding" title="历史会话绑定的固定角色">
+                  <Bot aria-hidden="true" />固定角色
+                  <strong>{legacyAgent ? '原版投研助手' : agent?.label ?? '暂无可用角色'}</strong>
+                </span>}
               </div>
               <span className="hint">Shift + Enter 换行</span>
               {active
@@ -315,35 +316,17 @@ export function ChatView({ chat, open }: { chat: Chat; open: (id: string) => voi
                 : <button type="submit" className="send" aria-label="发送" title="发送"
                     disabled={locked || missingAgent || !chat.model || !chat.draft.trim()}><ArrowUp /></button>}
             </div>
-            <div id="chat-options" hidden={!advanced}>
-              <label>
-                <span><Cpu />对话模型</span>
-                <select aria-label="对话模型" title={session ? '切换型号将开启新会话' : '本次对话实际使用的型号'}
-                  value={chat.model?.id ?? ''}
-                  disabled={locked || !chat.catalog?.models.length}
-                  onChange={e => chat.switchModel(e.target.value)}>
-                  {!chat.model && <option value="" disabled>选择模型</option>}
-                  {chat.catalog?.models.map(m => <option key={m.id} value={m.id}>
-                    {m.model} · {m.mode === 'desktop' ? '桌面 GPT' : m.provider}
-                  </option>)}
-                </select>
-              </label>
-              <span className="agent-binding" aria-live="polite">
-                <Bot />{chat.autoDispatch ? '主 Agent' : '固定角色'}
-                <strong>{legacyAgent ? '原版投研助手' : agent?.label ?? '暂无可用角色'}</strong>
-              </span>
-            </div>
           </form>
           {empty && !session && !context && !observing && <div className="starters" role="group" aria-label="快捷研究">
             {agents?.items.map(({ id, label }) => {
               const starter = starters.find(item => item.id === id)
               if (!starter) return null
-              const { icon: Icon, text, role } = starter
+              const { icon: Icon, text } = starter
               const selected = (chat.preferredAgent ?? agents.default) === id
               return <button key={id} type="button" aria-pressed={selected} disabled={locked}
                 title={id === agents.default ? '自动分派 · ' + text
                   : selected ? '取消指定，按问题自动分派' : label + '本轮主答 · ' + text}
-                onClick={() => { chat.chooseStarter(id, role, text); input.current?.focus() }}>
+                onClick={() => { chat.chooseStarter(id, text); input.current?.focus() }}>
                 <Icon />{label}
               </button>
             })}

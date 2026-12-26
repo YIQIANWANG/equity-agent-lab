@@ -124,6 +124,19 @@ class Reviews(unittest.TestCase):
         self.assertNotIn("material", self.get("reviews")[0])
         self.assertNotIn("private-resume", str(self.store.all("reviews")))
 
+    def test_removing_a_manual_series_waits_for_reviews_of_earlier_versions(self):
+        self.pause = "bull"
+        path = self.launch()
+        self.assertTrue(self.waiting.wait(timeout=5))
+        revision = self.post("theses", **dict(self.thesis, previous_id=self.version["id"],
+                                              request_id=str(uuid4()), hypothesis="已改为比较两期收入"))
+        target = "research/thesis/" + revision["id"] + "/delete"
+        body = dict(confirmed=True, updated=revision["updated"])
+        self.post(target, 409, **body)
+        self.post(path + "/cancel")
+        self.post(target, **body)
+        self.post("reviews", 409, **dict(self.start, request_id=str(uuid4())))
+
     def test_request_deduplication_in_flight_and_when_ready(self):
         self.pause = "bull"
         gate = Barrier(8)

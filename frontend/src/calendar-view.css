@@ -67,9 +67,14 @@
 .agenda-range .agenda-filters { gap: 2px; flex-wrap: wrap; }
 .agenda-filters button { padding: 7px 10px; color: #52696f; }
 .agenda-filters [aria-pressed=true] { background: #e3f4ef; font-weight: 600; color: #076451; }
+.agenda-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center;
+  border-top: 1px solid #eff3f3;
+}
+.agenda-row .delete-error { grid-column: 1 / -1; padding: 0 6px 10px; }
 .agenda-items a {
   display: grid; grid-template-columns: auto minmax(0,1fr) auto auto; gap: 18px; align-items: center;
-  border-top: 1px solid #eff3f3; color: var(--ink); text-decoration: none; padding: 16px 6px;
+  color: var(--ink); text-decoration: none; padding: 16px 6px;
   overflow-wrap: anywhere; font-size: 14px;
 }
 .agenda-items a:hover { background: #f7fbfa; }

@@ -96,38 +96,23 @@ i { flex: none; background: #159376; width: 7px; height: 7px; border-radius: 50%
 .composer textarea::placeholder { color: #819195; }
 .composer-bottom { display: flex; align-items: center; gap: 14px; margin-top: 8px; }
 .composer { container-type: inline-size; }
-.chat-controls { display: flex; align-items: center; gap: 8px; min-width: 0; color: #455e60; font-size: 13px; }
-.chat-controls select, #chat-options select, .job-model select {
+.chat-controls { display: flex; align-items: center; gap: 14px; min-width: 0; font-size: 13px; }
+.job-model select {
   font: inherit; color: inherit; background: #f3f7f7; padding: 6px; border: 1px solid var(--line);
   border-radius: 7px; cursor: pointer; max-width: 100%; min-width: 0; text-overflow: ellipsis;
 }
-.chat-controls select { padding: 7px 8px; color: #076a5c; border-color: #cbe7df; background: #ebf7f4; font-weight: 550; }
-.chat-controls button { flex: none; padding: 7px 9px; gap: 6px; }
-.chat-controls button:hover, .chat-controls button[aria-expanded=true] { color: #076a5c; background: #f1f6f5; }
-.chat-controls .lucide, #chat-options .lucide { height: 16px; width: 16px; }
-.chat-controls [aria-expanded=true] svg:last-child { transform: rotate(180deg); }
-#chat-options:not([hidden]) {
-  display: grid; grid-template-columns: minmax(0,1fr) fit-content(40%); align-items: center; gap: 22px;
-  margin-top: 14px; padding: 14px 4px 0; border-top: 1px solid var(--line); font-size: 13px;
-}
-#chat-options label { display: grid; grid-template-columns: auto minmax(0,1fr); align-items: center; gap: 12px; }
-#chat-options label > span, .agent-binding { display: flex; align-items: center; gap: 7px; }
-#chat-options .lucide { color: var(--teal); }
-#chat-options select { width: 100%; padding: 9px 10px; background: white; border-color: #d2dfdc; }
-.agent-binding { color: #5c7276; white-space: nowrap; min-width: 0; }
-.agent-binding strong { color: var(--ink); font-weight: 550; white-space: normal; overflow-wrap: anywhere; }
-.composer select:disabled { cursor: default; color: #52676b; background: #f4f7f7; opacity: 1; }
-.composer select:focus-visible { outline: 2px solid #73c3b6; outline-offset: 1px; }
+.agent-binding { display: inline-flex; align-items: center; gap: 6px; color: #5c7276; white-space: nowrap; }
+.agent-binding .lucide { height: 16px; width: 16px; color: var(--teal); }
+.agent-binding strong { font-weight: 500; }
+.composer .hint { flex: none; }
 @container (max-width: 530px) {
   .composer-bottom { gap: 8px; }
-  .chat-controls { gap: 4px; font-size: 12px; }
-  .chat-controls button { padding: 7px 5px; gap: 4px; }
-  .chat-controls select { padding: 7px 3px; }
-  #chat-options:not([hidden]) { grid-template-columns: minmax(0,1fr); gap: 12px; padding-inline: 0; }
-  #chat-options label { grid-template-columns: minmax(0,1fr); gap: 7px; }
+  .composer-bottom .hint { display: none; }
+  .composer-bottom .send { margin-left: auto; }
+  .chat-controls { gap: 8px; font-size: 12px; }
 }
-@container (max-width: 310px) {
-  .chat-controls button svg:first-child { display: none; }
+@container (max-width: 410px) {
+  .chat-controls { flex-wrap: wrap; }
 }
 .turn-summary, .turn-usage { display: flex; align-items: center; gap: 6px 13px; flex-wrap: wrap; white-space: normal; }
 .turn-usage { min-width: 0; color: #576f74; font-size: 12px; font-variant-numeric: tabular-nums; }

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
-import { api, sessionPath, type ModelCatalog } from './api'
+import { api, modelLabel, sessionPath, type ModelCatalog } from './api'
 import { useResource } from './Results'
 import { Materials, type Material } from './Reviews'
 
@@ -74,15 +74,15 @@ function ReviewDialog({ token, sessionId, epoch, taskId, thesisId, close }: Prop
         <select aria-label="评审模型" disabled={busy || !catalog.models.length || catalog.disabled || !!preview?.existing}
           value={model ? model.id : ''} onChange={e => { consent(false); setPreview(undefined); choose(e.target.value) }}>
           <option value="" disabled>请选择可用模型</option>
-          {catalog.models.map(m => <option key={m.id} value={m.id}>{m.model} · {m.provider}</option>)}
+          {catalog.models.map(m => <option key={m.id} value={m.id}>{modelLabel(m, catalog.models)}</option>)}
         </select>
       </label>)}
       {catalog && !model && <p>请选择可用模型或检查<a href="#settings">模型与服务</a>。</p>}
       {model && !preview && !error && <p role="status">正在核对论点版本…</p>}
-      {preview && <>
+      {preview && model && catalog && <>
         <Materials item={preview.material} />
         <section className="archive-preview">
-          <strong>{preview.model.provider} / {preview.model.model} · 最多调用 {preview.limit} 次</strong>
+          <strong>{modelLabel(model, catalog.models)} · 最多调用 {preview.limit} 次</strong>
           <p>{preview.roles.join('、')}</p>
           <small>四个角色分别审阅以上材料，风险评审会收到独立意见及本地核对结果。可能产生费用。最终决定需另行确认。</small>
           {preview.existing ? <p role="status">已发起评审，可在「论点分析」中查看进度。</p>

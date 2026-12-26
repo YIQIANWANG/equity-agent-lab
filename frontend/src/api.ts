@@ -13,6 +13,14 @@ export type ModelCatalog = {
   models: ModelOption[]; defaults: Record<ModelRole, string | null>; rev: number
   desktop: boolean; disabled: boolean
 }
+export function modelLabel(option: ModelOption, models: ModelOption[]) {
+  const others = models.filter(m => m.model === option.model && m.id !== option.id)
+  if (!others.length) return option.model
+  const provider = option.model + ' · ' + option.provider
+  if (!others.some(m => m.provider === option.provider)) return provider
+  return provider + (option.mode === 'desktop' ? ' · 桌面 GPT' : ' · 独立 DSH')
+}
+
 export type TokenUsage = {
   input_tokens: number | null; output_tokens: number | null; uncached_input_tokens: number | null
   cache_read_tokens: number | null; cache_write_tokens: number | null

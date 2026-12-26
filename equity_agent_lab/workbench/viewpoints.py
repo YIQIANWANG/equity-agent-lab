@@ -34,7 +34,10 @@ def _cutoff(row, now):
 def _calendar(tx, row):
     key = row["id"]
     result = row["verdict"]
-    old = tx.find("deadlines", calendar_view.deadline_id("viewpoint", key))
+    deadline = calendar_view.deadline_id("viewpoint", key)
+    if tx.find("deleted_deadlines", deadline):
+        return
+    old = tx.find("deadlines", deadline)
     calendar_view.put_deadline(tx, "viewpoint", key, title=row["title"], symbol=row["symbol"],
                                report_id=row["report_id"], due_on=result["due_on"],
                                done=result["done"], rev=old["rev"] if old else 0,
@@ -72,6 +75,8 @@ class Viewpoints:
         if not body.authorized:
             raise ValueError("请先授权本次五方评审")
         key = retry or fingerprint(["viewpoints", body.request_id])
+        if self.store.find("deleted_viewpoints", key):
+            raise Conflict("该论点已删除，如需重新分析请发起新请求")
         old = self.store.find("viewpoints", key)
         if retry:
             if not old or old["status"] != "failed" or key in self.active:
@@ -101,6 +106,8 @@ class Viewpoints:
             raise Conflict("报告正在评审，请等待完成")
         with self.store.atomic() as tx:
             reports.get_active_report(tx, report["id"])
+            if tx.find("deleted_viewpoints", key):
+                raise Conflict("该论点已删除")
             row = tx.put("viewpoints", key, item, old["rev"] if old else 0)
         task = asyncio.create_task(self._run(row, report))
         self.active[key] = task

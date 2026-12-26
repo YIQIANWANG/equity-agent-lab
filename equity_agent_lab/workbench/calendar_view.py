@@ -47,18 +47,23 @@ def put_deadline(store, kind, source_id, *, title, due_on, report_id, symbol=Non
 def calendar(store, scope):
     at = _local(records.now())
     today = at.date().isoformat()
-    raw = store.snapshot("theses", "events", "retrospectives", "deadlines")
+    raw = store.snapshot("theses", "events", "retrospectives", "deadlines",
+                         "deleted_theses", "deleted_events", "deleted_reminders")
+    retired = {r["id"] for r in raw["deleted_theses"]}
+    dismissed = {r["id"] for r in raw["deleted_reminders"]}
+    removed = {r["id"] for r in raw["deleted_events"]}
     rows = []
 
-    def add(key, kind, title, detail, due, done, href, stock, research=True):
+    def add(row, source, kind, title, detail, due, done, href, stock, research=True):
         if (scope == "stock" and not stock) or (scope == "research" and not research):
             return
         status = "done" if done else "late" if due < today else "today" if due == today else "future"
-        rows.append(dict(id=key, kind=kind, title=title, detail=detail, date=due, status=status, href=href))
+        rows.append(dict(id=row["id"], updated=row["updated"], source=source, kind=kind,
+                         title=title, detail=detail, date=due, status=status, href=href))
 
     latest = {}
     for row in raw["theses"]:
-        if _local(row["updated"]) <= at:
+        if row["series_id"] not in retired and _local(row["updated"]) <= at:
             item = theses._public(row)
             previous = latest.get(item["series_id"])
             if previous is None or item["version"] > previous["version"]:
@@ -66,16 +71,18 @@ def calendar(store, scope):
     finished = retrospectives.completed_by_thesis(raw["retrospectives"], at, at.date())
     current = {t["id"]: t for t in latest.values()}
     for key, t in current.items():
+        if key in dismissed:
+            continue
         target = "retrospectives/" + finished[key] if key in finished else "events/" + key
-        add(key, "论点复核", t["title"], t["hypothesis"], t["review_on"], key in finished,
+        add(t, "review", "论点复核", t["title"], t["hypothesis"], t["review_on"], key in finished,
             target, t["origin"]["kind"] == "watch")
     items = [events._checked("events", r) for r in raw["events"]
-             if r["thesis_id"] in current and _local(r["updated"]) <= at]
+             if r["id"] not in removed and r["thesis_id"] in current and _local(r["updated"]) <= at]
     checked = {r["catalyst_id"] for r in items if r["catalyst_id"]}
     for event in items:
         t = current[event["thesis_id"]]
         plan = event["kind"] == "catalyst"
-        add(event["id"], "披露计划" if plan else "研究证据", event["text"], t["title"], event["date"],
+        add(event, "event", "披露计划" if plan else "研究证据", event["text"], t["title"], event["date"],
             not plan or event["id"] in checked, "events/item/" + event["id"], t["origin"]["kind"] == "watch")
     for row in raw["deadlines"]:
         if _local(row["updated"]) > at:
@@ -84,7 +91,7 @@ def calendar(store, scope):
         if row["id"] != deadline_id(data.kind, data.source_id) or row["digest"] != fingerprint(data.model_dump()):
             raise ValueError("日历记录与来源不一致")
         research = data.kind == "viewpoint"
-        add(row["id"], "观点复核" if research else "个股观察", data.title, data.detail, data.due_on,
+        add(row, "deadline", "观点复核" if research else "个股观察", data.title, data.detail, data.due_on,
             data.done, "reports/" + data.report_id, bool(data.symbol), research)
     rows.sort(key=lambda r: (r["status"] == "done", r["date"], r["id"]))
     return dict(today=today, items=rows)

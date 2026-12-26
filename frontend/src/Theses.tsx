@@ -4,6 +4,7 @@ import {
   Network, Pencil, Plus, Trash2, Users,
 } from 'lucide-react'
 import { api } from './api'
+import { DeleteResearch } from './DeleteResearch'
 import { Viewpoints, type ReportSource } from './Viewpoints'
 import './theses.css'
 
@@ -181,8 +182,8 @@ function Review({ due, asOf, completed, history }: {
   </span>
 }
 
-function Detail({ item, versions, asOf, history, choose, edit, discuss, completed }: {
-  item: Thesis; versions: Thesis[]; asOf: string; history: boolean; completed?: string
+function Detail({ token, item, versions, asOf, history, choose, edit, discuss, completed }: {
+  token: string; item: Thesis; versions: Thesis[]; asOf: string; history: boolean; completed?: string
   choose: (item: Thesis) => void; edit: () => void; discuss: Props['discuss']
 }) {
   const latest = versions[0].id === item.id
@@ -206,6 +207,10 @@ function Detail({ item, versions, asOf, history, choose, edit, discuss, complete
         <div><CalendarClock />{latest ? <Review due={item.review_on} asOf={asOf} completed={completed} history={history} />
           : 'v' + item.version + ' 记录的复核日 · ' + item.review_on}</div>
         {!history && <>
+          {latest && <DeleteResearch token={token} kind="thesis" id={item.id} title={item.title}
+            stamp={item.updated} onDeleted={() => {
+              if (location.hash === '#theses/' + item.id) location.hash = 'theses'
+            }} />}
           {latest && <button className="quiet" onClick={edit}><Pencil />修订论点</button>}
           <button className="quiet" onClick={() => { location.hash = 'reviews/new/' + item.id }}>
             <Users />发起评审
@@ -337,7 +342,7 @@ export function Theses({ token, route, discuss }: Props) {
             <small><Review due={row.review_on} asOf={data.as_of} completed={completed.get(row.id)} history={history} /></small>
           </button>)}
         </nav>
-        {item ? <Detail item={item} completed={completed.get(item.id)} versions={versions} asOf={data.as_of} history={history} choose={choose}
+        {item ? <Detail token={token} item={item} completed={completed.get(item.id)} versions={versions} asOf={data.as_of} history={history} choose={choose}
           edit={() => edit(item)} discuss={discuss} />
           : <p role="alert">{history ? '该论点在回看日期尚无可见版本。可从列表选择其他论点。' : '找不到此论点版本，请核对编号。'}</p>}
       </div>}

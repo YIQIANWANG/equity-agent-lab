@@ -9,11 +9,11 @@
     "records"
   ],
   "children": [
-    "financial-analysis",
     "industry-research",
+    "financial-analysis",
     "risk-review",
-    "equity-research",
     "valuation",
+    "equity-research",
     "strategy-research"
   ]
 }

@@ -8,7 +8,7 @@ from ..backtest.data import fingerprint
 from . import store as records
 from .reports import check_research_text
 from .store import Conflict
-from .theses import Evidence, Input, Key, _day, _local, get_thesis, visible_theses
+from .theses import Evidence, Input, Key, _day, _local, get_thesis, require_active, visible_theses
 
 
 class Event(Evidence):
@@ -21,6 +21,7 @@ class Event(Evidence):
 class Brief(Input):
     thesis_id: Key
     event_ids: list[Key]
+    prior_plan_ids: Optional[list[Key]] = None
     authorized: StrictBool
 
 
@@ -64,9 +65,21 @@ def _calendar(store, as_of):
     # Read references before their immutable targets, including at equal timestamps.
     completed = completed_by_thesis(store.all("retrospectives"), at, cutoff)
     reports = visible("briefs")
+    def removed(kind):
+        return {r["id"] for r in store.all(kind)
+                if as_of is None or _local(r["updated"]).date() <= cutoff}
+
+    dismissed = removed("deleted_reminders")
+    deleted = removed("deleted_events")
     items = visible("events")
     theses = [dict(_summary(t), retrospective_id=completed.get(t["id"]))
-              for t in visible_theses(store, at, cutoff)]
+              for t in visible_theses(store, at, cutoff, historical=as_of is not None)]
+    ids = {r["id"] for r in theses}
+    for t in theses:
+        if t["id"] in dismissed:
+            t["reminder_deleted"] = True
+    items = [e for e in items if e["thesis_id"] in ids and e["id"] not in deleted]
+    reports = [r for r in reports if r["thesis_id"] in ids]
     return dict(today=at.date().isoformat(), as_of=cutoff.isoformat(),
                 theses=theses, items=items, reports=reports)
 
@@ -92,9 +105,11 @@ def _check_event(body, thesis, items, today):
 
 
 def _timeline(store, thesis_id, at):
-    thesis = get_thesis(store, thesis_id)
+    thesis = require_active(store, thesis_id)
     reports = [_checked("briefs", r) for r in store.all("briefs") if r["thesis_id"] == thesis_id]
-    items = [_checked("events", r) for r in store.all("events") if r["thesis_id"] == thesis_id]
+    deleted = {r["id"] for r in store.all("deleted_events")}
+    items = [_checked("events", r) for r in store.all("events")
+             if r["thesis_id"] == thesis_id and r["id"] not in deleted]
     if thesis["id"] != thesis_id or any(_local(row["updated"]) > at for row in [thesis, *items, *reports]):
         raise Conflict("所选论点的记录尚不可见，请核对系统时间")
     return thesis, items, reports
@@ -123,7 +138,7 @@ def _save(store, body):
             return False, None
 
     kind = "events" if event else "briefs"
-    data = body.model_dump(exclude={"authorized"})
+    data = body.model_dump(exclude={"authorized", "prior_plan_ids"})
     key = _key(kind, data)
 
     def confirmed(stamp):
@@ -139,7 +154,14 @@ def _save(store, body):
             _check_event(body, thesis, items, now.date())
         else:
             _check_batch(body, items, reports)
-            data.update(version=len(reports) + 1, event_ids=sorted(body.event_ids))
+            pending = set(body.event_ids)
+            references = {e["catalyst_id"] for e in items if e["id"] in pending}
+            # Pin only plans still visible at publication. Calendar deletions cannot
+            # change a published brief, even when the referenced plan is older.
+            prior = sorted(e["id"] for e in items if e["id"] in references and e["id"] not in pending)
+            if body.prior_plan_ids is not None and sorted(body.prior_plan_ids) != prior:
+                raise Conflict("对应计划已变化，请刷新后重新预览")
+            data.update(version=len(reports) + 1, event_ids=sorted(pending), prior_plan_ids=prior)
         values = dict(data, updated=stamp)
         return dict(values, digest=fingerprint(values))
 
@@ -148,6 +170,9 @@ def _save(store, body):
     except Conflict:
         # The first response can be lost. Never return a later outcome or
         # silently change the interpretation of an already recorded fact.
+        require_active(store, body.thesis_id)
+        if event and store.find("deleted_events", key):
+            raise Conflict("本条事件已删除，请勿重复提交") from None
         existing = store.find(kind, key)
         if not existing or _local(existing["updated"]) > _local(records.now()):
             raise
@@ -172,6 +197,11 @@ def brief_context(store, key):
 
     items = [entry(ref) for ref in report["event_ids"]]
     prior = {e["catalyst_id"] for e in items if e["catalyst_id"]} - set(report["event_ids"])
+    if "prior_plan_ids" in report:
+        pinned = set(report["prior_plan_ids"])
+        if not pinned <= prior:
+            raise ValueError("简报引用的计划与事件不一致")
+        prior = pinned
     label = f'{thesis["title"]} · 论点 v{thesis["version"]} · 事件简报第 {report["version"]} 期'
     return label, dict(thesis=_summary(thesis), version=report["version"], updated=report["updated"],
                        events=items, prior_plans=[entry(ref) for ref in sorted(prior)])
@@ -181,6 +211,13 @@ def register(app, store):
     @app.get("/api/events")
     def calendar(as_of: Optional[str] = None):
         return _calendar(store, as_of)
+
+    @app.get("/api/events/reports/{key}")
+    def edition(key: Key):
+        # A published brief retains its original facts even after calendar deletion.
+        data = brief_context(store, key)[1]
+        removed = store.find("deleted_theses", data["thesis"]["series_id"]) is not None
+        return dict(data, thesis_removed=removed)
 
     @app.post("/api/events")
     def save(body: Event):

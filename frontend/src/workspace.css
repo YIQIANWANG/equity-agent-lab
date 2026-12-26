@@ -1,4 +1,9 @@
 .brand { justify-content: flex-start; }
+.side .brand:focus-visible {
+  outline: none;
+  text-decoration: underline 2px var(--teal);
+  text-underline-offset: 5px;
+}
 .menu { flex: none; margin-bottom: 20px; }
 .menu-groups { border-block: 1px solid var(--line); margin: 6px 0; padding: 6px 0; }
 .menu button {

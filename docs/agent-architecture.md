@@ -122,11 +122,11 @@ equity-agent-lab/
 ├── .agents/skills/                 两个项目 Skill 和六个独立的 investing-* Skill
 ├── agents/                         每个角色有 preset.yml 和 prompt.md
 │   ├── investment-assistant/        投研助手（主 Agent）
-│   ├── financial-analysis/          财务分析
 │   ├── industry-research/           行业分析
+│   ├── financial-analysis/          财务分析
 │   ├── risk-review/                 风险分析
-│   ├── equity-research/             个股分析
 │   ├── valuation/                   估值分析
+│   ├── equity-research/             个股分析
 │   └── strategy-research/           策略分析
 ├── integrations/dsh/               适配代码和可选预设包 equity-presets/
 └── data/dsh-home/                  工作台本机运行目录，Git 忽略
@@ -149,13 +149,13 @@ DSH 的[预设注册表](https://github.com/deepseek-ai/deepseek-harness/blob/ma
 
 | 目标 | 操作 | 验收方式 |
 | --- | --- | --- |
-| 在工作台新建研究对话（M26） | 投研助手默认自动分派，点击「投研助手」恢复自动模式。其余六个入口可指定本轮专业主答，高级设置允许调整型号 | 对照计划预览和任务进度，确认模型用途只选择型号、专业偏好仅对本轮生效，后续追问可切换角色 |
+| 在工作台新建研究对话（M26） | 投研助手默认自动分派，点击「投研助手」恢复自动模式。其余六个入口可指定本轮专业主答，输入框下方直接选择实际型号 | 对照计划预览和任务进度，确认入口不改变型号、专业偏好仅对本轮生效，后续追问可切换角色 |
 | 在 Desktop 新建独立任务（M26，可选） | 项目将共享定义打包为可安装的 DSH 插件，用户在桌面端[安装并启用](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/client/ui-plugin-manager/README.zh.md)后打开仓库根目录。在新任务首条消息前用模式选择器选择已注册的预设 | 在[设置 → Agent 预设 → 自定义](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/client/ui-agent-preset/README.zh.md)核对配置。验证首轮后预设绑定、换角色新建任务，以及插件未启用时的行为。保留用户原有默认预设 |
 | 用 Desktop 继续工作台已有会话（已有控制入口） | 按[桌面控制说明](../README.md#dsh-运行时和可选桌面扩展)接入控制 MCP，在工作台选择“交给桌面端” | 继续同一会话，由工作台执行研究工具。核对会话归属和历史，避免两个入口重复执行 |
 
 ### 分派和协作怎样运行
 
-[投研助手](../equity_agent_lab/workbench/dispatch.py) 是工作台自动会话的主 Agent，使用 [investment-assistant](../agents/investment-assistant/) 的角色定义。模型用途决定默认型号，`preferred_agent` 可指定本轮专业主答。投研助手本身从不充当协作者。
+[投研助手](../equity_agent_lab/workbench/dispatch.py) 是工作台自动会话的主 Agent，使用 [investment-assistant](../agents/investment-assistant/) 的角色定义。后台按讨论来源预选型号。会话采用用户确认发送时的实际型号，`preferred_agent` 可指定本轮专业主答。投研助手本身从不充当协作者。
 
 1. **预览。** 本地规则根据草稿和快捷偏好给出预计主答与协作者。此时不提交模型请求。发送后「任务进度」显示实际分工。
 2. **分派。** 常规问题由投研助手直接答复，明确的单项任务通常直达对应专业角色。纯行情和策略规则草稿使用限定流程。需要判断模糊意图或跨专业分工时，隔离请求加载投研助手提示词、本轮问题、关联材料类型、可选角色、指定偏好和最近一次成功问答的摘录。模型只能从投研助手及其 `children` 中选择角色，不能通过计划追加工具参数或子任务指令。计划无效或超时时，界面提示并改用本地匹配结果。

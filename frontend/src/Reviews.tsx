@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { ArrowLeft, ArrowUpRight, ChevronRight, MessageCircle, Plus, RefreshCw, ShieldCheck, Users } from 'lucide-react'
-import { api, type ModelCatalog } from './api'
+import { api, modelLabel, type ModelCatalog } from './api'
 import { useResource } from './Results'
 import { sides, type Thesis } from './Theses'
 import './reviews.css'
@@ -149,7 +149,7 @@ function Start({ token, catalog, connected, selected }: Access & { catalog: Mode
         disabled={!item || busy || !catalog.models.length || catalog.disabled || !!active}
         onChange={e => { choose(e.target.value); consent(false) }}>
         <option value="" disabled>请选择可用模型</option>
-        {catalog.models.map(m => <option key={m.id} value={m.id}>{m.model} · {m.mode === 'desktop' ? '桌面 GPT' : m.provider}</option>)}
+        {catalog.models.map(m => <option key={m.id} value={m.id}>{modelLabel(m, catalog.models)}</option>)}
       </select></label>
       {!route && <small>请选用已配置的模型，或检查<a href="#settings">模型与服务</a>。</small>}
     </div>
@@ -159,7 +159,7 @@ function Start({ token, catalog, connected, selected }: Access & { catalog: Mode
     </section>}
     <div className="panel review-stack">
       <p>多头、空头、行业和财务分别审阅同一版材料。风险评审还会收到四份意见和本地核对结果。仅使用本页材料，不另行查询数据。</p>
-      <small>五个角色使用同一模型{route && <strong> {route.provider} / {route.model}</strong>}，最多调用 5 次，可能计费。
+      <small>五个角色使用同一模型{route && <strong> {modelLabel(route, catalog.models)}</strong>}，最多调用 5 次，可能计费。
         评审记录保存在本机，DSH 可能保留会话历史。</small>
       {active ? <p>该版本已有评审。<a href={'#reviews/' + active.id}>查看本轮评审</a></p>
         : item && !evidence.length ? <p>该版本暂无证据，请在<a href={'#theses/' + item.id}>投资论点</a>中补充后再发起。</p>

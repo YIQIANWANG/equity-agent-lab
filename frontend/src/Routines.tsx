@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Clock3, Pause, Play, Plus, RefreshCw } from 'lucide-react'
-import { api, type ModelCatalog } from './api'
+import { api, modelLabel, type ModelCatalog } from './api'
 import { useResource } from './Results'
 
 const actions = { refresh: '更新数据', analyze: '重新分析', strategy: '运行策略' }
@@ -94,7 +94,7 @@ function CreateRoutine({token, catalog, strategies, cancel, done}: Props & {
         </select></label>}
         {action === 'analyze' && <label>分析方式<select aria-label="分析方式" value={modelId} onChange={e => model(e.target.value)}>
           <option value="">本地计算</option>
-          {catalog.models.map(m => <option key={m.id} value={m.id}>{m.model} · {m.provider}</option>)}
+          {catalog.models.map(m => <option key={m.id} value={m.id}>{modelLabel(m, catalog.models)}</option>)}
         </select></label>}
         {paid && <label>每日调用上限<input key={symbols.length} type="number" name="limit" required
           min={Math.max(1,symbols.length)} max={100} defaultValue={Math.max(1,symbols.length)} /></label>}
@@ -153,6 +153,7 @@ export function Routines({token, catalog}: Props) {
   const strategy = strategies?.find(s => row?.strategy_id === s.id)
   const model = catalog.models.find(m => m.id === row?.model_id)
   const unavailable = row?.authorized && !model
+  const modelName = model ? modelLabel(model, catalog.models) : '模型不可用'
   useEffect(() => {
     if (busy) return
     const controller = new AbortController()
@@ -175,7 +176,7 @@ export function Routines({token, catalog}: Props) {
   async function act(item: Routine, run: boolean) {
     if (busy) return
     if (item.authorized && (run || !item.enabled) && !window.confirm(
-      (run ? '执行一次' : '启用定时分析') + '将授权 ' + model?.model + ' 分析 ' + item.symbols.join('、') +
+      (run ? '执行一次' : '启用定时分析') + '将授权 ' + modelName + ' 分析 ' + item.symbols.join('、') +
       '，每日最多 ' + item.daily_limit + ' 次，可能产生费用。继续吗？')) return
     lock(true)
     fail('')
@@ -218,7 +219,7 @@ export function Routines({token, catalog}: Props) {
             <p>上海交易日 {times(row.frequency === 'hourly')} 执行。请保持本地服务运行，错过时只补当日最近时点。</p>
             <p>固定名单 · {row.symbols.join('、')}</p>
             {row.strategy_id && <p>{strategy ? version(strategy) : '日线策略 · ' + row.strategy_id.slice(0,10)}</p>}
-            {row.authorized && <p>{model?.model ?? '模型不可用'} · 手动与自动合计每日最多 {row.daily_limit} 次</p>}
+            {row.authorized && <p>{modelName} · 手动与自动合计每日最多 {row.daily_limit} 次</p>}
             {row.action === 'analyze' && !row.authorized && <p>本地计算，不调用模型。</p>}
             <div className="job-actions">
               <button className="quiet" disabled={busy || (!row.enabled && (unavailable || !!readError))} onClick={() => act(row,false)}>

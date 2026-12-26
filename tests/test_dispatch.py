@@ -52,7 +52,7 @@ class DispatchTests(ServiceCase):
     def test_shortcut_names_and_specialist_scope(self):
         roles = self.api.get("/api/agents").json()["items"]
         self.assertEqual([x["label"] for x in roles], [
-            "投研助手", "财务分析", "行业分析", "风险分析", "个股分析", "估值分析", "策略分析"])
+            "投研助手", "行业分析", "财务分析", "风险分析", "估值分析", "个股分析", "策略分析"])
         for query, label, kind in [
             ("整理这份财报和行业研究材料，形成研究提纲", "投研助手", "question"),
             ("整理这份研究报告", "投研助手", "question"),
@@ -304,7 +304,8 @@ class DispatchTests(ServiceCase):
     def test_explicit_no_tools_overrides_other_intents_and_fixed_roles(self):
         for index, message in enumerate(["禁止联网，帮我分析贵州茅台", "不要调用工具，解释策略是什么",
                                          "不要调用工具，解读我的跟踪计划", "不要使用工具，预览策略，连续下跌三天买入",
-                                         "不调用任何工具，只查600519现价"]):
+                                         "不调用任何工具，只查600519现价", "请勿联网，分析贵州茅台",
+                                         "请勿调用任何工具，对比行业", "请别再使用外部工具，解释策略"]):
             plan = self.api.post("/api/tasks/preview", json=dict(message=message)).json()
             self.assertEqual((plan["kind"], plan["tool_limit"]), ("question", 0))
             _, task = self.run_turn(message, str(index))

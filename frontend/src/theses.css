@@ -75,8 +75,8 @@
   .theses .empty-block .thesis-bar { justify-content: center; }
 }
 
-.thesis-back, .thesis-records a, .thesis-columns button { color: var(--teal); text-decoration: none; }
-.thesis-back:hover, .thesis-records a:hover, .thesis-columns button:hover { text-decoration: underline; }
+.thesis-back, .thesis-records a, .thesis-actions button[aria-expanded] { color: var(--teal); text-decoration: none; }
+.thesis-back:hover, .thesis-records a:hover, .thesis-actions button[aria-expanded]:hover { text-decoration: underline; }
 .thesis-records { display: grid; gap: 18px; grid-template-columns: minmax(0, 1fr); }
 .thesis-filters {
   display: grid; gap: 12px; align-items: end;
@@ -87,7 +87,7 @@
 .thesis-filters select { text-overflow: ellipsis; }
 .thesis-columns {
   display: grid; gap: 14px; align-items: center; padding: 15px 12px; line-height: 1.65;
-  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) 145px 105px 85px;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) 145px 105px 130px;
 }
 .thesis-column-head { background: #f2f6f5; border-radius: 8px; padding-block: 9px; color: #516669; font-size: 13px; }
 .thesis-record + .thesis-record { border-top: 1px solid var(--line); }
@@ -100,7 +100,11 @@
 .thesis-columns time { color: #496165; font-size: 13px; }
 .thesis-columns a svg { vertical-align: text-bottom; width: 15px; }
 .thesis-columns > :last-child { justify-self: end; }
-.thesis-columns button { gap: 4px; }
+.thesis-actions {
+  display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px 10px;
+}
+.thesis-actions button[aria-expanded] { gap: 4px; }
+.thesis-actions [role=alert] { flex-basis: 100%; }
 .thesis-columns [aria-expanded=true] svg { transform: rotate(180deg); }
 .thesis-state { background: #edf6f3; color: #12675c; font-weight: 550; padding: 3px 8px; font-size: 13px; border-radius: 6px; }
 .thesis-state:is([data-status="评审失败"], [data-status="复核逾期"], [data-status="验证未通过"], [data-status="待补证"]) {
@@ -109,7 +113,7 @@
 .thesis-record .viewpoints { margin-inline: 12px; }
 @container (max-width: 960px) {
   .thesis-filters { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .thesis-columns { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) 100px 98px 85px; }
+  .thesis-columns { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) 100px 98px 130px; }
 }
 @container (max-width: 740px) {
   .thesis-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }

@@ -85,8 +85,11 @@ class Chat:
                     archived=row.get("archived", False), active=stream.active if stream else None,
                     seq=len(stream.events) if stream else 0)
 
-    def choose(self, role, model_id=None):
+    def choose(self, role, model_id=None, *, preview=False):
         key = self.catalog.defaults[role] if model_id is None else model_id
+        # Material previews can open without a usable default. Never silently switch models.
+        if preview and model_id is None and key not in self.catalog.routes:
+            return None
         if key is None and (self.run or role != "job"):
             return None
         return self.catalog.resolve(key).id
@@ -125,7 +128,7 @@ class Chat:
             role = role or {"strategy": "strategy", "record": "strategy", "lab": "strategy",
                             "watch": "stock"}.get((context or {}).get("kind"), "chat")
             body = dict(title=title, context=context, role=role, agent_id=agent_id,
-                        auto_dispatch=auto_dispatch, model_id=self.choose(role, model_id))
+                        auto_dispatch=auto_dispatch, model_id=self.choose(role, model_id, preview=preview))
             if preview:
                 return self.describe(dict(body, id=""), False)
             if request_id:
@@ -187,7 +190,7 @@ class Chat:
             self.pool = RuntimePool()
         if (not automatic and tasks.plan(message)["kind"] == "strategy" and row.get("agent_id")
                 and "stock_backtest" not in agents.catalog()[row["agent_id"]]["tools"]):
-            raise ValueError("当前会话不支持策略验证，请新建会话并选择研究模型（通用）或策略模型")
+            raise ValueError("当前会话的角色不支持策略验证，请新建会话后选择「策略分析」或直接描述回测需求")
         content = prompt(self.store, row.get("context"), message)
         question = content
         methods = {}

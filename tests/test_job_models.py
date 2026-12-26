@@ -161,6 +161,103 @@ class JobModels(unittest.TestCase):
             self.assertEqual(item["estimated"], item["provider"] == "fixture")
             self.assertEqual(item["cost_usd"], 0.00032 if item["estimated"] else None)
 
+    def _retry_hidden_session(self, action):
+        task = self.create(model_id=self.other)
+        path = "jobs/" + task["id"]
+        self.fail_once = True
+        failed = self.finish(self.post(path + "/run", request_id="first")["id"])
+        self.assertEqual(failed["status"], "failed")
+        sid = failed["session_id"]
+        self.post("sessions/" + sid + "/status", action=action, epoch=1)
+        self.post(path + "/model", rev=task["rev"], model_id=self.pin)
+        store = self.app.state.store
+        hidden = store.get("sessions", sid)
+        self.assertEqual(len(store.all("sessions")), 1)
+        self.assertIsNone(self.finish(failed["id"])["session_id"])
+        retry = "jobs/runs/" + failed["id"] + "/retry"
+        self.post(retry, rev=failed["rev"])
+        self.post(retry, 409, rev=failed["rev"])
+        done = self.finish(failed["id"])
+        self.assertEqual((done["status"], done["attempt"]), ("succeeded", 2))
+        self.assertEqual(len(store.all("sessions")), 2)
+        self.assertEqual(store.get("sessions", sid), hidden)
+        self.assertNotEqual(done["session_id"], sid)
+        self.assertEqual(done["result_id"], failed["result_id"])
+        fresh = store.get("sessions", done["session_id"])
+        self.assertEqual((fresh["model_id"], fresh["role"], fresh["context"]["id"]),
+                         (self.other, "job", failed["result_id"]))
+        self.assertEqual(self.calls, [("fixture", "research")] * 2)
+        self.compute.assert_called_once()
+        self.publish.assert_called_once()
+
+    def test_retry_archived_session_keeps_archive_and_uses_original_result(self):
+        self._retry_hidden_session("archive")
+
+    def test_retry_deleted_session_does_not_revive_it(self):
+        self._retry_hidden_session("delete")
+
+    def test_retry_does_not_replace_an_active_or_desktop_session(self):
+        task = self.create(model_id=self.other)
+        self.fail_once = True
+        failed = self.finish(self.post("jobs/" + task["id"] + "/run", request_id="first")["id"])
+        retry = "jobs/runs/" + failed["id"] + "/retry"
+        sid = failed["session_id"]
+        chat = self.app.state.chat
+        self.api.portal.call(chat.transfer, sid, "desktop", 1)
+        self.post(retry, 409, rev=failed["rev"])
+        self.api.portal.call(chat.transfer, sid, "web", 2)
+        stream = self.api.portal.call(chat.session, sid)
+        stream.active = "user-turn"
+        try:
+            self.post(retry, 409, rev=failed["rev"])
+        finally:
+            stream.active = None
+        self.assertEqual(self.finish(failed["id"]), failed)
+        self.assertEqual(len(self.app.state.store.all("sessions")), 1)
+        self.assertEqual(self.calls, [("fixture", "research")])
+        self.post(retry, rev=failed["rev"])
+        self.assertEqual(self.finish(failed["id"])["session_id"], sid)
+
+    def _retry_during_model_removal(self, fail):
+        rev = self.post("models/add", model="gpt-retry", contextWindow=4096, maxTokens=512, rev=0)["rev"]
+        key = next(m["id"] for m in self.api.get("/api/models").json()["models"] if m["source"] == "user")
+        task = self.create(model_id=key)
+        path = "jobs/" + task["id"]
+        self.compute.side_effect = ValueError("screen failed")
+        failed = self.finish(self.post(path + "/run", request_id="first")["id"])
+        self.post(path + "/model", rev=task["rev"], model_id=self.pin)
+        waiting, release = Event(), Event()
+
+        def hold(*args):
+            waiting.set()
+            if not release.wait(5):
+                raise AssertionError("未释放任务")
+            return sample_screen(*args)
+
+        self.compute.side_effect = hold
+        self.fail_once = fail
+        retry = "jobs/runs/" + failed["id"] + "/retry"
+        self.post(retry, rev=failed["rev"])
+        try:
+            self.assertTrue(waiting.wait(3))
+            self.post("models/remove", 409, id=key, rev=rev)
+        finally:
+            release.set()
+        done = self.finish(failed["id"])
+        self.assertEqual(done["status"], "failed" if fail else "succeeded")
+        self.assertEqual(self.calls, [("openai", "gpt-retry")])
+        self.post("models/remove", id=key, rev=rev)
+        if fail:
+            self.post(retry, 409, rev=done["rev"])
+            self.assertEqual(self.finish(failed["id"]), done)
+            self.assertEqual(len(self.calls), 1)
+
+    def test_retry_protects_old_model_until_success(self):
+        self._retry_during_model_removal(False)
+
+    def test_retry_releases_old_model_on_failure_and_refuses_removed_route(self):
+        self._retry_during_model_removal(True)
+
     def test_retry_before_first_session_preserves_original_route(self):
         task = self.create(model_id=self.other)
         path = "jobs/" + task["id"]

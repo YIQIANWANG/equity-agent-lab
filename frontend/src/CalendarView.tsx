@@ -1,10 +1,12 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { ArrowUpRight, ChevronDown, ChevronLeft, ChevronRight, RefreshCw, X } from 'lucide-react'
 import { useResource } from './Results'
+import { DeleteResearch } from './DeleteResearch'
 import './calendar-view.css'
 
 const states = { late: '已逾期', today: '今日到期', future: '即将到期', done: '已完成' }
-type Entry = { id: string; kind: string; title: string; detail: string; date: string; status: keyof typeof states; href: string }
+type Entry = { id: string; updated: string; source: 'event' | 'review' | 'deadline'; kind: string; title: string; detail: string; date: string; status: keyof typeof states; href: string }
+export type CalendarData = { today: string; items: Entry[] }
 type Scope = 'stock' | 'research' | 'all'
 const weekdays = [...'一二三四五六日']
 const pad = (n: number) => String(n).padStart(2, '0')
@@ -190,13 +192,22 @@ export function CalendarPanel<T extends { date: string }>({
   </section>
 }
 
-export function CalendarView({ token, scope, refreshKey = 0 }: { token: string; scope: Scope; refreshKey?: number }) {
+export function useCalendar(token: string, scope: Scope, refreshKey = 0) {
   const [revision, refresh] = useState(0)
-  const {data, fallback} = useResource<{today: string; items: Entry[]}>('calendar?scope=' + scope, token, revision + refreshKey)
+  const result = useResource<CalendarData>('calendar?scope=' + scope, token, revision + refreshKey)
   useEffect(() => {
     const timer = setInterval(() => { if (!document.hidden) refresh(n => n + 1) }, 60000)
     return () => clearInterval(timer)
   }, [])
+  return { ...result, token, scope, reload: () => refresh(n => n + 1) }
+}
+
+export function CalendarView({ token, scope }: { token: string; scope: Scope }) {
+  const calendar = useCalendar(token, scope)
+  return <CalendarAgenda {...calendar} />
+}
+
+export function CalendarAgenda({ token, scope, data, fallback, reload }: ReturnType<typeof useCalendar>) {
   if (fallback || !data) return fallback
   const Heading = scope === 'all' ? 'h2' : 'h1'
   const groups = [{ key: '', name: '全部', rows: data.items }, ...Object.entries(states).map(([key, name]) =>
@@ -205,15 +216,19 @@ export function CalendarView({ token, scope, refreshKey = 0 }: { token: string; 
     header={<div className="agenda-bar">
       <Heading>事件日历</Heading>
       {scope === 'research' && <a href="#events/all">历史事件与简报<ArrowUpRight /></a>}
-      <button aria-label="刷新日历" title="刷新日历" onClick={() => refresh(n => n + 1)}><RefreshCw /></button>
+      <button aria-label="刷新日历" title="刷新日历" onClick={reload}><RefreshCw /></button>
     </div>}
     renderItems={shown => <div className="agenda-items">
-      {shown.map(item => <a key={item.kind + '-' + item.id} href={'#' + item.href}>
-        <time dateTime={item.date}>{item.date}</time>
-        <div><strong>{item.title}</strong>
-          <p>{item.kind}{item.detail && ' · ' + item.detail}</p>
-        </div>
-        <span data-status={item.status}>{states[item.status]}</span><ArrowUpRight />
-      </a>)}
+      {shown.map(item => <div className="agenda-row" key={item.source + '-' + item.id}>
+        <a href={'#' + item.href}>
+          <time dateTime={item.date}>{item.date}</time>
+          <div><strong>{item.title}</strong>
+            <p>{item.kind}{item.detail && ' · ' + item.detail}</p>
+          </div>
+          <span data-status={item.status}>{states[item.status]}</span><ArrowUpRight />
+        </a>
+        <DeleteResearch token={token} kind={item.source} id={item.id} stamp={item.updated}
+          title={item.date + ' · ' + item.kind + ' · ' + item.title} onDeleted={reload} />
+      </div>)}
     </div>} />
 }
