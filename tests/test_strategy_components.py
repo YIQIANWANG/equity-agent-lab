@@ -26,7 +26,7 @@ def components(**fields):
 
 class ComponentRules(unittest.TestCase):
     def setUp(self):
-        self.history = read_json(ROOT / "examples/backtest.json")
+        self.history = read_json(ROOT / "tests/fixtures/backtest.json")
         self.rows = self.history["data"]
 
     def test_canonical_components_are_detached_and_round_trip(self):
@@ -190,7 +190,7 @@ class ComponentRules(unittest.TestCase):
 class ComponentHoldout(unittest.TestCase):
     def setUp(self):
         self.plan = read_json(ROOT / "examples/screen.json")
-        self.data = read_json(ROOT / "examples/research.json")
+        self.data = read_json(ROOT / "tests/fixtures/research.json")
         self.members = [m["symbol"] for m in self.plan["universe"]["members"]]
 
     def evaluate(self, *strategies, **options):

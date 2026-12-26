@@ -10,10 +10,16 @@ from equity_agent_lab.backtest.data import fingerprint
 from equity_agent_lab.providers import read_json
 from equity_agent_lab.storage import save_backtest
 from equity_agent_lab.workbench.pool_links import options, resolve_link
-from equity_agent_lab.workbench.validation import SAMPLES
+from validation_fixture import SAMPLES, experiment, portfolio, single, validation_fixture
 
 
 class PoolLinks(ServiceCase):
+    def setUp(self):
+        super().setUp()
+        mock = validation_fixture()
+        mock.__enter__()
+        self.addCleanup(mock.__exit__, None, None, None)
+
     def post(self, path, **body):
         response = self.api.post(path, json=body)
         response.raise_for_status()
@@ -27,9 +33,8 @@ class PoolLinks(ServiceCase):
         return "/api/pools/" + item["id"]
 
     def test_selected_stocks_and_training_candidates_across_saved_runs(self):
-        record = self.post("/api/validation", source="sample", mode="portfolio", strategies=self.ids, save=True)
-        draft = dict(source="sample", strategies=self.ids, train_end="2025-01-17", end="2025-01-24",
-                     benchmark="000300.SH", extra_bps=10)
+        record = self.post("/api/validation", **portfolio(), strategies=self.ids, save=True)
+        draft = dict(experiment(), strategies=self.ids)
         preview = self.post("/api/lab/preflight", **draft)
         lab = self.post("/api/lab/lock", preflight_id=preview["id"], authorized=True, **draft)
         path = self.enter("600036.SH", self.ids[0])
@@ -46,7 +51,7 @@ class PoolLinks(ServiceCase):
             self.assertEqual({r["id"] for r in refs}, {record["id"], lab["id"]})
             for ref in refs:
                 self.assertEqual(set(ref), {"kind", "id", "label", "synthetic"})
-                self.assertTrue(ref["synthetic"])
+                self.assertFalse(ref["synthetic"])
                 self.assertIn(part, ref["label"])
                 if part == "仅训练":
                     self.assertNotIn("样本外", ref["label"])
@@ -57,7 +62,7 @@ class PoolLinks(ServiceCase):
             self.assertEqual(self.api.get(target + "/options").json(), [])
 
     def test_full_strategy_definition_and_record_boundaries(self):
-        record = self.post("/api/validation", source="sample", mode="single", strategies=self.ids[:1], save=True)
+        record = self.post("/api/validation", **single(), strategies=self.ids[:1], save=True)
         spec = self.api.get("/api/strategies").json()[0]
         entry = dict(symbol="600001.SH", strategy={k: spec[k] for k in ("id", "name", "version")},
                      strategy_sha256=fingerprint(spec))
@@ -65,7 +70,7 @@ class PoolLinks(ServiceCase):
         at = datetime.now(timezone.utc)
         ref = resolve_link(self.store, entry, "record", key, at)
         self.assertEqual(options(self.store, entry, at), [ref])
-        self.assertTrue(ref["synthetic"])
+        self.assertFalse(ref["synthetic"])
         for changed in (dict(entry, symbol="600036.SH"),
                         dict(entry, strategy_sha256=fingerprint(dict(spec, position_pct=33)))):
             self.assertEqual(options(self.store, changed, at), [])
@@ -88,16 +93,17 @@ class PoolLinks(ServiceCase):
         spec = self.api.get("/api/strategies").json()[0]
         observed = self.enter("600001.SH", spec.pop("id"))
         research = self.enter("600001.SH")
-        sample = read_json(SAMPLES / "backtest.json")
+        sample = dict(read_json(SAMPLES / "backtest.json"), source="tencent")
         directory = self.root / "results"
         other = run_backtest(dict(spec, position_pct=33), sample)
         private = run_backtest(dict(spec, name="sk-" + "private-fixture"), sample)
-        for result in (other, private):
+        legacy = run_backtest(spec, dict(sample, source="synthetic"))
+        for result in (other, private, legacy):
             save_backtest(result, directory)
         self.assertEqual(self.api.get(observed + "/options").json(), [])
         ref, = self.api.get(research + "/options").json()
         self.assertEqual(ref["id"], other["run_sha256"])
-        for target, result in ((observed, other), (research, private)):
+        for target, result in ((observed, other), (research, private), (research, legacy)):
             body = dict(kind="record", id=result["run_sha256"], authorized=True)
             response = self.api.post(target + "/links", json=body)
             self.assertEqual(response.status_code, 400)
@@ -122,7 +128,7 @@ class PoolLinks(ServiceCase):
             entry = dict(symbol=account["symbol"], strategy=None)
             self.assertEqual(options(self.store, entry, before), [])
             link = self.post(observed + "/links", **body)["item"]["links"][0]
-            self.assertTrue(link["synthetic"])
+            self.assertFalse(link["synthetic"])
             self.assertIn(settled["as_of"], link["label"])
             self.assertEqual(set(link), {"id", "kind", "label", "updated", "synthetic"})
             self.assertNotIn(str(settled["equity"]), str(link))

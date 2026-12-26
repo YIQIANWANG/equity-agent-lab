@@ -1,6 +1,6 @@
 {
   "id": "equity-research",
-  "label": "个股研究",
+  "label": "个股分析",
   "tools": [
     "stock_lookup",
     "stock_research",

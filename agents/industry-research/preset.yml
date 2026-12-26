@@ -1,6 +1,6 @@
 {
   "id": "industry-research",
-  "label": "行业研究",
+  "label": "行业分析",
   "tools": [
     "stock_lookup",
     "stock_research"

@@ -8,7 +8,7 @@ const titles = { research: '研究候选池', strategy: '策略观察池' }
 const targets = { record: '验证记录', lab: '实验结果', paper: '模拟账户' }
 type Pool = keyof typeof titles
 type Strategy = Version & { id: string }
-type Target = { kind: keyof typeof targets; id: string; label: string; synthetic: boolean }
+type Target = { kind: keyof typeof targets; id: string; label: string }
 type End = 'remove' | 'invalidate'
 type Entry = {
   id: string; pool: Pool; symbol: string; version: number; entered_at: string
@@ -24,7 +24,7 @@ type Controls = { token: string; cancel: () => void; saved: (id: string) => void
 const version = (s: Strategy) => s.name + ' · v' + s.version
 const state = (entry: Entry) => !entry.closed ? '在池' : entry.closed.action === 'remove' ? '已移出' : '已失效'
 const keyOf = (target: Target) => target.kind + '/' + target.id
-const targetName = (t: Target) => targets[t.kind] + (t.synthetic ? ' · 合成样本' : '') + ' · ' + t.label
+const targetName = (t: Target) => targets[t.kind] + ' · ' + t.label
 const shanghai = new Intl.DateTimeFormat('sv-SE', {
   timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit',
   hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',

@@ -3,6 +3,7 @@ import unittest
 from datetime import date, datetime
 from unittest.mock import patch
 
+import minute_fixture
 from equity_agent_lab import market
 from equity_agent_lab.backtest import intraday
 from equity_agent_lab.workbench import minute_feed, minute_paper as paper, minute_strategies, watch
@@ -25,7 +26,7 @@ class MinutePaper(unittest.TestCase):
             name="test", version=1, interval=1, fast=2, slow=5))
         self.body = dict(request_id="one", group="组合", strategy_id=self.spec["id"],
                          cash=1000000, authorized=True)
-        self.frames = minute_feed.sample(self.symbols, [1])[0][1]
+        self.frames = minute_fixture.sample(self.symbols, [1])[0][1]
         self.sessions = {date(2025, 1, d) for d in (6, 7, 8)}
         for target, name, effect in (
                 (market.common, "urlopen", AssertionError("offline")),

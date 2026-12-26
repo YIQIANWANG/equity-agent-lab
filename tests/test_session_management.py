@@ -70,6 +70,28 @@ class SessionManagement(ServiceCase):
         self.post(status=409, title="分析", request_id="create")
         self.assertTrue(self.store.latest_turn(key))
 
+    def test_deleting_one_session_invalidates_all_its_unsaved_materials(self):
+        async def answer(message, resume, emit, approve):
+            emit("delta", "仅用于回归验证")
+
+        chat = self.app.state.chat
+        chat.run = answer
+        first, second = ["/" + self.post(title=name)["id"] for name in ("甲", "乙")]
+        with patch("equity_agent_lab.workbench.chat.drafts.compose", return_value={"title": "待核"}):
+            for path in (first, second):
+                for turn, message in (("a", "帮我分析贵州茅台"), ("b", "预览策略，连续下跌三天买入")):
+                    self.post(path + "/turns", request_id=turn, message=message)
+                    self.api.get("/api/sessions" + path + "/events").raise_for_status()
+        self.assertEqual((len(chat.drafts), len(chat.experiments)), (2, 2))
+        self.post(first + "/status", action="delete")
+        for endpoint in ("events", "task", "materials"):
+            self.assertEqual(self.api.get("/api/sessions" + first + "/" + endpoint).status_code, 409)
+        self.assertEqual((len(chat.drafts), len(chat.experiments)), (1, 1))
+        items = self.api.get("/api/sessions" + second + "/materials").json()
+        self.assertTrue(any("draft" in item for item in items))
+        self.assertTrue(any("strategy" in item for item in items))
+        self.assertEqual(len(self.store.session_turns(first[1:])), 2)
+
     def test_desktop_and_live_turn_exclude_archive_or_delete(self):
         async def busy(*args):
             await asyncio.sleep(60)

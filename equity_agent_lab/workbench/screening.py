@@ -5,6 +5,7 @@ from typing import Optional
 from .. import market, storage
 from ..analysis.handoff import read_selection
 from ..periodic import runner
+from ..periodic.history import has_offline_inputs
 from ..research.plan import parse_plan
 
 
@@ -46,5 +47,7 @@ def compute(plan: dict, window_days: int, day: date) -> Optional[dict]:
 def publish(store, result):
     if result is None:
         return None
+    if has_offline_inputs(result):
+        raise ValueError("选股数据来源异常，未保存")
     storage.save_research(result, store.root / "results")
     return result["run_sha256"]

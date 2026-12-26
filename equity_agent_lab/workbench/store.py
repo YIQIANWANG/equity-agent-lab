@@ -3,7 +3,10 @@ import json
 import sqlite3
 from contextlib import closing, contextmanager
 from datetime import datetime, timezone
+from itertools import islice
 from pathlib import Path
+
+_SAMPLE_ARCHIVES = {name: "legacy-sample:" + name for name in ("paper", "retrospectives", "pool_links")}
 
 
 class Conflict(ValueError):
@@ -12,6 +15,47 @@ class Conflict(ValueError):
 
 def now():
     return datetime.now(timezone.utc).isoformat()
+
+
+def _visible(kind, row):
+    """Keep legacy test rows on disk without showing or reusing them in the workbench."""
+    if kind in _SAMPLE_ARCHIVES.values():
+        return False
+    if not isinstance(row, dict):
+        return True
+    if kind == "paper":
+        return row.get("source") != "synthetic"
+    if kind == "lab":
+        preview = row.get("preview")
+        config = preview.get("config") if isinstance(preview, dict) else None
+        return not isinstance(config, dict) or config.get("source") != "sample"
+    if kind == "pool_links":
+        return not row.get("synthetic")
+    if kind == "retrospectives":
+        performance = row.get("performance")
+        return not isinstance(performance, dict) or not performance.get("synthetic")
+    return True
+
+
+def _sample_collision(conn, kind, key, new):
+    """Only these identities can genuinely recur after retiring the sample feeds."""
+    if kind not in _SAMPLE_ARCHIVES or not _visible(kind, new):
+        return False
+    row = conn.execute("SELECT body FROM records WHERE kind=? AND id=?", (kind, key)).fetchone()
+    if not row:
+        return False
+    old = json.loads(row[0])
+    if _visible(kind, old):
+        return False
+    if kind == "paper":
+        return (new.get("source") is None and new.get("as_of") is None
+                and all(new.get(k) and old.get(k, new[k]) == new[k] for k in ("symbol", "strategy_id")))
+    if kind == "retrospectives":
+        return (old["performance"]["synthetic"] is True and "thesis_id" in new
+                and old.get("thesis_id", new["thesis_id"]) == new["thesis_id"])
+    return (old.get("synthetic") is True and new.get("synthetic") is False
+            and old.get("kind") == new.get("kind") == "paper"
+            and all(new.get(k) and old.get(k) == new[k] for k in ("entry_id", "target_id")))
 
 
 class Store:
@@ -68,10 +112,18 @@ class Store:
                 "SELECT body FROM records WHERE kind='turns' AND id>=? AND id<? ORDER BY updated DESC",
                 (key+"/", key+"0"))]
 
+    def replaced_sample(self, kind, key):
+        with self.connection() as conn:
+            return conn.execute("SELECT 1 FROM records WHERE kind=? AND id=?",
+                                (_SAMPLE_ARCHIVES[kind], key)).fetchone() is not None
+
     def find(self, kind, key):
         with self.connection() as conn:
             row = conn.execute("SELECT body FROM records WHERE kind=? AND id=?", (kind, key)).fetchone()
-            return json.loads(row[0]) if row else None
+            if not row:
+                return None
+            result = json.loads(row[0])
+            return result if _visible(kind, result) else None
 
     def get(self, kind, key):
         record = self.find(kind, key)
@@ -88,9 +140,10 @@ class Store:
 
     def all(self, kind, *, limit=-1):
         with self.connection() as conn:
-            rows = conn.execute("SELECT body FROM records WHERE kind=? ORDER BY updated DESC,id LIMIT ?",
-                                (kind, limit))
-            return [json.loads(row[0]) for row in rows]
+            rows = conn.execute("SELECT body FROM records WHERE kind=? ORDER BY updated DESC,id", (kind,))
+            parsed = (json.loads(row[0]) for row in rows)
+            visible = (row for row in parsed if _visible(kind, row))
+            return list(islice(visible, limit if limit >= 0 else None))
 
     def snapshot(self, *kinds, skipped=None):
         """Read one SQLite snapshot. Only an explicit partial reader may skip damaged rows."""
@@ -109,8 +162,20 @@ class Store:
                         raise
                     skipped.add((kind, key))
                     continue
-                snapshot[kind].append(row)
+                if _visible(kind, row):
+                    snapshot[kind].append(row)
         return snapshot
+
+    def erase(self, kind, key, rev):
+        """Only erase an expected revision inside a transaction with its reference checks."""
+        if self._tx is None:
+            raise Conflict("缺少删除事务")
+        # Also clear released overflow pages in the local database for large documents.
+        self._tx.execute("PRAGMA secure_delete=ON")
+        result = self._tx.execute("DELETE FROM records WHERE kind=? AND id=? AND rev=?",
+                                  (kind, key, rev))
+        if result.rowcount != 1:
+            raise Conflict("记录已变化，请刷新后重试")
 
     def put(self, kind, key, body, rev=0):
         """A body factory may validate related records under the same write lock."""
@@ -125,8 +190,24 @@ class Store:
                 result = conn.execute("""UPDATE records SET rev=rev+1,updated=?,body=?
                     WHERE kind=? AND id=? AND rev=?""", (record["updated"], payload, kind, key, rev))
             else:
-                result = conn.execute("INSERT OR IGNORE INTO records VALUES(?,?,1,?,?)",
-                                      (kind, key, record["updated"], payload))
+                insert = "INSERT OR IGNORE INTO records VALUES(?,?,1,?,?)"
+                args = (kind, key, stamp, payload)
+                result = conn.execute(insert, args)
+                if not result.rowcount and _sample_collision(conn, kind, key, record):
+                    # The attempted insert already holds the write lock. Preserve the exact
+                    # old payload, revision and timestamp even if the caller catches a conflict.
+                    conn.execute("SAVEPOINT retire_sample")
+                    try:
+                        moved = conn.execute("UPDATE OR IGNORE records SET kind=? WHERE kind=? AND id=?",
+                                             (_SAMPLE_ARCHIVES[kind], kind, key))
+                        if not moved.rowcount or not conn.execute(insert, args).rowcount:
+                            raise Conflict("旧样本无法保留，已取消新建记录")
+                    except BaseException:
+                        conn.execute("ROLLBACK TO retire_sample")
+                        raise
+                    finally:
+                        conn.execute("RELEASE retire_sample")
+                    return record
             if result.rowcount != 1:
                 raise Conflict("记录已存在或已更新，请刷新后重试")
         return record

@@ -74,3 +74,54 @@
   .theses .quiet, .theses .action { padding: 9px 11px; gap: 5px; font-size: 13px; }
   .theses .empty-block .thesis-bar { justify-content: center; }
 }
+
+.thesis-back, .thesis-records a, .thesis-columns button { color: var(--teal); text-decoration: none; }
+.thesis-back:hover, .thesis-records a:hover, .thesis-columns button:hover { text-decoration: underline; }
+.thesis-records { display: grid; gap: 18px; grid-template-columns: minmax(0, 1fr); }
+.thesis-filters {
+  display: grid; gap: 12px; align-items: end;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 116px 158px 158px auto;
+}
+.thesis-filters label { display: grid; gap: 6px; min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.thesis-filters :is(input, select, button) { width: 100%; height: 39px; }
+.thesis-filters select { text-overflow: ellipsis; }
+.thesis-columns {
+  display: grid; gap: 14px; align-items: center; padding: 15px 12px; line-height: 1.65;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) 145px 105px 85px;
+}
+.thesis-column-head { background: #f2f6f5; border-radius: 8px; padding-block: 9px; color: #516669; font-size: 13px; }
+.thesis-record + .thesis-record { border-top: 1px solid var(--line); }
+.thesis-record .thesis-columns:hover { background: #f9fbfa; }
+.thesis-columns strong, .thesis-columns > div:first-child > span {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+}
+.thesis-columns strong { font-weight: 600; }
+.thesis-columns small { display: block; margin-top: 4px; }
+.thesis-columns time { color: #496165; font-size: 13px; }
+.thesis-columns a svg { vertical-align: text-bottom; width: 15px; }
+.thesis-columns > :last-child { justify-self: end; }
+.thesis-columns button { gap: 4px; }
+.thesis-columns [aria-expanded=true] svg { transform: rotate(180deg); }
+.thesis-state { background: #edf6f3; color: #12675c; font-weight: 550; padding: 3px 8px; font-size: 13px; border-radius: 6px; }
+.thesis-state:is([data-status="评审失败"], [data-status="复核逾期"], [data-status="验证未通过"], [data-status="待补证"]) {
+  background: #fff3e6; color: #8c4e0b;
+}
+.thesis-record .viewpoints { margin-inline: 12px; }
+@container (max-width: 960px) {
+  .thesis-filters { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .thesis-columns { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) 100px 98px 85px; }
+}
+@container (max-width: 740px) {
+  .thesis-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .thesis-columns { grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; padding-inline: 0; }
+  .thesis-columns > :first-child { grid-column: 1 / -1; }
+  .thesis-column-head { padding-inline: 10px; }
+  .thesis-column-head > :not(:first-child) { display: none; }
+  .thesis-record .thesis-columns > :nth-child(3) { grid-column: 1; grid-row: 3; }
+  .thesis-record .thesis-columns > :nth-child(4) { grid-column: 2; grid-row: 2 / 4; text-align: right; }
+  .thesis-record .thesis-columns > :last-child { grid-column: 1 / -1; }
+  .thesis-record .viewpoints { margin-inline: 0; }
+}
+@container (max-width: 345px) {
+  .thesis-filters { grid-template-columns: minmax(0, 1fr); }
+}

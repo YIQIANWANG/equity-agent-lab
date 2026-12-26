@@ -3,13 +3,13 @@ import json
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
-from pathlib import Path
 from threading import Barrier
 from unittest.mock import patch
 
 from lab_case import ServiceCase
+from validation_fixture import experiment, validation_fixture
 from equity_agent_lab import market
-from equity_agent_lab.providers import read_json
+from equity_agent_lab.backtest.data import fingerprint
 from equity_agent_lab.research import lab
 from equity_agent_lab.workbench import context
 from equity_agent_lab.workbench.store import Store
@@ -18,17 +18,15 @@ from equity_agent_lab.workbench.store import Store
 LAB = "/api/lab"
 PREVIEW = LAB + "/preflight"
 LOCK = LAB + "/lock"
-SAMPLES = Path(__file__).resolve().parents[1] / "examples"
 
 
 class LockedExperiments(ServiceCase):
     def setUp(self):
         super().setUp()
-        self.body = dict(source="sample", strategies=self.ids, train_end="2025-01-17",
-                         end="2025-01-24", benchmark="000300.SH", extra_bps=10)
-        network = patch.object(market.common, "urlopen", side_effect=AssertionError("offline"))
-        network.start()
-        self.addCleanup(network.stop)
+        self.body = dict(experiment(), strategies=self.ids)
+        feeds = validation_fixture()
+        self.market = feeds.__enter__()
+        self.addCleanup(feeds.__exit__, None, None, None)
 
     def post(self, url, body):
         response = self.api.post(url, json=body)
@@ -42,7 +40,7 @@ class LockedExperiments(ServiceCase):
     def test_preview_is_read_only_and_rejects_ambiguous_or_untrusted_options(self):
         before = self.store.path.read_bytes()
         for change in [dict(strategies=[]), dict(strategies=self.ids[:1] * 2),
-                       dict(strategies=["a" * 64]), dict(source="online"), dict(plan={}),
+                       dict(strategies=["a" * 64]), dict(source="sample"), dict(plan={}),
                        dict(train_end="2025-01-18"), dict(strategies=self.ids * 7),
                        dict(extra_bps=True), dict(extra_bps=0), dict(extra_bps=501), dict(extra_bps=2.5),
                        dict(frequency="minute"), dict(benchmark="000905.SH"), dict(authorized=True),
@@ -82,14 +80,13 @@ class LockedExperiments(ServiceCase):
         for changed in [dict(extra_bps=20), dict(end="2025-01-23"), dict(train_end="2025-01-16"),
                         dict(strategies=self.ids[:1]), dict(preflight_id="a" * 64)]:
             self.assertEqual(self.api.post(LOCK, json=dict(confirmation, **changed)).status_code, 409)
-        revised = read_json(SAMPLES / "research.json")
-        revised["benchmark"]["data"][0]["close"] = 101
-        with patch("equity_agent_lab.workbench.lab._data", return_value=revised):
+        first = self.market["benchmark"]["data"][0]
+        with patch.dict(first, close=101):
             self.assertEqual(self.api.post(LOCK, json=confirmation).status_code, 409)
         self.assertEqual(self.api.get(LAB).json(), [])
         locked = self.post(LOCK, confirmation)
         path = LAB + "/" + locked["id"]
-        with patch("equity_agent_lab.workbench.lab._data", return_value=revised):
+        with patch.dict(first, close=101):
             response = self.api.post(path + "/run", json={"authorized": True})
             self.assertEqual(response.status_code, 409)
         self.assertEqual(self.api.get(path).json(), locked)
@@ -115,7 +112,7 @@ class LockedExperiments(ServiceCase):
         self.assertTrue(all(row == completed for row in replies))
         self.assertEqual(dict(completed, result=None), locked)
         self.assertEqual(completed["result"]["winner"]["name"], "three-down")
-        with patch("equity_agent_lab.workbench.lab._data", side_effect=AssertionError("refetched")):
+        with patch.object(market, "get_history", side_effect=AssertionError("refetched")):
             self.assertEqual(self.post(path + "/run", {"authorized": True}), completed)
             self.assertEqual(self.api.get(path).json(), completed)
         summary, = self.api.get(LAB).json()
@@ -140,6 +137,22 @@ class LockedExperiments(ServiceCase):
         for field in ('"histories"', '"volume_lots"', '"financials"', '"close"', '"open"', '"equity_curve"'):
             self.assertNotIn(field, saved)
             self.assertNotIn(field, prompt)
+
+    def test_legacy_sample_cannot_reopen_or_run(self):
+        preview = self.post(PREVIEW, self.body)
+        preview["config"]["source"] = "sample"
+        key = preview["id"] = lab.preview_id(preview)
+
+        def old_lock(stamp):
+            row = dict(preview=preview, locked_at=stamp, updated=stamp, result=None)
+            return dict(row, digest=fingerprint(row))
+
+        self.store.put("lab", key, old_lock)
+        with patch.object(lab, "run", side_effect=AssertionError("legacy sample")):
+            self.assertEqual(self.api.get(LAB).json(), [])
+            self.assertIn(self.api.get(f"{LAB}/{key}").status_code, (400, 404))
+            blocked = self.api.post(f"{LAB}/{key}/run", json={"authorized": True})
+            self.assertIn(blocked.status_code, (400, 404))
 
     def test_altered_result_is_never_replayed_or_sent_to_chat(self):
         key = self.post(LOCK, self.confirmation())["id"]

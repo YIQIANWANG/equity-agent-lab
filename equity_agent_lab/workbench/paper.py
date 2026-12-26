@@ -50,7 +50,7 @@ def _settle(account, spec, sessions):
         raise ValueError("日线标的或交易日期与模拟账户不一致")
     if history["source"] == "eastmoney":
         raise ValueError("备用源缺少公司行为信息，未结账，请在主数据源恢复后重试")
-    if history["source"] not in ("tencent", "synthetic"):
+    if history["source"] != "tencent":
         raise ValueError("未知的模拟行情来源")
 
     benchmark = history.get("benchmark")

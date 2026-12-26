@@ -162,7 +162,7 @@ def register(app,chat):
 
     @app.get("/api/sessions/{key}/materials")
     async def history(key:str):
-        chat.store.get("sessions",key)
+        chat.require_session(key)
         return [materials(chat,r["task"]) for r in chat.store.session_turns(key)
                 if r.get("task",{}).get("kind") in ("company","strategy") and r["task"]["status"]=="done"]
 

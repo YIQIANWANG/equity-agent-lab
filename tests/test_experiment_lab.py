@@ -26,7 +26,7 @@ class ExperimentLab(unittest.TestCase):
         network = patch.object(market.common, "urlopen", side_effect=AssertionError("offline"))
         network.start()
         self.addCleanup(network.stop)
-        self.data = read_json(ROOT / "examples/research.json")
+        self.data = read_json(ROOT / "tests/fixtures/research.json")
         self.index = self.data["benchmark"]
         self.histories = self.data["histories"]
         self.strategies = [candidate("one-down"), candidate("three-down")]

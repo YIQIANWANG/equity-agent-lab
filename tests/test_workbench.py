@@ -13,18 +13,19 @@ except (ModuleNotFoundError, RuntimeError) as exc:
 
 from equity_agent_lab.workbench.app import create_app
 from equity_agent_lab.workbench.mcp import dispatch
+from validation_fixture import portfolio, validation_fixture
 
 
 async def fake(message, resume, emit, approve):
     emit("session", "session-test")
     emit("delta", "继续" if resume else "开始")
-    emit("tool", "replay")
+    emit("tool", "records")
     if message == "失败":
         raise RuntimeError("test-secret")
     if message == "暂停":
         await asyncio.sleep(60)
     elif message == "审批":
-        emit("delta", str(await approve("replay")))
+        emit("delta", str(await approve("records")))
 
 
 class Workbench(unittest.TestCase):
@@ -99,11 +100,14 @@ class Workbench(unittest.TestCase):
         self.api.headers.clear()
         self.assertEqual(self.api.get(self.path + "/events").status_code, 403)
 
-    def test_mcp_scope_and_replay(self):
-        row = self.api.post("/api/replay").json()
-        self.assertEqual(row["training"]["winner"]["name"], "three-down")
-        self.assertEqual(row["out_of_sample"]["results"][0]["portfolio"]["return_pct"], .4548)
+    def test_demo_routes_and_tools_removed(self):
+        for path in ("replay", "validation/sample"):
+            self.assertIn(self.api.post("/api/" + path).status_code, (404, 405))
+        for path in ("validation", "minute-validation"):
+            self.assertEqual(self.api.post("/api/" + path, json={"source": "sample"}).status_code, 422)
         msg = {"id": 1, "method": "tools/list"}
+        self.assertEqual({tool["name"] for tool in dispatch(msg)["result"]["tools"]},
+                         {"stock_lookup", "stock_research", "stock_backtest", "strategies", "records"})
         self.assertNotIn("stop", str(dispatch(msg)))
         self.assertIn("stop", str(dispatch(msg, True)))
         self.assertFalse((self.root / "results").exists())
@@ -140,7 +144,7 @@ class Workbench(unittest.TestCase):
                     events = [json.loads(line)["type"] for line in web.get(path + "/events").iter_lines()]
                     self.assertEqual(events.count("user"), 1)
                     self.assertEqual(events[-1], "cancelled")
-                    self.assertEqual(mcp.call(mcp.TOOLS["replay"], {})["method"], "holdout-v1")
+                    self.assertEqual(mcp.call(mcp.TOOLS["records"], {})["records"], [])
             finally:
                 server.should_exit = True
                 thread.join(5)
@@ -148,15 +152,27 @@ class Workbench(unittest.TestCase):
 
     def test_context_version_replay_and_restart(self):
         from equity_agent_lab.periodic import run_job
-        result = run_job(Path("examples/jobs/holdout.json"), directory=self.root / "results")
-        digest = result["run_sha256"]
+        from equity_agent_lab.periodic import read_record
+        offline = run_job(Path("tests/fixtures/jobs/holdout.json"), directory=self.root / "results")
+        old = offline["run_sha256"]
+        self.assertEqual(self.api.get("/api/records/" + old).status_code, 400)
+        self.assertEqual(self.api.get("/api/records").json()["records"], [])
+        self.assertEqual(self.api.post("/api/sessions/preview", json={
+            "title": "旧成果", "context": {"kind": "record", "id": old}}).status_code, 400)
+        self.assertEqual(read_record(old, self.root / "results"), offline)
         items = self.api.get("/api/strategies").json()
+        with validation_fixture():
+            saved = self.api.post("/api/validation", json=dict(
+                portfolio(), strategies=[s["id"] for s in items], save=True))
+            saved.raise_for_status()
+        digest = saved.json()["id"]
+        result = read_record(digest, self.root / "results")
         spec = next(x for x in items if x["name"] == "three-down")
         key = spec.pop("id")
         rows = self.api.get("/api/strategies/" + key + "/records").json()
         self.assertEqual([r["id"] for r in rows], [digest])
-        self.assertTrue(rows[0]["synthetic"])
-        self.assertTrue(self.api.get("/api/records").json()["records"][0]["synthetic"])
+        self.assertFalse(rows[0]["synthetic"])
+        self.assertEqual([r["id"] for r in self.api.get("/api/records").json()["records"]], [digest])
         self.assertEqual(self.api.get("/api/records/" + digest).json(), result)
         spec["version"] = 2
         self.assertEqual(self.api.post("/api/strategies", json=spec).status_code, 200)
@@ -177,7 +193,7 @@ class Workbench(unittest.TestCase):
             self.events()
             self.assertIn(ref, captured[-1][0])
             if kind == "record":
-                self.assertIn('"synthetic": true', captured[-1][0])
+                self.assertNotIn('"synthetic": true', captured[-1][0])
             self.assertNotIn("histories", captured[-1][0])
         self.assertIn('"version": 1', captured[-1][0])
         from equity_agent_lab.workbench.chat import Chat
@@ -196,17 +212,24 @@ class Workbench(unittest.TestCase):
         from equity_agent_lab.periodic import run_job
         from equity_agent_lab.providers import read_json
         spec = read_json(Path("strategies/three-down.json"))
-        daily = project({"method": "daily-long-v1", "strategy": spec, "symbol": "private",
+        daily = project({"method": "daily-long-v1", "source": "tencent", "strategy": spec, "symbol": "private",
                          "metrics": {"return_pct": 1, "net_profit": "private", "raw": "private"}})
         self.assertEqual(daily["metrics"], {"return_pct": 1})
         self.assertNotIn("private", str(daily))
-        row = run_job(Path("examples/jobs/holdout.json"))
+        with validation_fixture():
+            keys = [r["id"] for r in self.api.get("/api/strategies").json()]
+            row = self.api.post("/api/validation", json=dict(portfolio(), strategies=keys, save=False)).json()["summary"]
         row["out_of_sample"]["results"][0]["portfolio"]["payload"] = "private"
         row["training"]["winner"]["extra"] = "private"
         self.assertNotIn("private", str(project(row)))
-        summary = project({"method": "close-summary-v1", "return_pct": 10, "source": "private"})
+        with self.assertRaises(ValueError):
+            project({"method": "close-summary-v1", "return_pct": 10, "source": "private"})
+        summary = project({"method": "close-summary-v1", "return_pct": 10, "source": "eastmoney"})
         self.assertEqual(summary, {"method": "close-summary-v1", "return_pct": 10})
-        review = run_job(Path("examples/jobs/review.json"))
+        review = run_job(Path("tests/fixtures/jobs/review.json"))
+        with self.assertRaises(ValueError):
+            project(review)
+        review = {"method": review["method"], "companies": review["companies"]}
         self.assertEqual(len(project(review)["companies"]), 2)
         review["companies"][0]["status"] = "partial"
         self.assertEqual(project(review)["companies"][0]["status"], "partial")

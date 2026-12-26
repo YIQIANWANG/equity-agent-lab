@@ -1,11 +1,11 @@
-"""Translate a closed set of Chinese rules and preview only explicitly requested synthetic runs."""
+"""Translate a closed set of Chinese rules without fetching data or simulating trades."""
 import re
 import unicodedata
 from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
 
-from ..backtest import parse_strategy, run_backtest
+from ..backtest import parse_strategy
 from ..market.benchmark import BENCHMARKS
 from ..market.common import SHANGHAI, parse_symbol
 from ..providers import read_json
@@ -113,7 +113,7 @@ def _rules(text, draft):
         draft.update(start=str(start), end=str(end))
 
     unused = re.sub(r"请|帮我|使用|用|采用|基于|做一下|做|一下|进行|运行|执行|一个|策略|回测|验证|设计|生成|仅预览|只预览|预览|"
-                    r"单股|多股|组合|选股|合成(?:样本|数据)|真实(?:数据|行情)?|在线|历史数据|股票代码|标的|沪深A股|"
+                    r"单股|多股|组合|选股|真实(?:数据|行情)?|在线|历史数据|股票代码|标的|沪深A股|"
                     r"区间|日期|从|参数|规则|草稿|[ \t\n,。:;、]", "", text)
     if unused:
         draft["gaps"].append("含未识别的条件或证券名称，请用六位代码并明确买卖规则、区间及费用单位。")
@@ -129,8 +129,9 @@ def preview(message: str) -> dict:
         gaps.append("未回测，请用简短文字说明买卖规则及验证数据。")
         return data
     text = unicodedata.normalize("NFKC", message).upper()
-    sample = bool(re.search(r"合成(?:样本|数据)", text))
-    explicit = "回测" in text and not re.search(r"仅|只|预览|草稿|不执行|不运行|不回测", text)
+    if re.search(r"合成(?:样本|数据|行情)|虚构行情|模拟行情", text):
+        gaps.append("未回测。工作台仅支持真实行情，请指定沪深 A 股代码、起止日期和策略。")
+        return data
     if re.search("组合|多股|选股", text):
         data["mode"] = "portfolio"
     for code, name in BENCHMARKS.items():
@@ -147,16 +148,13 @@ def preview(message: str) -> dict:
         gaps.append("规则、数值或日期不合法，或相同参数重复。请核对交易所、区间、周期及费用。")
         parsed = None
     real = data["symbol"] or data["start"] or re.search("真实|在线|历史数据", text)
-    data["source"] = "online" if real else "sample" if sample else "unspecified"
-    if sample and real:
-        gaps.append("合成样本不能与真实标的、指定日期或在线数据混用。")
+    data["source"] = "online" if real else "unspecified"
     if data["mode"] == "portfolio":
         gaps.append("组合须进入策略实验室确认历史股票池、基准、训练截止日和样本外窗口，锁定后单独执行。")
-    elif data["source"] != "sample":
-        if not data["symbol"] or not data["start"]:
-            gaps.append("真实验证请给出沪深 A 股代码及 YYYY-MM-DD 至 YYYY-MM-DD 区间，或明确要求合成样本。")
+    elif not data["symbol"] or not data["start"]:
+        gaps.append("请给出沪深 A 股代码及 YYYY-MM-DD 至 YYYY-MM-DD 区间。")
     if data["benchmark"]:
-        assumptions.append("基准仅作对照参数，单股合成样本没有基准比较。")
+        assumptions.append("基准仅作对照参数，本次预览不比较收益。")
     if parsed:
         spec = parsed.to_dict()
         data.update(title=spec["name"], definition=spec)
@@ -166,20 +164,5 @@ def preview(message: str) -> dict:
                         f"卖出税 {rates['sell_tax_bps']} bp，双向过户费 {rates['transfer_bps']} bp，"
                         f"滑点 {rates['slippage_bps']} bp。未指定的数值沿用 three-down 示例。",
                         "未复权收盘判断，下一交易日开盘尝试成交，买入成交日计持有第 1 日。"]
-    if parsed and sample and explicit and not gaps and not data["benchmark"]:
-        history = read_json(_ROOT / "examples/backtest.json")
-        if history["source"] != "synthetic":
-            raise ValueError("离线样本来源异常")
-        result = run_backtest(parsed, history)
-        metrics = result["metrics"]
-        assumptions.append("仅用 examples/backtest.json 合成日线演算，代码是样本标识，未查询真实行情。")
-        if not metrics["fills"]:
-            assumptions.append("样本内没有成交。请检查信号、指标预热期、限价或资金约束。")
-        if result["pending"]:
-            assumptions.append("期末有待成交信号。")
-        data.update(executed=True, symbol=result["symbol"], start=result["start"], end=result["end"],
-                    summary={k: metrics[k] for k in ("return_pct", "max_drawdown_pct")},
-                    pending=bool(result["pending"]), fills=metrics["fills"], run_sha256=result["run_sha256"])
-    else:
-        assumptions.append("未回测。这里只预览参数，不联网、不保存、不执行交易。")
+    assumptions.append("未回测。这里只预览参数，不联网、不保存、不执行交易。")
     return data

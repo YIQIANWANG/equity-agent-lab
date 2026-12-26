@@ -7,14 +7,13 @@ from ..backtest import METHOD, parse_strategy
 from ..backtest.data import fingerprint
 from ..backtest.strategy import strategy_key
 from ..market import SHANGHAI, _day
-from ..periodic.history import _matches, _open_record, is_synthetic
+from ..periodic.history import DAILY_FEEDS, _matches, _open_record, has_offline_inputs
 from .lab import _detail as lab_detail
 from .paper import _CLOSE
 from .reports import check_research_text
 from .strategies import _public as public_strategy
 
 _INVALID = (ValueError, KeyError, TypeError, AttributeError, IndexError, ArithmeticError, OSError)
-_FEEDS = ("synthetic", "tencent", "eastmoney")
 
 
 def _identity(row):
@@ -51,23 +50,23 @@ def _phase(entry, rows, winner, selected, as_of, train_end, end, at):
 
 def _record(entry, match, at):
     saved, row = _open_record(*match)
-    if saved > at:
+    if saved > at or has_offline_inputs(row):
         raise ValueError
     if row["method"] == METHOD:
-        if (row["symbol"] != entry["symbol"] or row["source"] not in _FEEDS
+        if (row["symbol"] != entry["symbol"] or row["source"] not in DAILY_FEEDS
                 or row["currency"] != "CNY" or not re.fullmatch("[0-9a-f]{64}", row["input_sha256"])
                 or not _day(row["start"]) < _day(row["end"]) <= at.date()):
             raise ValueError
         label = _label(entry, row["strategy"], row["start"])
-        return f'单股回测 · {label} · {row["start"]} 至 {row["end"]}', is_synthetic(row)
+        return f'单股回测 · {label} · {row["start"]} 至 {row["end"]}'
 
     selection, train, test = row["selection"], row["training"], row["out_of_sample"]
     selected = selection["selected"]
     if (row["engine"] != METHOD or selection["unavailable"] != [] or entry["symbol"] not in selected
             or train["anchor"] != selection["as_of"] or test["anchor"] != train["end"]
             or train["benchmark_source"] != test["benchmark_source"]
-            or train["benchmark_source"] not in ("synthetic", "csindex")
-            or any(item["source"] not in _FEEDS for item in selection["evidence"].values())):
+            or train["benchmark_source"] != "csindex"
+            or any(item["source"] not in DAILY_FEEDS for item in selection["evidence"].values())):
         raise ValueError
     for phase in (train, test):
         if (set(phase["inputs"]) != set(selected)
@@ -80,21 +79,21 @@ def _record(entry, match, at):
     if tested["strategy"] not in rows or _identity(tested["strategy"]) != _identity(train["winner"]):
         raise ValueError
     label = _phase(entry, rows, train["winner"], selected, selection["as_of"], train["end"], test["end"], at)
-    return f"组合验证 · {label}", is_synthetic(row)
+    return f"组合验证 · {label}"
 
 
 def _experiment(entry, key, row, at):
     detail = lab_detail(row, key)
     config, result = detail["config"], detail["result"]
     rows = config["strategies"]
-    if (not result or config["source"] not in ("sample", "online")
+    if (not result or config["source"] != "online"
             or list(map(_identity, rows)) != list(map(_identity, result["training"]))
             or not result["scenarios"]
             or any(_identity(r) != _identity(result["winner"]) for r in result["scenarios"])):
         raise ValueError
     label = _phase(entry, rows, result["winner"], detail["selected"], config["plan"]["as_of"],
                    config["train_end"], config["end"], at)
-    return f"策略实验 · {label}", config["source"] == "sample"
+    return f"策略实验 · {label}"
 
 
 def _account(store, entry, key, row, at):
@@ -119,26 +118,26 @@ def _account(store, entry, key, row, at):
             raise ValueError
         status = "未结算"
     else:
-        if (row["source"] not in ("synthetic", "tencent") or row["curve"][-1]["date"] != row["as_of"]
+        if (row["source"] != "tencent" or row["curve"][-1]["date"] != row["as_of"]
                 or not re.fullmatch("[0-9a-f]{64}", row["input_sha256"])
                 or not first <= _day(row["as_of"]) <= at.date()):
             raise ValueError
         status = f'结算至 {row["as_of"]}'
-    return f"前向模拟 · {label} · {status}", row["source"] == "synthetic"
+    return f"前向模拟 · {label} · {status}"
 
 
 def _target(store, entry, kind, key, row, at):
     at = at.astimezone(SHANGHAI)
     if kind == "record":
-        label, synthetic = _record(entry, row, at)
+        label = _record(entry, row, at)
     else:
         if row["id"] != key or datetime.fromisoformat(row["updated"]) > at:
             raise ValueError
         if kind == "lab":
-            label, synthetic = _experiment(entry, key, row, at)
+            label = _experiment(entry, key, row, at)
         else:
-            label, synthetic = _account(store, entry, key, row, at)
-    return dict(kind=kind, id=key, label=label, synthetic=synthetic)
+            label = _account(store, entry, key, row, at)
+    return dict(kind=kind, id=key, label=label, synthetic=False)
 
 
 def _records(store, prefix=""):

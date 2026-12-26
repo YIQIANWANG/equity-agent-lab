@@ -7,7 +7,7 @@ from pydantic import Field
 
 from .. import market
 from ..backtest.data import fingerprint
-from . import analysis, routine_strategy, watch
+from . import analysis, reports, routine_strategy, watch
 from .jobs import Input, Revision, Toggle, clock
 from .store import Conflict
 
@@ -215,7 +215,10 @@ class Routines:
                     report = await analysis.analyze(self.chat, body, model_id=job["model_id"],
                                                     permitted=lambda: self._reserve(job))
                     links = row["reports"] + [dict(symbol=code, report_id=report["id"])]
-                    row = self._update(row, "running", f"已分析 {len(links)}/{len(symbols)}", reports=links)
+                    with self.store.atomic() as tx:
+                        reports.get_active_report(tx, report["id"])
+                        row = tx.put("routine_runs", row["id"], dict(
+                            row, summary=f"已分析 {len(links)}/{len(symbols)}", reports=links), row["rev"])
                 self._update(row, "completed", row["summary"])
         except asyncio.CancelledError:
             self._update(row, "interrupted", "服务中断，请核对结果和用量，不自动重试")

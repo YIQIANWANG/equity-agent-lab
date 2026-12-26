@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Activity, Check, CircleCheck, Clock3, Copy, Cpu, Plus, RefreshCw, Server, Terminal, Trash2 } from 'lucide-react'
-import { api, type ModelCatalog, type ModelOption, type ModelRole, type Usage } from './api'
-import { cacheCount, count, rate, UsageDetails } from './Usage'
+import { api, modelRoles as roles, type ModelCatalog, type ModelOption, type ModelRole, type Usage } from './api'
+import { cacheCount, count, dollars, rate, UsageDetails } from './Usage'
 import './settings.css'
 
 type Probe = { ok: boolean; detail: string; partial?: boolean }
@@ -12,7 +12,6 @@ type Health = {
   market: LastCheck | null; models: Record<string, LastCheck>
 }
 type Props = { token: string; catalog: ModelCatalog; connected: boolean; refresh: () => Promise<void> }
-const roles = { stock: '股票模型', chat: '研究模型', strategy: '策略模型', job: '定时任务' }
 const usageRoles = { ...roles, test: '连接测试', review: '投研评审', dashboard: '首页解读' }
 const states = { done: '完成', error: '失败', cancelled: '已取消' }
 const commands = { status: '查看状态', start: '后台启动', stop: '停止服务', restart: '重启服务', enable: '开启登录自启', disable: '关闭登录自启', configure: '重设启动配置' }
@@ -20,8 +19,6 @@ const sources = { builtin: '启动配置', file: '本地文件', user: '工作�
 const stamp = (value: string) => new Date(value).toLocaleString('zh-CN', {
   timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
 })
-const dollars = (value: number) => value > 0 && value < 0.000001 ? '<0.000001'
-  : value.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 6 })
 
 function ServiceCommands() {
   const [command, select] = useState('status')
@@ -141,7 +138,7 @@ function Defaults({ catalog, busy, save }: { catalog: ModelCatalog; busy: boolea
   const dirty = fields.some(key => catalog.defaults[key] !== defaults[key])
   return <section className="panel role-models">
     <h2>默认模型</h2>
-    <p>用于新建会话与任务。已有绑定保持不变。</p>
+    <p>空白会话默认使用研究模型。多种用途可以共用同一型号，已有会话保持原绑定。</p>
     {fields.map(key => <label key={key}>{roles[key]}
       <select aria-label={roles[key]} disabled={busy || !catalog.models.length} value={defaults[key] ?? ''}
         onChange={e => edit({ ...defaults, [key]: e.target.value })}>

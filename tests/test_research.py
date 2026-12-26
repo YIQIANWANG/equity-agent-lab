@@ -26,7 +26,7 @@ def read(path):
 class ResearchTests(unittest.TestCase):
     def setUp(self):
         self.plan = read("examples/screen.json")
-        self.bundle = read("examples/research.json")
+        self.bundle = read("tests/fixtures/research.json")
         self.strategies = [read(f"strategies/{name}-down.json") for name in ("one", "three")]
         self.histories = self.bundle["histories"]
         self.universe = self.plan["universe"]
@@ -134,6 +134,19 @@ class ResearchTests(unittest.TestCase):
                    "data": {"basic_eps": {"field": "EPSJB", "unit": "CNY/股", "value": 2}}}
             for code in self.histories
         }
+
+    def test_legacy_holdout_and_screen_reject_mixed_sources(self):
+        self.use_financials()
+        # C is excluded, but its prices and EPS still affect screening.
+        for record, source in ((self.histories[C], "tencent"), (self.bundle["financials"][C], "eastmoney")):
+            with self.subTest(source=source), patch.dict(record, source=source):
+                with self.assertRaisesRegex(ValueError, "合成"):
+                    screen(self.plan, self.bundle)
+                with self.assertRaisesRegex(ValueError, "合成"):
+                    self.validate()
+        with patch.dict(self.bundle["benchmark"], source="csindex"):
+            with self.assertRaisesRegex(ValueError, "合成"):
+                self.validate()
 
     def test_nonpositive_earnings_exclude_only_that_company_when_pe_is_required(self):
         self.use_financials()

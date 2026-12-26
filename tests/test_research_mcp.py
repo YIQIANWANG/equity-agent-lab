@@ -101,7 +101,7 @@ class ResearchMCP(unittest.TestCase):
 
     def test_end_to_end_research_and_real_backtest(self):
         # Shape a public-source response from the repository's synthetic daily bars.
-        bars = json.loads((ROOT / "examples/backtest.json").read_text())
+        bars = json.loads((ROOT / "tests/fixtures/backtest.json").read_text())
         bars.update(WINDOW, source="tencent", internal="PRIVATE")
         matches = [dict(code="600001", zwjc="甲科技", category="A股", other="PRIVATE")]
         with patch("equity_agent_lab.market.lookup.fetch_json", return_value=matches), \
@@ -127,6 +127,14 @@ class ResearchMCP(unittest.TestCase):
         self.assertFalse((self.root / "results").exists())
         self.assertEqual(self.store.all("charts"), [])
 
+    def test_demo_tools_are_unavailable_even_to_legacy_clients(self):
+        tools, sample, replay = self.rpc({"method": "tools/list"},
+                                         call("sample", strategy_id=self.strategy, mode="single"), call("replay"))
+        self.assertEqual({tool["name"] for tool in tools["result"]["tools"]},
+                         {"stock_lookup", "stock_research", "stock_backtest", "strategies", "records"})
+        for reply in (sample, replay):
+            self.assertEqual(reply["error"]["code"], -32601)
+
     def test_boundaries_and_permissions(self):
         with httpx.Client(base_url=f"http://127.0.0.1:{self.port}", trust_env=False) as client:
             for path in ("lookup", "stock", "backtest"):
@@ -144,6 +152,17 @@ class ResearchMCP(unittest.TestCase):
                               call("stock_backtest", strategy_id=self.strategy, **WINDOW), desktop=True):
             self.assertEqual(reply["error"]["code"], -32601)
         self.assertFalse((self.root / "results").exists())
+
+    def test_online_research_and_backtest_reject_synthetic_bars(self):
+        bars = json.loads((ROOT / "tests/fixtures/backtest.json").read_text())
+        bars.update(WINDOW, source="synthetic")
+        with patch.object(market, "get_history", return_value=bars):
+            history, simulation = self.rpc(
+                call("stock_research", scope="history", **WINDOW),
+                call("stock_backtest", strategy_id=self.strategy, **WINDOW))
+        for reply in (history, simulation):
+            self.assertEqual(data(reply)["status"], "unavailable")
+            self.assertNotIn("metrics", data(reply))
 
     def test_missing_data_and_provider_failure_are_not_sampled(self):
         missing = dict(WINDOW, source="eastmoney", currency="CNY", adjustment="none",

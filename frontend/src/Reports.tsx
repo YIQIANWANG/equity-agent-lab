@@ -1,10 +1,12 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from 'react'
 import { BookOpen, Download, GitCompareArrows, MessageCircle, RotateCcw, Trash2, X } from 'lucide-react'
 import { api, type SessionContext } from './api'
 import { SourceImport } from './SourceImport'
 import { ReportGraph, appendGraph, type Graph } from './ReportGraph'
 import { Viewpoints } from './Viewpoints'
 import './reports.css'
+
+const ReportText = lazy(() => import('./ReportText'))
 
 type Report = {
   id: string; series_id: string; version: number; previous_id: string | null
@@ -228,12 +230,68 @@ function download(report: Report) {
   setTimeout(() => URL.revokeObjectURL(url), 10000)
 }
 
+type PurgePlan = { approval: string; blocked: Record<string, string> }
+
+function PurgeDialog({ token, selection, close, complete }: {
+  token: string; selection: Report[]; close: () => void; complete: (removed: number) => void
+}) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const [plan, preview] = useState<PurgePlan>()
+  const [error, fail] = useState('')
+  const [busy, setBusy] = useState(false)
+  const count = plan ? selection.length - Object.keys(plan.blocked).length : 0
+  useEffect(() => {
+    dialog.current?.showModal()
+    const controller = new AbortController()
+    api<PurgePlan>('reports/trash/preview', token, { ids: selection.map(r => r.id) }, controller.signal)
+      .then(value => { if (!controller.signal.aborted) preview(value) })
+      .catch(e => { if (!controller.signal.aborted) fail(errorText(e)) })
+    return () => controller.abort()
+  }, [selection, token])
+
+  async function purge() {
+    if (!plan || !count || busy || error) return
+    setBusy(true)
+    try {
+      const result = await api<{removed: number}>('reports/trash/purge', token, {
+        ids: selection.map(r => r.id), approval: plan.approval, confirmed: true,
+      })
+      if (dialog.current?.isConnected) complete(result.removed)
+    } catch (e) {
+      fail(errorText(e))
+      setBusy(false)
+    }
+  }
+
+  return <dialog className="archive-dialog purge-dialog" ref={dialog} aria-label="核对永久删除"
+    onCancel={e => { if (busy) e.preventDefault() }} onClose={close} onKeyDown={e => e.stopPropagation()}>
+    <h2>核对永久删除</h2>
+    {!plan && !error && <p role="status">正在检查关联记录…</p>}
+    {plan && <>
+      <p>{count ? '将彻底删除 ' + count + ' 个版本的正文、摘要与关系图，删除后无法恢复。'
+        : '所选版本仍有关联，均保留在回收站。'}</p>
+      <ul>{selection.map(r => <li key={r.id}>
+        <strong>{r.title} · v{r.version}</strong>
+        {plan.blocked[r.id] ? <span>保留 · {plan.blocked[r.id]}</span> : <span className="report-delete">将删除</span>}
+      </li>)}</ul>
+    </>}
+    {error && <p className="problem" role="alert">{error}</p>}
+    <div className="archive-actions">
+      <button className="quiet" disabled={busy} onClick={() => dialog.current?.close()}>取消</button>
+      <button className="action" disabled={!count || busy || !!error} onClick={() => void purge()}>
+        {busy ? '正在删除…' : '确认彻底删除'}</button>
+    </div>
+  </dialog>
+}
+
 export function Reports({ token, id, discuss }: {
   token: string; id?: string; discuss: (kind: string, id: string) => void
 }) {
   const { rows, status, reload } = useReports(token)
   const [creating, create] = useState(false)
   const [trash, setTrash] = useState(false)
+  const [selection, select] = useState<Report[]>()
+  const [notice, inform] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, fail] = useState('')
   const current = rows.find(r => r.id === id)
@@ -246,6 +304,7 @@ export function Reports({ token, id, discuss }: {
     const deleted = !report.deleted
     if (deleted && !window.confirm('将「' + report.title + '」v' + report.version + ' 移入回收站？已有观点、复盘及其他版本会保留。')) return
     setBusy(true)
+    inform('')
     fail('')
     try {
       await api('reports/' + encodeURIComponent(report.id) + '/status', token, { deleted })
@@ -263,6 +322,8 @@ export function Reports({ token, id, discuss }: {
       <button className="quiet" onClick={() => download(r)}><Download />下载</button>
       <button className={r.deleted ? 'quiet' : 'quiet report-delete'} disabled={busy}
         onClick={() => void change(r)}>{r.deleted ? <><RotateCcw />恢复</> : <><Trash2 />删除</>}</button>
+      {r.deleted && <button className="quiet report-delete" disabled={busy}
+        onClick={() => select([r])}><Trash2 />彻底删除</button>}
     </>
   }
 
@@ -278,8 +339,22 @@ export function Reports({ token, id, discuss }: {
           </div>
         </div>}
     </div>
+    {selection && <PurgeDialog token={token} selection={selection} close={() => select(undefined)}
+      complete={removed => {
+        select(undefined)
+        fail('')
+        inform('已彻底删除 ' + removed + ' 个版本，保留 ' + (selection.length - removed) + ' 个关联版本。')
+        if (id) location.hash = 'reports'
+        else reload()
+      }} />}
     {error && <p className="problem" role="alert">{error}</p>}
     {status || (!id ? <div className="panel report-index">
+      {trash && <div className="report-bar report-trash">
+        <p>回收站长期保留，不会自动清理。有关联记录的版本受保护。</p>
+        <button className="quiet report-delete" disabled={busy || !visible.length}
+          onClick={() => select(visible)}><Trash2 />清空回收站</button>
+      </div>}
+      {trash && notice && <p className="report-meta" role="status">{notice}</p>}
       {!visible.length && <div className="empty-block"><BookOpen />
         <strong>{trash ? '回收站为空' : '还没有研究文档'}</strong>
         {!trash && <p>完成个股分析或在研究对话中归档回答，即可在这里查看。</p>}
@@ -307,8 +382,12 @@ export function Reports({ token, id, discuss }: {
           </button>}
         </div>
         {current.deleted && <p className="report-recycled" role="status">该版本已移入回收站。恢复后可以继续研究。</p>}
-        {current.summary && !current.excerpt.startsWith(current.summary) && <p className="report-summary">{current.summary}</p>}
-        <div className="report-excerpt">{current.excerpt}</div>
+        <Suspense fallback={<p role="status">正在排版…</p>}>
+          {current.summary && !current.excerpt.startsWith(current.summary) && <div className="report-summary">
+            <ReportText text={current.summary} />
+          </div>}
+          <ReportText text={current.excerpt} />
+        </Suspense>
         {current.graph && <ReportGraph graph={current.graph} />}
         <div className="report-evidence">
           <h3>证据来源</h3><time>{current.evidence_date}</time><p>{current.source}</p>

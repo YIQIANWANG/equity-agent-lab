@@ -12,7 +12,10 @@ from job_fixture import sample_screen
 from review_fixture import review_reply
 
 from equity_agent_lab.market import SHANGHAI
-from equity_agent_lab.periodic import run_job
+from equity_agent_lab.workbench import validation
+from equity_agent_lab.workbench.strategies import strategies
+from minute_fixture import sample
+from validation_fixture import portfolio, validation_fixture
 from equity_agent_lab.workbench import minute_feed, minute_paper
 from equity_agent_lab.workbench.app import create_app
 
@@ -22,6 +25,17 @@ async def fixture_run(message, resume, emit, approve):
     counts = dict(input_tokens=100, output_tokens=50, uncached_input_tokens=10,
                   cache_read_tokens=70, cache_write_tokens=20)
     emit("usage", dict(**counts, cost_usd=None, attempts=[dict(**counts, step=1, retry=0, status="done")]))
+    if message.startswith("投研评审：研究对话任务分派"):
+        plan = json.loads(message.splitlines()[-1])
+        team = [plan["preferred"] or plan["default"]]
+        if "协作验证" in plan["question"]:
+            team = ["financial-analysis", "risk-review"]
+        emit("delta", json.dumps({"agents": team}))
+        return
+    message = message.partition("\n会话摘录")[0]
+    if "协作验证" in message:
+        emit("delta", "协作结论已核对" if emit.agent_id == "financial-analysis" else "独立核对风险")
+        return
     if message.startswith("投研评审：报告五方/"):
         material = json.loads(message.splitlines()[-1])
         opinion = dict(opinion="核实销量变化", quote=material["excerpt"][:4])
@@ -34,7 +48,10 @@ async def fixture_run(message, resume, emit, approve):
         emit("delta", json.dumps(opinion))
         return
     if message.startswith("投研评审：文档整理"):
-        emit("delta", json.dumps(dict(summary="关注测试行业需求。", body="行业需求上升。需要留意库存。",
+        emit("delta", json.dumps(dict(summary="关注测试行业需求。", body=(
+             "## 行业需求\n\n行业需求上升。需要留意**库存**。\n\n"
+             "| 观察项 | 状态 |\n| --- | --- |\n| 需求 | 上升 |\n\n"
+             "![示意](https://example.org/image.png) [不可点击](javascript:alert)\n"),
              edges=[dict(from_name="需求", to_name="销量", relation="影响", evidence="需求影响销量", inferred=True)])))
         return
     if message.startswith("投研评审：个股简评"):
@@ -51,8 +68,8 @@ async def fixture_run(message, resume, emit, approve):
     emit("delta", "正在核对样本")
     await asyncio.sleep(.2)
     report = "https://static.cninfo.com.cn/fixture/report.pdf"
-    if message.startswith("用合成样本回测连续下跌"):
-        emit("delta", "请核对合成样本实验预览，未保存到策略库。")
+    if message.startswith(("预览策略", "回测连续下跌")):
+        emit("delta", "请核对策略草稿，尚未执行回测。")
         return
     if message.startswith("帮我分析合成公司 600001"):
         emit("evidence", dict(symbol="600001.SH", rows=[dict(label="公告原件", state="ok", text="已取得")],
@@ -70,7 +87,7 @@ async def fixture_run(message, resume, emit, approve):
         return
     if message.startswith("数据核对"):
         emit("delta", f"\n[早于证据]({report})")
-        for tool in ("strategies", "records", "sample", "replay"):
+        for tool in ("strategies", "records"):
             emit("tool", "mcp__equity-lab__" + tool)
         emit("tool", "已加载 · investing-market-data")
         news = "https://finance.eastmoney.com/a/fixture.html"
@@ -109,19 +126,19 @@ async def fixture_run(message, resume, emit, approve):
         emit("delta", "已复核合成候选名单")
         return
     if message.startswith("报告样例"):
-        emit("tool", "replay")
+        emit("tool", "records")
         emit("delta", "模拟净值存在波动。" if "初稿" in message else "组合收益包含现金分红假设。")
         return
     if "停止" in message:
         await asyncio.sleep(30)
-    emit("tool", "replay")
-    allowed = await approve("replay")
+    emit("tool", "records")
+    allowed = await approve("records")
     emit("delta", "已允许复算" if allowed else "已拒绝复算")
 
 
 def sample_quote(code):
-    return dict(kind="quote", symbol=code, source="synthetic", fetched_at="2025-01-17T15:32:00+08:00",
-                freshness="last_session", warnings=["合成快照，未请求公网"],
+    return dict(kind="quote", symbol=code, source="tencent", reference_at="2025-01-17T15:00:00+08:00", fetched_at="2025-01-17T15:32:00+08:00",
+                freshness="last_session", warnings=[],
                 data=dict(quote_time="2025-01-17T15:00:00+08:00", price=10.8,
                           change_pct=1.2, volume_lots=1000, high=11, low=10))
 
@@ -134,16 +151,17 @@ def scheduled_screen(*args):
 
 
 def sample_minutes(symbols, days, intervals, now):
-    batches, warnings = minute_feed.sample(symbols, intervals)
+    batches, _ = sample(symbols, intervals)
     return ({i: [f for f in frames if date.fromisoformat(f["time"][:10]) in days
-                 and datetime.fromisoformat(f["time"]) <= now] for i, frames in batches.items()}, warnings)
+                 and datetime.fromisoformat(f["time"]) <= now] for i, frames in batches.items()}, [])
 
 
 if __name__ == "__main__":
     create_portfolio = minute_paper.create
     opening = datetime(2025, 1, 6, 9, 0, tzinfo=SHANGHAI)
     settlement = datetime(2025, 1, 8, 16, 0, tzinfo=SHANGHAI)
-    with tempfile.TemporaryDirectory() as root, paper_fixture(), \
+    with tempfile.TemporaryDirectory() as root, paper_fixture(), validation_fixture(), \
+            patch.object(validation, "plan_template", side_effect=lambda: portfolio()["plan"]), \
             patch.object(minute_paper, "create", side_effect=lambda db, body, now: create_portfolio(db, body, opening)), \
             patch.object(minute_feed, "load", side_effect=sample_minutes), \
             patch("equity_agent_lab.workbench.minute_service.clock", return_value=settlement), \
@@ -151,7 +169,7 @@ if __name__ == "__main__":
             patch("equity_agent_lab.workbench.screening.compute", side_effect=scheduled_screen), \
             patch("equity_agent_lab.workbench.watch.snapshot", return_value=dict(
                 as_of="2025-01-17", values=[dict(label="样本指标", value="12")],
-                warnings=[], source="synthetic")), \
+                warnings=[], source="eastmoney")), \
             patch("equity_agent_lab.market.get_quote", side_effect=sample_quote), \
             patch("equity_agent_lab.workbench.stock_research._quote", return_value={"status": "partial"}):
         models = Path(root) / "data"
@@ -160,6 +178,9 @@ if __name__ == "__main__":
             dict(id="gpt-fixture", contextWindow=8192, maxTokens=512)))
         (models / "models.json").write_text(json.dumps([
             dict(provider="lab", model="offline", input_rate=1, output_rate=2)]))
-        run_job(Path("examples/jobs/holdout.json"), directory=Path(root) / "results")
-        uvicorn.run(create_app(root, fixture_run, bridge=True), host="127.0.0.1", port=18765,
+        app = create_app(root, fixture_run, bridge=True)
+        store = app.state.store
+        validation.experiment(store, validation.Experiment(**portfolio(), save=True,
+                              strategies=[s["id"] for s in strategies(store)]))
+        uvicorn.run(app, host="127.0.0.1", port=18765,
                     proxy_headers=False, access_log=False)

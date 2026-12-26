@@ -148,7 +148,7 @@ class Scheduler:
                     row = self.update(row, session_id=sid)
                 turn = fingerprint([row["id"], row["attempt"]])
                 self.chat.send(sid, turn, "仅根据关联选股记录分析入选原因、证据缺口与风险。"
-                               "请区分合成数据和真实市场，不执行交易，不向外部发送资料。",
+                               "仅使用可核实的真实数据，缺失时说明原因，不执行交易，不向外部发送资料。",
                                epoch=self.store.get("sessions", sid).get("epoch", 1))
                 stream = self.chat.session(sid)
                 await asyncio.gather(stream.task, return_exceptions=True)

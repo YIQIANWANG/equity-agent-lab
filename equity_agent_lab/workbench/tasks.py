@@ -1,16 +1,18 @@
 """Server-side task planning and durable progress. No chat text in task records."""
 import hashlib
 import re
-from typing import Annotated
+from typing import Annotated, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from . import dispatch
 from .drafts import INSTRUCTIONS, resolve_codes
 
 
 class Preview(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     message: str = Field(min_length=1, max_length=16000)
+    preferred_agent: Optional[str] = Field(default=None, min_length=1, max_length=48)
 
 
 Key = Annotated[str, Field(pattern=r"^[a-zA-Z0-9_-]{1,80}$")]
@@ -24,17 +26,44 @@ PLANS = {
                  ["核对依据", "整理条件", "等待单独授权"]),
     "question": ("只读问答", ["按问题选用资料"], ["理解问题", "按需核实", "回答"]),
 }
+
+
+def _snapshot(message):
+    # Only a standalone quote request may bypass semantic routing and restrict MCP.
+    # In particular, “这只股票” is not a restriction and a historical quote needs bars.
+    request = re.sub(r"[，,。 ]*(?:不要|不用|无需)(?:做)?(?:任何)?(?:分析|解读|展开)[。！ ]*$", "", message)
+    if not re.search(r"(?:报价|行情|快照|现价|最新价|股价|多少钱)\s*"
+                     r"(?:(?:是|为)?多少(?:钱)?|[沪深]?(?:sh|sz)?\d{6}(?:\.(?:sh|sz))?)?[?？。！ ]*$",
+                     request, re.I):
+        return False
+    if (re.search(r"历史|过去|最近|去年|昨日|昨天|上周|上月|上个|未来|预测|走势|趋势|日线|分钟|近.{0,4}[天周月年]|复权|\d{4}[-年]"
+                  r"|不要?只|不仅|除了|别只|和|以及|同时|再|对比|比较|分析|研究|解释|原因|为什么"
+                  r"|公告|新闻|基本面|技术面|回测|预览|策略|提醒|跟踪|监控|定时|[,，、；;\n]", request)
+            or dispatch.specialist_request(request)):
+        return False
+    return True
+
+
 def plan(message):
-    if re.search(r"(?:只|仅)[^。！？\n]{0,25}(?:报价|行情|快照|现价|最新价|股价|多少钱)", message):
+    if dispatch.text_only(message):
+        return dict(kind="question", label="只读问答", scope=["不调用工具"], steps=PLANS["question"][2],
+                    model_limit=12, tool_limit=0)
+    if _snapshot(message):
         kind = "quote"
-    elif re.search(r"跟踪|追踪|每[日周月]|定时|监控|提醒", message):
+    elif dispatch.material_summary(message):
+        kind = "question"
+    elif re.search(r"跟踪|追踪|定时|监控|提醒", message):
         kind = "tracking"
     elif re.search(r"回测|均线|金叉|死叉|策略|样本外|选股|连跌|连续下跌|连续跌|日线上穿|日线下穿", message):
         kind = "strategy"
-    elif re.search(r"分析|研究报告|研报|深度研究|研究一下|公司研究|研究草稿", message):
+    elif re.search(r"每[日周月]", message):
+        kind = "tracking"
+    elif (re.search(r"分析|研究报告|研报|深度研究|研究一下|公司研究|研究草稿", message)
+          and resolve_codes(message) is not None
+          and not re.search(r"比较|对比|多只|两只|多家|分别|同行|行业|产业链|板块|两家|竞品", message)
+          and (not dispatch.specialist_request(message)
+               or re.search(r"综合分析|全面分析|深度研究|公司研究|研究草稿|基本面|经营情况|经营变化", message))):
         kind = "company"
-    elif re.search(r"报价|行情|快照|现价|股价|多少钱|最新价", message):
-        kind = "quote"
     else:
         kind = "question"
     label, scope, steps = PLANS[kind]
@@ -85,13 +114,13 @@ class Task:
     def instruction(self):
         kind = self.data["kind"]
         return {"company":INSTRUCTIONS,
-                "strategy":"先核对可用参数，再预览实验，未运行时明确标为未回测。",
+                "strategy":"只用真实历史行情。先核对标的、日期和策略版本，缺少参数时请用户补充。未运行时明确标为未回测。",
                 "tracking":"仅提供跟踪建议，未授权不可创建或启用任务。",
                 "quote":"本次仅查行情快照并核对来源、时间。不要获取其他资料。"}.get(kind)
 
 
 def latest(chat, session_id):
-    chat.store.get("sessions",session_id)
+    chat.require_session(session_id)
     row = chat.store.latest_turn(session_id)
     if row and row.get("task"):
         data = row["task"].copy()
@@ -106,7 +135,10 @@ def latest(chat, session_id):
 def register(app, chat):
     @app.post("/api/tasks/preview")
     def preview(body: Preview):
-        return plan(body.message)
+        proposal = plan(body.message)
+        labels = dispatch.roster()
+        names = dispatch.estimate(body.message, proposal["kind"], labels, body.preferred_agent)
+        return dict(proposal, dispatch=dispatch.describe(names, labels))
 
     @app.post("/api/tasks/strategy-preview")
     def offline_strategy(body: Preview):

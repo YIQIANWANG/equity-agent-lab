@@ -115,8 +115,9 @@ def _preview(store, thesis, body, at):
         raise ValueError("请指定用于比较的证券代码")
     start = _local(thesis["updated"])
     performance, dates = attribution.compare(code, start, _day(thesis["review_on"]), at)
-    paper = (retrospective_paper.summarize(store, body.paper_id, code, start, at,
-                                           dates, performance["synthetic"]) if body.paper_id else None)
+    if performance["synthetic"]:
+        raise ValueError("复盘仅支持真实行情")
+    paper = retrospective_paper.summarize(store, body.paper_id, code, start, at, dates) if body.paper_id else None
     digest = fingerprint([thesis["digest"], performance, paper])
     return dict(preview_id=digest, performance=performance, paper=paper), dates
 
@@ -147,6 +148,12 @@ def _checked(row, key, at):
     if _local(row["updated"]) > at:
         raise Conflict("该复盘记录尚不可见")
     return row
+
+
+def completed_by_thesis(rows, at, cutoff):
+    """Map each immutable thesis version to its retrospective as visible at the cutoff."""
+    return {_checked(row, row["id"], at)["thesis_id"]: row["id"] for row in rows
+            if (saved := _local(row["updated"])) <= at and saved.date() <= cutoff}
 
 
 def _detail(store, row, key):
@@ -198,8 +205,7 @@ def _save(store, body):
             raise Conflict("论点或评审决定已变化，请重新核对")
         if body.paper_id:
             paper = retrospective_paper.summarize(store, body.paper_id, preview["performance"]["symbol"],
-                                                  _local(current["updated"]), saved, dates,
-                                                  preview["performance"]["synthetic"])
+                                                  _local(current["updated"]), saved, dates)
             if paper != preview["paper"]:
                 raise Conflict("模拟摘要已变化，请重新对照")
         data = body.model_dump(exclude={"authorized", "symbol", "preview_id", "paper_id"})

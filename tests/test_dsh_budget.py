@@ -47,6 +47,14 @@ event("turn/end");
 start();
 assert.equal(stream(), 14);
 assert.equal(await dispatch("skill"), 25);
+const limits = {tools:["records"], skills:["stock-analysis"], modelLimit:1, toolLimit:0};
+assert.throws(() => apply(ctx, {...limits, modelLimit:13}));
+assert.throws(() => apply(ctx, {...limits, toolLimit:25}));
+apply(ctx, limits);
+start();
+assert.equal(stream(), 15);
+assert.throws(stream, /EAL_MODEL_BUDGET/);
+await assert.rejects(dispatch("skill"), /EAL_TOOL_BUDGET/);
 for (const config of [{probe:true}, {reviewSha256:"b".repeat(64)}]) {
   hooks.clear();
   apply(ctx, config);

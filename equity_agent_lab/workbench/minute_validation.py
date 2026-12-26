@@ -13,22 +13,16 @@ from .theses import Day
 
 
 class Comparison(watch.Input):
-    source: Literal["sample", "online"]
+    source: Literal["online"]
     symbol: Optional[str] = Field(default=None, min_length=1, max_length=16)
     group: Optional[watch.Group] = None
     strategies: list[watch.Key] = Field(min_length=1, max_length=8)
     cash: float = Field(gt=0, le=10**12, allow_inf_nan=False)
-    start: Optional[Day] = None
-    end: Optional[Day] = None
+    start: Day
+    end: Day
 
 
 def _sessions(body, now):
-    if body.source == "sample":
-        if body.start is not None or body.end is not None:
-            raise ValueError("合成样本使用固定日期，不能传入在线区间")
-        return {date(2025, 1, d) for d in (6, 7, 8)}
-    if not body.start or not body.end:
-        raise ValueError("在线比较需要起止日期")
     first, last = date.fromisoformat(body.start), date.fromisoformat(body.end)
     if first.year < 1991 or not 0 <= (last - first).days <= 366:
         raise ValueError("请核对起止日期，在线比较限近期数据")
@@ -69,10 +63,7 @@ def compare(store, body, *, now=None):
     specs = [minute_strategies.strategy(store, key) for key in body.strategies]
     intervals = {s["interval"] for s in specs}
     days = _sessions(body, now)
-    if body.source == "sample":
-        batches, warnings = minute_feed.sample(symbols, intervals)
-    else:
-        batches, warnings = minute_feed.load(symbols, days, intervals, now)
+    batches, warnings = minute_feed.load(symbols, days, intervals, now)
     if body.group:
         warnings.append("按当前自选组名单回放，可能包含事后筛选偏差，不能作为独立样本外验证。")
     inputs = {}

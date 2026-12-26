@@ -15,14 +15,16 @@ description: 把股票策略写成版本化 JSON，执行沪深 A 股回测、�
 
 组件策略须核对市场指数和均线、名单来源与可得日、动量窗口、入场、退出、仓位、风控及成交规则。组合的有效成员须全部符合每份策略的名单限制，指数过滤须与基准一致。单股离线启用指数时需在日线顶层附上逐日对齐的 `benchmark`。持仓时止损或止盈优先于普通退出，按收盘判断，次日开盘撮合。核对 `trigger`，区分委托顺延、取消、拒单和期末待执行，不把止损阈值当作成交价。
 
-讨论工作台「策略实验室」的固定结果时，先注明合成或在线来源、训练区间、样本外区间与基准。只按原成本的训练结果解释胜出版本。对比原成本和每边额外滑点下重新撮合的样本外结果，检查成交、拒单和待执行数。市场阶段按前一交易日基准涨跌幅划分，各组复合收益可能来自不连续日期。缺样本不能按零收益处理。勿据此回选参数或把重复查看当成新检验。锁定和运行需要用户在工作台分别确认。
+讨论工作台「策略实验室」的固定结果时，先注明行情来源、训练区间、样本外区间与基准。只按原成本的训练结果解释胜出版本。对比原成本和每边额外滑点下重新撮合的样本外结果，检查成交、拒单和待执行数。市场阶段按前一交易日基准涨跌幅划分，各组复合收益可能来自不连续日期。缺样本不能按零收益处理。勿据此回选参数或把重复查看当成新检验。锁定和运行需要用户在工作台分别确认。
 
-按请求选择一条命令。下列示例仅验证合成数据。实际研究时替换计划、策略和日期，多股票在线取数将 `--stdin < examples/research.json` 换为 `--online`。
+工作台只通过 `strategies` 查询实际策略版本并用 `stock_backtest` 验证指定区间，缺少标的或日期先补齐。策略草稿只核对参数，不产生业绩。在线数据不足时明确写“未回测”，不要补造价格。
+
+命令行环境下按请求选择一条命令。先核对证券代码、策略版本和区间。多股票命令中的 `PLAN` 应指向已核实历史成员和资料可得日的选股计划。
 
 ```sh
-python3 -B -m equity_agent_lab backtest --strategy strategies/three-down.json --stdin < examples/backtest.json
-python3 -B -m equity_agent_lab screen --plan examples/screen.json --stdin < examples/research.json
-python3 -B -m equity_agent_lab validate --plan examples/screen.json --strategy strategies/one-down.json --strategy strategies/three-down.json --train-end 2025-01-17 --end 2025-01-24 --stdin < examples/research.json
+python3 -B -m equity_agent_lab backtest --strategy strategies/three-down.json --symbol "$SYMBOL" --start "$START" --end "$END"
+python3 -B -m equity_agent_lab screen --plan "$PLAN" --online
+python3 -B -m equity_agent_lab validate --plan "$PLAN" --strategy strategies/one-down.json --strategy strategies/three-down.json --train-end "$TRAIN_END" --end "$END" --online
 ```
 
 与策略无关的标的价格涨跌、回撤可用 `query history --format series` 管道接 `summarize`。这两个命令没有执行买卖模拟。

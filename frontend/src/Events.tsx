@@ -1,13 +1,14 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import {
-  ArrowUpRight, CalendarDays, ChevronLeft, ChevronRight, FileText, History, MessageCircle, Plus,
+  ArrowUpRight, CalendarDays, FileText, History, MessageCircle, Plus,
 } from 'lucide-react'
 import { api } from './api'
+import { CalendarPanel } from './CalendarView'
 import './events.css'
 
 type Thesis = {
   id: string; series_id: string; version: number; title: string; hypothesis: string
-  invalid_if: string; review_on: string
+  invalid_if: string; review_on: string; retrospective_id: string | null
 }
 type Entry = {
   id: string; thesis_id: string; kind: keyof typeof labels; date: string
@@ -33,7 +34,7 @@ function EntryText({ item, plan }: { item: Entry; plan?: Entry }) {
 
 function Editor({ data, token, target, plan, cancel, saved }: {
   data: Calendar; token: string; target?: Thesis; plan?: Entry
-  cancel: () => void; saved: (notice: string) => void
+  cancel: () => void; saved: (notice: string, date: string) => void
 }) {
   const [id, select] = useState(target?.id ?? '')
   const thesis = data.theses.find(t => t.id === id)
@@ -55,7 +56,7 @@ function Editor({ data, token, target, plan, cancel, saved }: {
       const result = await api<{created: boolean; item: Entry}>('events', token, {
         thesis_id: thesis.id, kind, date: fields.get('date'), text, source, catalyst_id: plan?.id ?? null, authorized,
       })
-      saved(result.created ? '事件已保存。' : '已记录相同事件，沿用原来源 · ' + result.item.source)
+      saved(result.created ? '事件已保存。' : '已记录相同事件，沿用原来源 · ' + result.item.source, result.item.date)
     } catch (problem) { fail(message(problem)) }
     finally { setBusy(false) }
   }
@@ -160,49 +161,10 @@ function Brief({ token, thesis, items, plans, report, cancel, discuss }: {
 
 type Row = { date: string; thesis: Thesis; item?: Entry; due: boolean }
 
-function Month({ asOf, rows, selected, select }: {
-  asOf: string; rows: Row[]; selected: string; select: (day: string) => void
-}) {
-  const [month, setMonth] = useState(asOf.slice(0, 7))
-  const start = new Date(month + '-01T00:00:00Z')
-  const days = new Date(start)
-  days.setUTCMonth(start.getUTCMonth() + 1, 0)
-  const dates = new Map<string, boolean>()
-  for (const row of rows) dates.set(row.date, row.due || !!dates.get(row.date))
-  function move(step: number) {
-    start.setUTCMonth(start.getUTCMonth() + step)
-    setMonth(start.toISOString().slice(0, 7))
-    select('')
-  }
-  return <div className="panel event-month">
-    <div className="event-bar">
-      <button className="icon" aria-label="上个月" disabled={month === '0001-01'} onClick={() => move(-1)}><ChevronLeft /></button>
-      <h2>{month.replace('-', ' 年 ')} 月</h2>
-      <button className="icon" aria-label="下个月" disabled={month === '9999-12'} onClick={() => move(1)}><ChevronRight /></button>
-    </div>
-    <div className="event-days">
-      {[...'一二三四五六日'].map(d => <small key={d}>{d}</small>)}
-      {Array.from({length: (start.getUTCDay() + 6) % 7}, (_, i) => <span key={i} />)}
-      {Array.from({length: days.getUTCDate()}, (_, i) => {
-        const day = month + '-' + String(i + 1).padStart(2, '0')
-        return <button key={day} aria-label={day} aria-pressed={day === selected}
-          className={day === asOf ? 'event-current' : ''} onClick={() => select(selected === day ? '' : day)}>
-          {i + 1}{dates.has(day) && <i className={dates.get(day) ? 'event-late' : ''} />}
-        </button>
-      })}
-    </div>
-    <div className="event-bar">
-      <small><i />有记录　<i className="event-late" />已到期</small>
-      <button onClick={() => { setMonth(asOf.slice(0, 7)); select('') }}>回到本月</button>
-    </div>
-  </div>
-}
-
-function Agenda({ data, target, readOnly, inspect, preview }: {
+function Agenda({ data, target, readOnly, savedDate, inspect, preview }: {
+  savedDate?: string
   data: Calendar; target?: Thesis; readOnly: boolean; inspect: (item: Entry) => void; preview: () => void
 }) {
-  const [filter, setFilter] = useState('')
-  const [day, setDay] = useState('')
   const scope = data.theses.filter(t => !target || target.id === t.id)
   const indices = new Map(scope.map(t => [t.id, t]))
   const latest = new Map<string, Thesis>()
@@ -218,8 +180,8 @@ function Agenda({ data, target, readOnly, inspect, preview }: {
   }
   const rows: Row[] = []
   for (const thesis of scope) {
-    if (latest.get(thesis.series_id) === thesis) {
-      rows.push({thesis, date: thesis.review_on, due: thesis.review_on <= data.as_of})
+    if (latest.get(thesis.series_id) === thesis || (target && thesis.retrospective_id)) {
+      rows.push({thesis, date: thesis.review_on, due: !thesis.retrospective_id && thesis.review_on <= data.as_of})
     }
   }
   for (const item of data.items) {
@@ -236,49 +198,43 @@ function Agenda({ data, target, readOnly, inspect, preview }: {
     {key: 'support', name: '支持', rows: rows.filter(r => r.item?.kind === 'support')},
     {key: 'opposition', name: '反证', rows: rows.filter(r => r.item?.kind === 'opposition')},
   ]
-  const list = day ? rows.filter(r => r.date === day) : groups.find(g => g.key === filter)!.rows
   const count = pending.length
-  return <div className="event-grid">
-    <div className="event-stack">
-      <Month rows={rows} asOf={data.as_of} selected={day} select={date => { setDay(date); setFilter('') }} />
-      {target && !readOnly && <section className="panel event-stack">
-        <h2>事件简报</h2>
-        <small>{count ? '此版有 ' + count + ' 条新增事件，包含所有日期。' : '暂无新增事件，无需重复生成。'}</small>
-        <button className="quiet" disabled={!count} onClick={preview}><FileText />预览简报</button>
-        {reports.map(r => <a key={r.id} href={'#events/brief/' + r.id}>
-          第 {r.version} 期 · {r.event_ids.length} 条 · {stamp(r.updated)}<ArrowUpRight />
-        </a>)}
-      </section>}
-    </div>
-    <section className="panel event-agenda">
-      <div className="event-bar event-range">
-        <h2>{day || '全部日期'}</h2>
-        {day ? <button onClick={() => setDay('')}>清除日期筛选</button> : <small>点击日历中的日期筛选</small>}
-      </div>
-      <div className="event-bar">
-        {groups.map(g => <button key={g.key} aria-pressed={!day && g.key === filter}
-          onClick={() => { setFilter(g.key); setDay('') }}>{g.name} {g.rows.length}</button>)}
-      </div>
-      {!list.length && <p className="event-note">暂无符合条件的事项。</p>}
-      {list.map(({date, item, thesis, due}, i) => {
-        const result = item && resolved.get(item.id)
-        return <article key={item?.id ?? thesis.id}>
-          {!day && date !== list[i - 1]?.date && <h3>{date}{date === data.as_of && ' · 当日'}</h3>}
-          <div className="event-bar">
-            <span className={'event-tag ' + (item?.kind ?? 'review')}>{item ? labels[item.kind] : '论点复核'}</span>
-            {due && <b>{date === data.as_of ? '当日到期' : '已逾期'}</b>}
-            {item?.kind === 'catalyst' && <small>{result ? '已核对 · ' + labels[result.kind] : '待核对'}</small>}
-            {item && !covered.has(item.id) && <small>新增</small>}
-            {item?.kind === 'catalyst' && !result && !readOnly &&
-              <button className="quiet" onClick={() => inspect(item)}>核对计划</button>}
-          </div>
-          {!target && (readOnly ? <small>{title(thesis)}</small>
-            : <a href={'#events/' + thesis.id}>{title(thesis)}<ArrowUpRight /></a>)}
-          {item ? <EntryText item={item} plan={plans.get(item.catalyst_id ?? '')} /> :
-            <><p>{thesis.hypothesis}</p><small>失效条件 · {thesis.invalid_if}</small></>}
-        </article>
-      })}
-    </section>
+  const focus = savedDate ?? (target && rows.find(row => !row.item)?.date)
+  return <div className="event-stack">
+    <CalendarPanel reference={data.as_of} initialMonth={readOnly ? undefined : focus?.slice(0, 7)}
+      groups={groups} readOnly={readOnly} showCounts isDue={row => row.due && row.date < data.as_of}
+      renderItems={(list, day) => <div className="event-agenda">
+        {list.map(({date, item, thesis, due}, i) => {
+          const result = item && resolved.get(item.id)
+          return <article key={item ? 'event-' + item.id : 'review-' + thesis.id}>
+            {!day && date !== list[i - 1]?.date && <h3>{date}{date === data.as_of && ' · 当日'}</h3>}
+            <div className="event-bar">
+              <span className={'event-tag ' + (item?.kind ?? 'review')}>{item ? labels[item.kind] : '论点复核'}</span>
+              {!item && thesis.retrospective_id && <>
+                <small>已完成</small>
+                {!readOnly && <a href={'#retrospectives/' + thesis.retrospective_id}>查看复盘<ArrowUpRight /></a>}
+              </>}
+              {due && <b>{date === data.as_of ? '当日到期' : '已逾期'}</b>}
+              {item?.kind === 'catalyst' && <small>{result ? '已核对 · ' + labels[result.kind] : '待核对'}</small>}
+              {item && !covered.has(item.id) && <small>新增</small>}
+              {item?.kind === 'catalyst' && !result && !readOnly &&
+                <button className="quiet" onClick={() => inspect(item)}>核对计划</button>}
+            </div>
+            {!target && (readOnly ? <small>{title(thesis)}</small>
+              : <a href={'#events/' + thesis.id}>{title(thesis)}<ArrowUpRight /></a>)}
+            {item ? <EntryText item={item} plan={plans.get(item.catalyst_id ?? '')} /> :
+              <><p>{thesis.hypothesis}</p><small>失效条件 · {thesis.invalid_if}</small></>}
+          </article>
+        })}
+      </div>} />
+    {target && !readOnly && <section className="panel event-stack">
+      <h2>事件简报</h2>
+      <small>{count ? '此版有 ' + count + ' 条新增事件，包含所有日期。' : '暂无新增事件，无需重复生成。'}</small>
+      <button className="quiet" disabled={!count} onClick={preview}><FileText />预览简报</button>
+      {reports.map(r => <a key={r.id} href={'#events/brief/' + r.id}>
+        第 {r.version} 期 · {r.event_ids.length} 条 · {stamp(r.updated)}<ArrowUpRight />
+      </a>)}
+    </section>}
   </div>
 }
 
@@ -320,7 +276,7 @@ export function Events({ token, route, discuss }: Props) {
   const [data, setData] = useState<Calendar>()
   const [attempt, retry] = useState(0)
   const [error, fail] = useState('')
-  const [notice, notify] = useState('')
+  const [notice, notify] = useState<{text: string; date: string}>()
   const [editing, edit] = useState<Entry | 'new' | 'preview'>()
   const [today, setToday] = useState('')
   const readOnly = !!cutoff
@@ -367,18 +323,18 @@ export function Events({ token, route, discuss }: Props) {
     const plan = editing === 'new' ? undefined : editing
     const owner = plan ? data.theses.find(t => t.id === plan.thesis_id) : thesis
     return <div className="events"><Editor token={token} data={data} target={owner} plan={plan}
-      cancel={() => edit(undefined)} saved={text => { edit(undefined); notify(text); reload() }} /></div>
+      cancel={() => edit(undefined)} saved={(text, date) => { edit(undefined); notify({text, date}); reload() }} /></div>
   }
   function choose(value: string) {
     if (readOnly) select(value)
-    else location.hash = value ? 'events/' + value : 'events'
+    else location.hash = value ? 'events/' + value : 'events/all'
   }
   return <div className="events">
     <div className="page-heading"><h1>事件日历</h1>
       {!detail && <div className="event-bar">
         <label className="event-date"><History />回看日期
           <input aria-label="回看日期" type="date" max={today} value={cutoff}
-            onChange={e => { notify(''); reload(e.target.value) }} />
+            onChange={e => { notify(undefined); reload(e.target.value) }} />
         </label>
         {readOnly && <button className="quiet" onClick={() => reload('')}>回到今天</button>}
       </div>}
@@ -404,11 +360,12 @@ export function Events({ token, route, discuss }: Props) {
           {!readOnly && (!id || thesis) &&
             <button className="action primary" onClick={() => edit('new')}><Plus />记录事件</button>}
         </div>
-        {notice && <p role="status" className="event-note">{notice}</p>}
+        {notice && <p role="status" className="event-note">{notice.text}</p>}
         {id && !thesis ? <p role="alert">找不到可见的论点版本，请切换论点或核对日期。</p> : <>
           <p className="event-help">按计划日、证据可得日和最新论点的复核日排列。新增指尚未收录在简报中的事件。
             {!id && '选择具体论点版本查看简报。'}</p>
-          <Agenda key={id} data={data} target={thesis} readOnly={readOnly} inspect={edit} preview={() => edit('preview')} />
+          <Agenda key={id} data={data} target={thesis} readOnly={readOnly} savedDate={notice?.date}
+            inspect={edit} preview={() => edit('preview')} />
         </>}
       </>}
   </div>

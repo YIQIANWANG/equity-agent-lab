@@ -1,0 +1,103 @@
+/* Keep native form submission, keyboard controls and touch pickers. */
+#root select:where(:not([multiple], [size])) {
+  appearance: none;
+  min-width: 0;
+  max-width: 100%;
+  height: 40px;
+  padding: 0 36px 0 12px;
+  border: 1px solid #cddcda;
+  border-radius: 9px;
+  --arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Cpath d='m4 6 4 4 4-4' fill='none' stroke='%23566f73' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --field: white;
+  background: var(--field) var(--arrow) right 10px center no-repeat;
+  font-weight: 400;
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--ink);
+  align-items: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color .15s, box-shadow .15s, background-color .15s;
+}
+#root .chat-controls select, #root .strategy-part .bar select {
+  height: 34px;
+  font-size: 13px;
+  font-weight: 550;
+  padding-left: 10px;
+  border-color: #cfe7e1;
+  --field: #eff8f5;
+  color: #096c5c;
+}
+#root select:enabled:hover, #root .picker-input input:enabled:hover {
+  border-color: #80b7ad;
+}
+#root select:focus-visible, #root .picker-input input:focus, #root select:enabled:is(:open) {
+  border-color: var(--teal);
+  outline: 2px solid transparent;
+  box-shadow: 0 0 0 3px #087b691a;
+}
+#root select:disabled {
+  --field: #f4f7f7;
+  border-color: #e0e8e7;
+  color: #637a7d;
+  cursor: default;
+  opacity: 1;
+}
+
+@container (max-width: 310px) {
+  #root .chat-controls select { font-size: 12px; padding-left: 6px; padding-right: 30px; }
+}
+
+/* Enhance the menu where supported. Other engines keep their system menu. */
+@supports (appearance: base-select) and selector(select::picker(select)) {
+  #root select:where(:not([multiple], [size])), select::picker(select) { appearance: base-select; }
+  #root select { position: relative; background-image: none; }
+  /* Keep the arrow visible even when the selected label is wider than the field. */
+  #root select::picker-icon {
+    content: "";
+    position: absolute;
+    inset: 0 0 0 auto;
+    width: 36px;
+    background: var(--arrow) right 10px center no-repeat, linear-gradient(90deg, transparent, var(--field) 25%);
+    pointer-events: none;
+  }
+  #root select:open::picker-icon { transform: scaleY(-1); }
+  select::picker(select) {
+    margin-block: 5px;
+    max-block-size: min(300px, 46dvh);
+    max-inline-size: min(440px, calc(100vw - 24px));
+    padding: 5px;
+    border: 1px solid #d8e5e2;
+    border-radius: 12px;
+    background: white;
+    box-shadow: 0 12px 32px #153b371c, 0 2px 6px #153b370a;
+    scrollbar-width: thin;
+    scrollbar-color: #c3d6d2 transparent;
+    overscroll-behavior: contain;
+  }
+  select option {
+    min-height: 36px;
+    gap: 12px;
+    padding: 8px 10px;
+    border-radius: 7px;
+    font-size: 14px;
+    font-weight: 400;
+    line-height: 1.45;
+    color: var(--ink);
+    white-space: normal;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+  }
+  select option::checkmark { order: 1; margin-left: auto; color: var(--teal); }
+  select option:enabled:hover { background: #f1f6f5; }
+  select option:checked { color: #076b5c; background: #e5f5f0; font-weight: 550; }
+  select option:focus-visible { outline: 2px solid #3b9e8b; outline-offset: -2px; }
+  select option:disabled { color: #849496; cursor: default; }
+}
+@media (forced-colors: active) {
+  #root select { appearance: auto; background-image: none; }
+  select::picker(select) { appearance: auto; }
+}

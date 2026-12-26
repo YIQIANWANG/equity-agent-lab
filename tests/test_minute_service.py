@@ -3,6 +3,7 @@ from datetime import datetime
 from unittest.mock import patch
 
 from lab_case import ServiceCase
+import minute_fixture
 from equity_agent_lab.market import SHANGHAI
 from equity_agent_lab.workbench import minute_feed, minute_service as service
 
@@ -49,7 +50,7 @@ class ServiceTests(ServiceCase):
         self.assertFalse(self.store.all("routines"))
         self.time.return_value = day(16)
         self.assertEqual(self.api.get(self.path + "/leaders").json()["pending"], [row["strategy"]["name"]])
-        batches = minute_feed.sample(row["symbols"], [15])[0]
+        batches = minute_fixture.sample(row["symbols"], [15])[0]
         batches[15] = batches[15][:16]
 
         async def race():

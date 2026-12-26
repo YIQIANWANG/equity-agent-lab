@@ -13,14 +13,12 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
-from ..periodic import list_records, read_record, run_job
-from ..periodic.history import is_synthetic
 from .chat import Chat
 from . import agents, tasks, archive, task_reviews, followup
 from . import (analysis, sources, calendar_view, chains, dashboard, desktop, events, jobs, lab, models, paper, pools, reports, retrospectives, reviews,
                minute_service, minute_strategies, minute_validation, routines, stock_research, theses, validation, viewpoints, watch)
 from .store import Conflict, Store
-from .context import related
+from .context import related, visible_record, visible_records
 from .strategies import strategies, create_strategy
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -40,6 +38,7 @@ class Reference(Input):
 class Session(Input):
     request_id: Optional[Key] = None
     agent_id: Key = agents.DEFAULT_AGENT
+    auto_dispatch: StrictBool = False
     title: str = Field(min_length=1, max_length=100)
     context: Optional[Reference] = None
     model_id: Optional[Key] = None
@@ -59,6 +58,7 @@ class Handoff(Epoch):
 
 
 class Turn(Epoch):
+    preferred_agent: Optional[Key] = None
     request_id: Key
     message: str = Field(min_length=1, max_length=16000)
 
@@ -182,7 +182,7 @@ def create_app(root=ROOT, run=None, *, bridge=None):
 
     @app.post("/api/sessions/{key}/turns")
     async def send(key: Key, body: Turn):
-        return chat.send(key, body.request_id, body.message, epoch=body.epoch)
+        return chat.send(key, body.request_id, body.message, epoch=body.epoch, preferred=body.preferred_agent)
 
     @app.post("/api/sessions/{key}/cancel")
     async def cancel(key: Key, body: Control):
@@ -211,7 +211,8 @@ def create_app(root=ROOT, run=None, *, bridge=None):
 
     @app.post("/api/desktop/sessions/{key}/turns")
     async def desktop_turn(key: Key, body: Turn):
-        return chat.send(key, body.request_id, body.message, owner="desktop", epoch=body.epoch)
+        return chat.send(key, body.request_id, body.message, owner="desktop", epoch=body.epoch,
+                         preferred=body.preferred_agent)
 
     @app.post("/api/desktop/sessions/{key}/cancel")
     async def desktop_stop(key: Key, body: Control):
@@ -240,16 +241,12 @@ def create_app(root=ROOT, run=None, *, bridge=None):
 
     @app.get("/api/records")
     def records():
-        return list_records(store.root / "results", mark_samples=True)
+        return visible_records(store)
 
     @app.get("/api/records/{key}")
     def record(key: Key, view: bool = False):
-        result = read_record(key, store.root / "results")
-        return {"record": result, "synthetic": is_synthetic(result)} if view else result
-
-    @app.post("/api/replay")
-    def replay():
-        return run_job(ROOT / "examples/jobs/holdout.json")
+        result = visible_record(store, key)
+        return {"record": result, "synthetic": False} if view else result
 
     @app.get("/api/paper")
     def accounts():

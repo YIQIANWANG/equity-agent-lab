@@ -1,4 +1,4 @@
-"""Optional macOS integration check. Run from the checkout with python3 -B scripts/verify_dsh.py."""
+"""Optional macOS integration check. Run with .venv/bin/python -B scripts/verify_dsh.py."""
 import asyncio
 import json
 import os
@@ -42,7 +42,8 @@ export function apply(ctx) {
       model: {provider, id, name:id}, stream: request => fixture.stream(id, request),
     }),
     async *stream(id, request) {
-      if (++calls > (id === "timing" ? 4 : 2)) throw new Error("Unexpected step");
+      const limit = id === "dispatch" ? 6 : id === "timing" ? 4 : 2;
+      if (++calls > limit) throw new Error("Unexpected step");
       if (id === "probe" || id === "review") {
         const [user] = request.messages;
         const prompt = id === "review" ? "投研评审：合成论点\\n核对证据 E1。" : "不要调用工具。请仅回复 EAL_a1b2c3d4";
@@ -74,7 +75,7 @@ export function apply(ctx) {
         yield {type:"finish", reason:{kind:"tool-calls"}};
         return;
       }
-      const text = id === "probe" ? "EAL_a1b2c3d4" : "离线固定回复。";
+      const text = id === "dispatch" ? dispatch(request) : id === "probe" ? "EAL_a1b2c3d4" : "离线固定回复。";
       yield {type:"block-start", index:0, blockType:"text"};
       yield {type:"text-delta", index:0, text:text.slice(0,2)};
       yield {type:"text-delta", index:0, text:text.slice(2)};
@@ -88,9 +89,40 @@ export function apply(ctx) {
 """
 
 
+# Observe the actual SDK adapter input, not the workbench's pre-rendered prompt.
+# Only counts and fixture markers leave the adapter. Never log model payloads.
+DISPATCH = r"""
+import {appendFileSync, readFileSync} from "node:fs";
+function dispatch(request) {
+  const {turn, question} = JSON.parse(readFileSync(new URL("./turn.json", import.meta.url)));
+  const tools = (request.tools || []).map(t => t.name).sort();
+  const system = request.messages.filter(m => m.role === "system").map(m => m.content);
+  const history = request.messages.filter(m => m.role !== "system").map(m => [m.role, m.content]);
+  // DSH can append a separate user-role reminder on a new host.
+  const users = request.messages.filter(m => m.role === "user").flatMap(m => m.content);
+  const planner = !tools.length;
+  const user = users.findLast(m => m.text?.startsWith(planner ? "投研评审：研究对话任务分派" : question));
+  const role = planner ? "planner" : Object.keys(ROLES).find(k => JSON.stringify(system).includes(ROLES[k].prompt));
+  if (!user || (planner ? request.system || request.messages.length !== 1 || request.toolHistory?.tools?.length
+                        : !role || JSON.stringify(tools) !== JSON.stringify(ROLES[role].tools))) {
+    throw Error("Unexpected dispatch role or tools");
+  }
+  const content = JSON.stringify(history);
+  const input = JSON.stringify([request.system, system, history, request.tools]);
+  const row = {role, pid:process.pid, chars:[...input].length,
+               anchors:content.split("青竹4835").length - 1, firstAnswer:content.includes("答复1"),
+               combined:user.text.includes("财务结论甲") && user.text.includes("估值结论乙")};
+  appendFileSync(new URL("./calls.ndjson", import.meta.url), JSON.stringify(row) + "\n");
+  if (planner) return JSON.stringify({agents:["financial-analysis", "valuation"]});
+  if (turn === 6 && role === "financial-analysis") return "财务结论甲";
+  if (turn === 6 && role === "valuation") return "估值结论乙";
+  return "答复" + turn;
+}
+"""
+
+
 CASES = {
-    "records": {}, "strategies": {}, "replay": {},
-    "sample": {"strategy_id": "a" * 64, "mode": "single"},
+    "records": {}, "strategies": {},
     "stock_lookup": {"name": "贵州茅台"},
     "stock_research": {"symbol": "600519.SH", "scope": "overview"},
     "stock_backtest": {"symbol": "000001.SZ", "strategy_id": "b" * 64,
@@ -261,6 +293,63 @@ export async function apply(ctx) {
         raise RuntimeError("桌面 GPT 凭据隔离测试失败")
 
 
+async def check_dispatch(root):
+    """Check continuity and metering through Chat, including a two-specialist handoff."""
+    from equity_agent_lab.workbench.chat import Chat
+    from equity_agent_lab.workbench.models import Catalog
+    from equity_agent_lab.workbench.store import Store
+
+    os.environ["EAL_DSH_MODEL"] = "dispatch"
+    store = Store(root)
+    chat = Chat(store, None, Catalog(store, local=True))
+    main = agents.DEFAULT_AGENT
+    questions = (
+        ("请记住本轮研究代号为青竹4835。整理一份研究提纲。", None),
+        ("整理已有材料，再列出两项待核问题。", None),
+        ("请核对它的财务状况与现金流。", "financial-analysis"),
+        ("请判断它当前估值是否合理。", "valuation"),
+        ("根据前文，复述最初的研究代号。", None),
+        ("请同时核对财务表现和估值假设，综合给出结论。", None),
+    )
+    log = root / "calls.ndjson"
+    direct, main_sessions = [], set()
+    try:
+        sid = chat.create("离线多轮验证", auto_dispatch=True)["id"]
+        stream = chat.session(sid)
+        for index, (question, preferred) in enumerate(questions, 1):
+            log.write_text("")
+            (root / "turn.json").write_text(json.dumps(dict(turn=index, question=question)))
+            offset = len(stream.events)
+            chat.send(sid, str(index), question, preferred=preferred)
+            await asyncio.wait_for(stream.task, 60)
+            events = stream.events[offset:]
+            rows = [json.loads(line) for line in log.read_text().splitlines()]
+            usage = events[-1].get("usage", {})
+            answer = "".join(e["text"] for e in events if e["type"] == "delta")
+            # Fixture token values test accounting only, never estimate savings from them.
+            if (events[-1]["type"] != "done" or answer != f"答复{index}"
+                    or usage.get("input_tokens") != 7 * len(rows) or usage.get("output_tokens") != 8 * len(rows)
+                    or len(usage.get("attempts", [])) != len(rows) or len(store.all("usage")) != index):
+                raise RuntimeError(f"第 {index} 轮回复或计量异常")
+            if not preferred:
+                main_sessions.add(store.get("sessions", sid)["resume"])
+            if index < 6:
+                if (len(rows) != 1 or rows[0]["role"] != (preferred or main)
+                        or rows[0]["anchors"] != 1 or rows[0]["firstAnswer"] != (index > 1)):
+                    raise RuntimeError(f"第 {index} 轮路由或上下文异常")
+                direct.extend(rows)
+            elif ([r["role"] for r in rows] != ["planner", "financial-analysis", "valuation", main]
+                  or any(r["anchors"] != 1 or not r["firstAnswer"] for r in rows[1:])
+                  or not rows[-1]["combined"]):
+                raise RuntimeError("协作上下文或双专家汇总异常")
+        if direct[0]["pid"] != direct[1]["pid"] or len(main_sessions) != 1:
+            raise RuntimeError("同角色续聊未复用宿主或切换后未恢复主助手会话")
+        print(f"五轮续聊共 {len(direct)} 次模型调用，消息与工具定义按 JSON 统计共 {sum(r['chars'] for r in direct)} 字符"
+              "（不代表计费 Token）。另已验证双专家协作、汇总及计量。")
+    finally:
+        await chat.close()
+
+
 async def verify(root, binary):
     # No existing home, .env, personal profile or HTTP client is copied.
     shutil.copytree(preset.validate_skills(ROOT), root / ".agents/skills")
@@ -283,7 +372,7 @@ async def verify(root, binary):
                         prompt="当前角色为" + role["label"])
              for name, role in agents.catalog(root).items()}
     plugin.write_text("const REQUESTS = " + json.dumps(requests) + ";\nconst ROLES = "
-                      + json.dumps(roles) + ";\n" + ADAPTER, encoding="utf-8")
+                      + json.dumps(roles) + ";\n" + ADAPTER + DISPATCH, encoding="utf-8")
     rows = [{"id": key, "disabled": True} for key in (
         "llm-deepseek", "llm-deepseek-account", "llm-pi-ai", "web-search-deepseek",
         "web-deepseek-api", "web-fetch-http", "session-title-llm")]
@@ -292,8 +381,8 @@ async def verify(root, binary):
     overlay.write_text(json.dumps(rows), encoding="utf-8")
     launch = runtime._launch
 
-    def offline():
-        args, env, params = launch()
+    def offline(gpt=None, route=None):
+        args, env, params = launch(gpt, route)
         return [*SANDBOX, *args, "--patch", str(overlay)], env, params
 
     env = dict(PATH=PATH, HOME=str(root), TMPDIR=str(root), EAL_DSH_HOME=str(home), EAL_DSH_ENABLED="1",
@@ -304,6 +393,7 @@ async def verify(root, binary):
                                capture_output=True, timeout=10)
         if probe.returncode:
             raise RuntimeError("无法确认网络已禁用，停止验证")
+        await check_dispatch(root)
         await check_gpt_reference(root, binary, dict(env, DSH_HOME=str(home), DSH_PRIMARY_RUNTIME=""))
         from equity_agent_lab.workbench import dsh_home
         session = await turn()

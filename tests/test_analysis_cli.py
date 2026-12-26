@@ -14,9 +14,9 @@ from equity_agent_lab.__main__ import main
 
 
 ROOT = Path(__file__).resolve().parents[1]
-BRIEF = ROOT / "examples/analysis.json"
-DATA = ROOT / "examples/disclosures.json"
-RESEARCH = (ROOT / "examples/research.json").read_text(encoding="utf-8")
+BRIEF = ROOT / "tests/fixtures/analysis.json"
+DATA = ROOT / "tests/fixtures/disclosures.json"
+RESEARCH = (ROOT / "tests/fixtures/research.json").read_text(encoding="utf-8")
 PLAN_ARGS = ("--plan", ROOT / "examples/screen.json", "--stdin")
 
 

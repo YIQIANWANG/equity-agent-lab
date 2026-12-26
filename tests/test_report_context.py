@@ -34,14 +34,15 @@ class ReportChat(ServiceCase):
         self.assertNotIn(session, captured[-1])
 
     def test_history_to_report_preserves_traceability_and_rejects_unsourced_text(self):
-        from pathlib import Path
-        from equity_agent_lab.periodic import run_job
-        result = run_job(Path("examples/jobs/holdout.json"), directory=self.root / "results")
-        key = result["run_sha256"]
+        from validation_fixture import portfolio, validation_fixture
+        with validation_fixture():
+            run = self.api.post("/api/validation", json=dict(portfolio(), strategies=self.ids, save=True)).json()
+        key = run["id"]
+        result = run["summary"]
         ctx = {"title": "复核", "context": {"kind": "record", "id": key}}
         sid = self.api.post("/api/sessions", json=ctx).json()["id"]
         returns = result["out_of_sample"]["results"][0]["portfolio"]["return_pct"]
-        excerpt = f"合成样本的样本外组合收益为 {returns}%"
+        excerpt = f"样本外组合收益为 {returns}%"
 
         async def answer(prompt, resume, emit, approve):
             self.assertIn(key, prompt)
@@ -53,12 +54,12 @@ class ReportChat(ServiceCase):
         self.api.post(url + "/turns", json={"request_id": "replay", "message": "总结样本外"}).raise_for_status()
         self.api.get(url + "/events").raise_for_status()
         archive = dict(session_id=sid, turn="replay", title="组合复核", excerpt=excerpt,
-                       source="合成实验 " + key, evidence_date="2025-01-24", authorized=True)
+                       source="组合实验 " + key, evidence_date="2025-01-24", authorized=True)
         self.assertEqual(self.api.get("/api/reports").json(), [])
         self.assertGreaterEqual(self.api.post("/api/reports", json=dict(archive, excerpt="虚构结论")).status_code, 400)
         record = self.api.post("/api/reports", json=archive).json()
         self.assertEqual(record["context"]["id"], key)
-        self.assertEqual(record["excerpt"], "合成样本的样本外组合收益为 0.4548%")
+        self.assertEqual(record["excerpt"], "样本外组合收益为 0.4548%")
         self.assertNotIn("histories", str(record))
 
 

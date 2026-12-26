@@ -5,17 +5,15 @@
     "stock_lookup",
     "stock_research",
     "strategies",
-    "sample",
-    "replay",
     "stock_backtest",
     "records"
   ],
   "children": [
-    "equity-research",
-    "strategy-research",
     "financial-analysis",
     "industry-research",
+    "risk-review",
+    "equity-research",
     "valuation",
-    "risk-review"
+    "strategy-research"
   ]
 }

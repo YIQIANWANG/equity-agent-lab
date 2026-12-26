@@ -12,10 +12,9 @@ const projectSkills = new Set([
 const queries = new Set([
   "mcp__equity-lab__records",
   "mcp__equity-lab__strategies",
-  "mcp__equity-lab__replay",
 ]);
 const denied = { kind: "deny", reason: "该操作不在工作台研究权限内。" };
-const inventory = new Set([...queries, "mcp__equity-lab__sample", "skill",
+const inventory = new Set([...queries, "skill",
   "mcp__equity-lab__stock_lookup", "mcp__equity-lab__stock_research", "mcp__equity-lab__stock_backtest"]);
 const scopes = new Set(["brief", "overview", "quote", "history", "financials", "announcements", "originals", "news", "valuation"]);
 
@@ -45,9 +44,6 @@ function readOnly(name, args, skills) {
       || /^(?=.*[\u4e00-\u9fff])[\u4e00-\u9fffA-Za-z0-9*ＡＢ－-]{2,16}$/.test(args.name));
   }
   const strategy = typeof args.strategy_id === "string" && /^[a-f0-9]{64}$/.test(args.strategy_id);
-  if (name === "mcp__equity-lab__sample") {
-    return keys.length === 2 && strategy && (args.mode === "single" || args.mode === "portfolio");
-  }
   if (!symbol(args.symbol)) return false;
   if (name === "mcp__equity-lab__stock_research") {
     if (args.scope === "brief") return keys.length === 2;
@@ -86,7 +82,11 @@ function isolatedTurn(ctx, reviewSha256) {
   process.stderr.write(reviewSha256 ? "EAL_REVIEW_READY_V1\n" : "EAL_PROBE_READY_V1\n");
 }
 
-function limitTurn(ctx) {
+function limitTurn(ctx, modelLimit = 12, toolLimit = 24) {
+  if (!Number.isInteger(modelLimit) || modelLimit < 1 || modelLimit > 12 ||
+      !Number.isInteger(toolLimit) || toolLimit < 0 || toolLimit > 24) {
+    throw new Error("本轮剩余调用次数无效。");
+  }
   // One SDK process owns one session. Only the committed start of a new
   // turn resets its counters, never a retry, a step or a tool batch.
   let models = 0, tools = 0;
@@ -96,17 +96,17 @@ function limitTurn(ctx) {
   ctx.on("llm/stream", (_request, next) => {
     // Tool failures can be converted to tool results. Also fail the next
     // model step so an over-budget batch cannot become a successful answer.
-    if (tools > 24) throw new Error("EAL_TOOL_BUDGET");
-    if (++models > 12) throw new Error("EAL_MODEL_BUDGET");
+    if (tools > toolLimit) throw new Error("EAL_TOOL_BUDGET");
+    if (++models > modelLimit) throw new Error("EAL_MODEL_BUDGET");
     return next();
   }, true);
   ctx.on("tools/execute", (_exec, next) => {
-    if (++tools > 24) throw new Error("EAL_TOOL_BUDGET");
+    if (++tools > toolLimit) throw new Error("EAL_TOOL_BUDGET");
     return next();
   }, true);
 }
 
-export function apply(ctx, {skills: names, tools, quoteOnly = false, previewOnly = false, probe = false, reviewSha256} = {}) {
+export function apply(ctx, {skills: names, tools, quoteOnly = false, previewOnly = false, probe = false, reviewSha256, modelLimit, toolLimit} = {}) {
   if (reviewSha256 !== undefined
       && (probe || typeof reviewSha256 !== "string" || !/^[0-9a-f]{64}$/.test(reviewSha256))) {
     throw new Error("投研评审模式或请求指纹无效。");
@@ -121,7 +121,7 @@ export function apply(ctx, {skills: names, tools, quoteOnly = false, previewOnly
     throw new Error("工作台角色工具清单无效。");
   }
   if (typeof quoteOnly !== "boolean" || typeof previewOnly !== "boolean" || (quoteOnly && previewOnly)) throw new Error("行情查询范围无效。");
-  limitTurn(ctx);
+  limitTurn(ctx, modelLimit, toolLimit);
   const skills = new Set(names);
   const allowed = new Set(["skill", ...tools.map(name => "mcp__equity-lab__" + name)]);
   const deny = [...inventory].filter(name => !allowed.has(name));

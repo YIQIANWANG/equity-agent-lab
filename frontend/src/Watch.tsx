@@ -11,43 +11,69 @@ type Entry = {
   id: string; rev: number; symbol: string; name: string; groups: string[]; quote: Quote | null; error?: string
 }
 export type Board = { rows: Entry[]; leaders: Entry[]; as_of: string; warnings: string[] }
-type Snapshot = { as_of: string; source: string; values: { label: string; value: string }[]; warnings: string[] }
+type Snapshot = { as_of: string; updated: string; source: string; values: { label: string; value: string }[]; warnings: string[] }
 type Mode = 'add' | 'edit' | 'delete' | null
 const url = (item: Entry) => 'watch/' + encodeURIComponent(item.id)
 const failure = (e: unknown) => e instanceof Error && !(e instanceof TypeError) ? e.message : '请求失败，请检查连接并重试。'
-const source = (name: string) => ({ tencent: '腾讯证券', sina: '新浪财经', synthetic: '合成快照' } as Record<string, string>)[name] ?? name
+const source = (name: string) => ({ tencent: '腾讯证券', sina: '新浪财经', eastmoney: '东方财富' } as Record<string, string>)[name] ?? name
 const groupsOf = (text: string) => [...new Set(text.split(/[,，]/).map(x => x.trim()).filter(Boolean))]
+// Only in-flight writes are shared when switching stocks. SQLite owns the saved values.
+const updating = new Map<string, Promise<Snapshot>>()
 
 function SnapshotCard({ kind, token, item }: { kind: 'fundamental' | 'technical'; token: string; item: Entry }) {
   const name = kind === 'fundamental' ? '基本面' : '技术面'
-  const [data, show] = useState<Snapshot>()
+  const path = url(item) + '/snapshot?kind=' + kind
+  const local = path + '&rev=' + item.rev
+  const [data, show] = useState<Snapshot | null>()
   const [error, fail] = useState('')
-  const [attempt, refresh] = useState(0)
-  const [busy, loading] = useState(true)
+  const [busy, loading] = useState(false)
   useEffect(() => {
+    const pending = updating.get(local)
+    if (pending) {
+      void displayUpdate(pending)
+      return
+    }
     const controller = new AbortController()
     const { signal } = controller
-    loading(true)
-    fail('')
-    show(undefined)
-    api<Snapshot>(url(item) + '/snapshot?kind=' + kind, token, undefined, signal)
+    api<Snapshot | null>(local, token, undefined, signal)
       .then(result => { if (!signal.aborted) show(result) })
       .catch(problem => { if (!signal.aborted) fail(failure(problem)) })
-      .finally(() => { if (!signal.aborted) loading(false) })
     return () => controller.abort()
-  }, [item.id, token, kind, attempt])
+  }, [local, token])
+
+  function refresh() {
+    const request = api<Snapshot>(path, token, { rev: item.rev }).finally(() => updating.delete(local))
+    updating.set(local, request)
+    void displayUpdate(request)
+  }
+
+  async function displayUpdate(request: Promise<Snapshot>) {
+    loading(true)
+    fail('')
+    try {
+      show(await request)
+    } catch (problem) {
+      // A different tab may already have saved a newer snapshot.
+      try { show(await api<Snapshot | null>(local, token)) } catch { /* Keep the displayed copy offline. */ }
+      fail('更新失败，' + failure(problem))
+    } finally {
+      loading(false)
+    }
+  }
+
   return <section className="panel" aria-label={name + '快照'}>
     <div className="panel-title"><h2>{name}快照</h2>
-      <button disabled={busy} aria-label={'刷新' + name} onClick={() => refresh(x => x+1)}>
-        <RefreshCw className={busy ? 'spin' : ''} />刷新</button>
+      <button disabled={busy || (data === undefined && !error)} aria-label={'更新' + name} onClick={refresh}>
+        <RefreshCw className={busy ? 'spin' : ''} />{busy ? '更新中' : '更新'}</button>
     </div>
-    {busy && <p>读取中…</p>}
+    {data === null && <p className="snapshot-empty">{busy ? '正在获取最新指标…' : '尚无本地快照，点击更新获取指标。'}</p>}
     {error && <p role="alert" className="problem">{error}</p>}
     {data && <>
-      {data.values.length ? <dl>{data.values.map(row => <div key={row.label}>
+      <dl>{data.values.map(row => <div key={row.label}>
         <dt>{row.label}</dt><dd>{row.value}</dd>
-      </div>)}</dl> : <p>暂无有效数据</p>}
-      <p>{source(data.source)} · {data.as_of}</p>
+      </div>)}</dl>
+      <p>{data.source.split(' / ').map(source).join(' / ')} · 数据日期 {data.as_of}</p>
+      <p>本地更新 <time dateTime={data.updated}>{new Date(data.updated).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' })}</time></p>
       {data.warnings.map((warning,i) => <p key={i}>{warning}</p>)}
     </>}
   </section>
@@ -77,15 +103,31 @@ export function Watch({ token, id, revision, discuss }: {
   const expired = revision !== undefined && selected === id && revision !== found?.rev
   const current = expired ? undefined : found
 
+  // Receiving quotes can reorder rows. Keep the stock already being inspected.
+  useEffect(() => {
+    if (!selected && current) select(current.id)
+  }, [selected, current])
+
   useEffect(() => {
     const controller = new AbortController()
     const { signal } = controller
     setLoading(true)
     fail('')
-    api<Board>('watch/board', token, undefined, signal).then(value => {
+    // The local selection and its snapshots must be usable even if quotes are slow.
+    api<Pick<Entry, 'id' | 'rev' | 'symbol' | 'groups'>[]>('watch', token, undefined, signal).then(items => {
+      if (!signal.aborted) setBoard(previous => {
+        const prior = new Map(previous?.rows.map(row => [row.id, row]))
+        const rows = items.map(({ id, rev, symbol, groups }) => {
+          const row = prior.get(id)
+          return row?.rev === rev ? row : { id, rev, symbol, groups: groups ?? [], name: '', quote: null }
+        })
+        return { rows, warnings: [], leaders: [], as_of: '' }
+      })
+      return api<Board>('watch/board', token, undefined, signal)
+    }).then(value => {
       if (!signal.aborted) setBoard(value)
     }).catch(problem => {
-      if (!signal.aborted) { setBoard(undefined); fail(failure(problem)) }
+      if (!signal.aborted) fail(failure(problem))
     }).finally(() => { if (!signal.aborted) setLoading(false) })
     return () => controller.abort()
   }, [token, attempt])
@@ -137,7 +179,7 @@ export function Watch({ token, id, revision, discuss }: {
     {error && <p role="alert" className="problem">{error}</p>}
     {mode && <form className="panel watch-form" onSubmit={save}>
       <h2>{mode === 'add' ? '添加自选' : mode === 'edit' ? '编辑分组' : '删除自选'}</h2>
-      {mode === 'delete' ? <p>从自选股及所属分组移除 {current?.symbol}？已保存的研究报告仍会保留。</p> : <>
+      {mode === 'delete' ? <p>从自选股及所属分组移除 {current?.symbol} 并清除本地快照？已保存的研究报告仍会保留。</p> : <>
         {mode === 'add' && <label>股票名称或代码<input required name="symbol" placeholder="例如 贵州茅台、600519" /></label>}
         <label>自选分组<input value={labels} onChange={e => update(e.target.value)} placeholder="可选，多个分组用逗号分隔" /></label>
         {groups.length > 0 && <div className="watch-tabs">{groups.map(g => {
@@ -177,7 +219,7 @@ export function Watch({ token, id, revision, discuss }: {
                 {q.change_pct > 0 ? '+' : ''}{q.change_pct.toFixed(2)}%</td>
               <td>{q.volume_lots.toLocaleString('zh-CN')}</td><td>{q.high.toFixed(2)}</td><td>{q.low.toFixed(2)}</td>
               <td>{q.quote_time.slice(0,19).replace('T',' ')}<span>{source(q.source)}</span></td>
-            </> : <td colSpan={6}>{row.error || '行情暂不可用'}</td>}
+            </> : <td colSpan={6}>{row.error || (loading ? '行情加载中…' : '行情暂不可用')}</td>}
           </tr>
         })}</tbody></table>
       </div>}
@@ -190,7 +232,7 @@ export function Watch({ token, id, revision, discuss }: {
             <MessageCircle />讨论此股</button>
           <a className="action primary" href={'#analysis/' + current.symbol}>个股分析<ArrowUpRight/></a>
         </div>
-        <div className="watch-snapshots" key={current.id}>
+        <div className="watch-snapshots" key={current.id + '/' + current.rev}>
           <SnapshotCard token={token} item={current} kind="fundamental" />
           <SnapshotCard token={token} item={current} kind="technical" />
         </div>

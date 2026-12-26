@@ -2,7 +2,7 @@
   "schema_version": 1,
   "command": "analyze",
   "source": "offline",
-  "plan": "../screen.json",
+  "plan": "../../../examples/screen.json",
   "data": "../research.json",
   "brief": "../analysis.json",
   "disclosures": "../disclosures.json"

@@ -19,7 +19,8 @@ AS_OF = "2025-01-09"
 
 
 def load(name):
-    return json.loads((ROOT / "examples" / (name + ".json")).read_text())
+    directory = ROOT / ("examples" if name == "screen" else "tests/fixtures")
+    return json.loads((directory / (name + ".json")).read_text())
 
 
 class AnalysisTest(unittest.TestCase):

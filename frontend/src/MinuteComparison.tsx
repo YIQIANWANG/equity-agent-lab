@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { ChartNoAxesCombined } from 'lucide-react'
+import { Play } from 'lucide-react'
+import { VersionPicker } from './VersionPicker'
 import { api } from './api'
 import type { MinuteStrategy } from './MinuteStrategies'
 import './minute-comparison.css'
@@ -11,7 +12,7 @@ type Trace = {
   metrics: { final_equity: number; return_pct: number; fees: number; fills: number; max_drawdown_pct: number }
 }
 type Comparison = {
-  symbols: string[]; source: 'sample' | 'online'; start: string; end: string
+  symbols: string[]; source: 'online'; start: string; end: string
   cash: number; warnings: string[]; traces: Trace[]
 }
 const palette = ['#087e70', '#3459b8', '#c16527', '#8741a6', '#b83c65', '#517b2c', '#53697b', '#956c05']
@@ -113,9 +114,9 @@ function Statistics({trace, index}: {trace: Trace; index: number}) {
 
 export function MinuteComparison({token}: {token: string}) {
   const [strategies, list] = useState<MinuteStrategy[]>()
+  const [versions, choose] = useState<string[]>([])
   const [grouped, group] = useState(false)
   const [groups, populate] = useState<string[]>()
-  const [online, source] = useState(false)
   const [running, busy] = useState(false)
   const [result, display] = useState<Comparison>()
   const [error, fail] = useState('')
@@ -126,7 +127,12 @@ export function MinuteComparison({token}: {token: string}) {
     report('')
     const read = async () => {
       try {
-        if (!strategies) list(await api<MinuteStrategy[]>('minute-strategies', token, undefined, controller.signal))
+        if (!strategies) {
+          const rows = await api<MinuteStrategy[]>('minute-strategies', token, undefined, controller.signal)
+          if (controller.signal.aborted) return
+          list(rows)
+          choose(rows.filter(s => ['ema-5m','ema-15m'].includes(s.name) && s.version === 1).map(s => s.id))
+        }
         if (grouped) {
           const rows = await api<{groups?: string[]}[]>('watch', token, undefined, controller.signal)
           populate(rows.length ? [...new Set(['全部', ...rows.flatMap(r => r.groups?.length ? r.groups : ['未分组'])])] : [])
@@ -148,21 +154,20 @@ export function MinuteComparison({token}: {token: string}) {
     if (running) return
     reset()
     const fields = new FormData(event.currentTarget)
-    const versions = fields.getAll('minute')
     if (!versions.length || versions.length > 8) return fail('请选择 1 至 8 个盘中策略版本。')
     busy(true)
     try {
       display(await api<Comparison>('minute-validation', token, {
-        strategies: versions, cash: Number(fields.get('cash')), source: online ? 'online' : 'sample',
+        strategies: versions, cash: Number(fields.get('cash')), source: 'online',
         ...(grouped ? { group: fields.get('group') } : { symbol: String(fields.get('symbol')).trim() }),
-        ...(online && {start: fields.get('start'), end: fields.get('end')}),
+        start: fields.get('start'), end: fields.get('end'),
       }))
     } catch (e) { fail(message(e)) }
     finally { busy(false) }
   }
-  return <section className="minute-comparison panel">
-    <h2>盘中策略比较</h2>
-    <form onSubmit={submit} onChange={reset}>
+  return <section className="minute-comparison">
+    <form className="panel validation-form" onSubmit={submit} onChange={reset}>
+      <h2>盘中策略比较</h2>
       <fieldset disabled={running}>
         <div className="validation-inputs">
           <label>回测范围<select aria-label="盘中回测范围" onChange={e => { populate(undefined); group(e.target.value === 'group') }}>
@@ -174,24 +179,16 @@ export function MinuteComparison({token}: {token: string}) {
           </select></label> : <label>回测股票代码<input name="symbol" required maxLength={9} defaultValue="600519.SH" /></label>}
           <label>每个策略本金（元）<input name="cash" type="number" min="0.01" max="1000000000000" step="0.01"
             defaultValue="1000000" required /></label>
-          <label>盘中数据来源<select aria-label="盘中数据来源" onChange={e => source(e.target.value === 'online')}>
-            <option value="sample">合成样本</option><option value="online">在线分钟行情</option>
-          </select></label>
-          {online && <>
-            <label>分钟开始日<input type="date" name="start" required /></label>
-            <label>分钟结束日<input type="date" name="end" required /></label>
-          </>}
+          <label>分钟开始日<input type="date" name="start" required /></label>
+          <label>分钟结束日<input type="date" name="end" required /></label>
         </div>
-        <div className="candidate-list" role="group" aria-label="比较策略版本">
-          {strategies?.map(s => <label key={s.id}><input type="checkbox" name="minute" value={s.id}
-            aria-label={'比较 ' + label(s)} defaultChecked={['ema-5m','ema-15m'].includes(s.name) && s.version === 1} />
-            {label(s)} · {s.interval} 分钟</label>)}
-        </div>
+        {strategies && <VersionPicker label="比较策略版本" options={strategies} selected={versions}
+          limit={8} onChange={ids => { choose(ids); reset() }} />}
         <div className="validation-run">
-          <p>{online ? '仅使用完整交易日，每档最多读取近期 640 条。' : '三日合成样本仅演示流程。'}
+          <p>在线分钟行情仅使用完整交易日，每档最多读取近期 640 条。
             {grouped && '按当前分组回放，组内共用本金。'}</p>
-          <button className="action primary" disabled={!strategies?.length || (grouped && !groups?.length)}>
-            <ChartNoAxesCombined />{running ? '计算中…' : '比较盘中策略'}
+          <button className="action primary" disabled={!versions.length || (grouped && !groups?.length)}>
+            <Play />{running ? '计算中…' : '比较盘中策略'}
           </button>
         </div>
       </fieldset>
@@ -199,9 +196,9 @@ export function MinuteComparison({token}: {token: string}) {
     {loadError && <div role="alert" className="problem">{loadError}
       <button onClick={() => reload(n => n + 1)}>重新读取</button></div>}
     {error && <div role="alert" className="problem">{error}</div>}
-    {result && <div className="minute-outcome">
+    {result && <div className="panel minute-outcome">
       <h2>累计收益</h2>
-      <p>{result.source === 'sample' ? '合成样本' : '在线行情'} · {result.start} 至 {result.end} ·
+      <p>在线分钟行情 · {result.start} 至 {result.end} ·
         本金 {money(result.cash)} 元 · {result.symbols.join('、')}</p>
       <CumulativeChart {...result} />
       <div className="minute-statistics">{result.traces.map((t,i) =>

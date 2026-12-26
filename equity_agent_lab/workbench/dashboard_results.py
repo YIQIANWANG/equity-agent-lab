@@ -8,7 +8,7 @@ from ..backtest import METHOD, parse_strategy
 from ..backtest.strategy import strategy_key
 from ..market import SHANGHAI, parse_symbol
 from ..market.benchmark import BENCHMARKS
-from ..periodic.history import _matches, _open_record, is_synthetic
+from ..periodic.history import DAILY_FEEDS, _matches, _open_record, has_offline_inputs
 from ..providers import read_json
 from . import lab, pool_links, strategies
 from .paper import _CLOSE
@@ -38,10 +38,10 @@ def _version(row):
     return f'{row["name"]} v{row["version"]}'
 
 
-def _card(kind, key, updated, label, title, detail, synthetic, pct=None):
+def _card(kind, key, updated, label, title, detail, pct=None):
     check_research_text(title, detail)
     return dict(kind=kind, id=key, updated=updated.isoformat(timespec="microseconds"), label=label,
-                title=title, detail=detail, synthetic=synthetic, return_pct=pct)
+                title=title, detail=detail, synthetic=False, return_pct=pct)
 
 
 def _interval(start, end, at):
@@ -50,22 +50,20 @@ def _interval(start, end, at):
     return f"{start} 至 {end}"
 
 
-def _check_selection(selection, synthetic):
+def _check_selection(selection):
     if selection["plan"]["as_of"] != selection["as_of"]:
         raise ValueError
     for item in selection["evidence"].values():
-        if (item["source"] not in pool_links._FEEDS
-                or (item["source"] == "synthetic") != synthetic
-                or ("report_source" in item and (item["report_source"] == "synthetic") != synthetic)):
+        if item["source"] not in DAILY_FEEDS or item.get("report_source") == "synthetic":
             raise ValueError
 
 
 def _record(row, key, saved, at):
-    method, synthetic = row["method"], is_synthetic(row)
+    method = row["method"]
     pct = None
     if method == METHOD:
         symbol = parse_symbol(row["symbol"]).canonical
-        if (row["symbol"] != symbol or row["source"] not in pool_links._FEEDS or row["start"] >= row["end"]
+        if (row["symbol"] != symbol or row["source"] not in DAILY_FEEDS or row["start"] >= row["end"]
                 or row["currency"] != "CNY" or not re.fullmatch("[0-9a-f]{64}", row["input_sha256"])):
             raise ValueError
         spec = parse_strategy(row["strategy"])
@@ -75,7 +73,7 @@ def _record(row, key, saved, at):
         pct = _checked_return(float(spec.initial_cash), row["metrics"]["final_equity"], row["metrics"]["return_pct"])
     elif method == "holdout-v1":
         selection = row["selection"]
-        _check_selection(selection, synthetic)
+        _check_selection(selection)
         train, test = row["training"], row["out_of_sample"]
         tested, = test["results"]
         strategy = tested["strategy"]
@@ -86,7 +84,7 @@ def _record(row, key, saved, at):
             raise ValueError
         for phase in (train, test):
             if (not _day(phase["anchor"]) < _day(phase["start"]) <= _day(phase["end"])
-                    or phase["benchmark_source"] != ("synthetic" if synthetic else "csindex")
+                    or phase["benchmark_source"] != "csindex"
                     or set(phase["inputs"]) != set(selection["selected"])
                     or any(item["source"] != selection["evidence"][code]["source"]
                            for code, item in phase["inputs"].items())):
@@ -110,13 +108,13 @@ def _record(row, key, saved, at):
         if _day(row["as_of"]) > at.date():
             raise ValueError
         if method == "screen-v1":
-            _check_selection(row, synthetic)
+            _check_selection(row)
             label, title = "因子选股", f'{len(row["selected"])} 只入选'
             detail = f'选股日 {row["as_of"]} · {len(row["unavailable"])} 只缺少资料'
         else:
             label, title = "联合研究", f'{len(row["companies"])} 家公司'
             detail = f'研究日 {row["as_of"]} · 报告期 {_day(row["period"])}'
-    return _card("record", key, saved, label, title, detail, synthetic, pct)
+    return _card("record", key, saved, label, title, detail, pct)
 
 
 def _experiment(view, row):
@@ -124,15 +122,14 @@ def _experiment(view, row):
     detail = lab._detail(row, key)
     config, result = detail["config"], detail["result"]
     candidates = config["strategies"]
-    if (config["source"] not in ("sample", "online") or not candidates
+    if (config["source"] != "online" or not candidates
             or not _day(config["plan"]["as_of"]) < _day(config["train_end"]) < _day(detail["test_start"])
             or any(spec != strategies._public(view.get("strategies", spec["id"])) for spec in candidates)):
         raise ValueError
     interval = _interval(detail["test_start"], config["end"], view.at)
     info = f'样本外 {interval} · 对照{BENCHMARKS[config["benchmark"]]}'
-    sample = config["source"] == "sample"
     if result is None:
-        return _card("lab", key, saved, "策略实验 · 已锁定", f"{len(candidates)} 个候选版本", info, sample)
+        return _card("lab", key, saved, "策略实验 · 已锁定", f"{len(candidates)} 个候选版本", info)
     base, stress = result["scenarios"]
     winner = result["winner"]
     if (list(map(pool_links._identity, result["training"])) != list(map(pool_links._identity, candidates))
@@ -141,19 +138,19 @@ def _experiment(view, row):
             or base["extra_bps"] != 0 or stress["extra_bps"] != config["extra_bps"]):
         raise ValueError
     return _card("lab", key, saved, "策略实验 · 样本外", _version(winner),
-                 info + " · 原成本", sample, _number(base["return_pct"]))
+                 info + " · 原成本", _number(base["return_pct"]))
 
 
 def _paper(view, row):
     key, saved = row["id"], _local(row["updated"])
     symbol = parse_symbol(row["symbol"]).canonical
     entry = dict(symbol=symbol, strategy=None)
-    _, synthetic = pool_links._account(view, entry, key, row, view.at)
+    pool_links._account(view, entry, key, row, view.at)
     title = f"{symbol} · {_version(row)}"
     if row["as_of"] is None:
         if row["pending"] or row["orders"]:
             raise ValueError
-        return _card("paper", key, saved, "前向模拟", title, "未结算", synthetic)
+        return _card("paper", key, saved, "前向模拟", title, "未结算")
     if (datetime.combine(_day(row["as_of"]), _CLOSE, SHANGHAI) > saved
             or row["equity"] != row["curve"][-1]["equity"]):
         raise ValueError
@@ -165,7 +162,7 @@ def _paper(view, row):
                 or not _day(row["start"]) <= _day(pending["signal_date"]) <= _day(row["as_of"])):
             raise ValueError
         description += " · 有待执行信号"
-    return _card("paper", key, saved, "前向模拟", title, description, synthetic, pct)
+    return _card("paper", key, saved, "前向模拟", title, description, pct)
 
 
 def _strategy(row):
@@ -192,7 +189,7 @@ def collect(view):
             if counts[key] != 1:
                 raise ValueError
             saved, row = _open_record(path, method, key)
-            if saved <= view.at:
+            if saved <= view.at and not has_offline_inputs(row):
                 target = history if method in (METHOD, "holdout-v1") else other
                 target.append(_record(row, key, saved, view.at))
         except _INVALID:

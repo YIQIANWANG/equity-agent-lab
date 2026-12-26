@@ -49,6 +49,8 @@ async def analyze(chat, body, *, model_id=None, permitted=None):
     signature = fingerprint(body.model_dump())
     old = chat.store.find("stock_analyses", key)
     if old:
+        if old.get("purged"):
+            raise Conflict("此文档已彻底删除，请重新发起研究")
         if old["signature"] != signature:
             raise Conflict("该请求已绑定其他分析")
         return reports.get_active_report(chat.store, old["report_id"])

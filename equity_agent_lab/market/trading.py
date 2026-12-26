@@ -30,6 +30,8 @@ def _month(first: date) -> set[date]:
             raise error
         expected.remove(day)
         if flag == "1":
+            if day.weekday() >= 5:
+                raise error
             sessions.add(day)
     return sessions
 
@@ -46,6 +48,10 @@ def trading_days(start: date, end: date) -> set[date]:
 
 def session(now: datetime = None) -> tuple[str, datetime, datetime]:
     """Return session, reference and check time, accounting for calendar request latency."""
+    if now is not None:
+        if now.utcoffset() is None:
+            raise DataError("行情时钟须包含时区")
+        now = now.astimezone(SHANGHAI)
     started = now or datetime.now(SHANGHAI)
     today = started.date()
     sessions = _month(today.replace(day=1))

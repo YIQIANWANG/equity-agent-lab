@@ -5,9 +5,9 @@ import { useResource } from './Results'
 import type { Spec } from './StrategyEditor'
 
 const actions = {
-  watch: { name: '股票追踪', path: 'watch', confirm: '添加追踪' },
-  paper: { name: '前向模拟', path: 'paper', confirm: '创建模拟账户' },
-  job: { name: '收盘选股', path: 'jobs', confirm: '创建停用任务' },
+  watch: { name: '股票追踪', confirm: '添加追踪' },
+  paper: { name: '前向模拟', confirm: '创建模拟账户' },
+  job: { name: '收盘选股', confirm: '创建停用任务' },
 }
 type Action = keyof typeof actions
 type Access = { token: string; sessionId: string; taskId: string; epoch: number; symbol: string | null }
@@ -104,7 +104,7 @@ function FollowupDialog({ token, sessionId, taskId, epoch, symbol, close }: Acce
             {strategies.data?.map(s => <option key={s.id} value={s.id}>{s.name} · v{s.version}</option>)}
           </select>
         </label>
-        {!strategies.data?.length && <a href="#strategies">前往策略管理</a>}
+        {!strategies.data?.length && <p>请先在策略管理中创建策略。</p>}
       </>)}
       {action === 'job' && <>
         <label className="archive-field">收盘选股时间（上海）
@@ -119,8 +119,7 @@ function FollowupDialog({ token, sessionId, taskId, epoch, symbol, close }: Acce
       </div> : preview ? <section className="archive-preview" aria-label="跟踪预览">
         <strong>{preview.symbol} · 复核日 {preview.review_on} · {preview.due ? '已到期' : '未到期'}</strong>
         <ul>{preview.summary.map((line, i) => <li key={i}>{line}</li>)}</ul>
-        {target ? <div role="status">{created ? '已创建' : '已有记录'}　<a
-          href={'#' + item.path + '/' + encodeURIComponent(target)}>查看{item.name}</a></div> : <>
+        {target ? <div role="status">{created ? '已创建' : '已有记录'}　{item.name}</div> : <>
           <label><input type="checkbox" aria-label={'仅授权本次' + item.name} disabled={busy} checked={approved}
             onChange={e => consent(e.target.checked)} />仅授权本次{item.name}</label>
           <button type="button" className="primary" disabled={busy || !approved} onClick={confirm}>

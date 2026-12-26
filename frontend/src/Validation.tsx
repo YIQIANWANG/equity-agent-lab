@@ -1,7 +1,9 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
-import { ArrowUpRight, ChartNoAxesCombined, LoaderCircle, Play } from 'lucide-react'
+import { ArrowUpRight, LoaderCircle, Play } from 'lucide-react'
 import { api } from './api'
 import { MinuteComparison } from './MinuteComparison'
+import { VersionPicker } from './VersionPicker'
+import { StrategyTabs, type StrategyPeriod } from './StrategyTabs'
 import './validation.css'
 
 type Strategy = { id: string; name: string; version: number }
@@ -171,11 +173,25 @@ export function ValidationTraces({ traces, benchmark }: { traces: Trace[]; bench
   </div>
 }
 
-export function Validation({ token, open }: { token: string; open: (id: string) => void }) {
+type ValidationProps = { token: string; open: (id: string) => void }
+
+export function Validation(props: ValidationProps) {
+  const [period, choose] = useState<StrategyPeriod>('minute')
+  return <div className="validation">
+    <div className="page-heading"><h1>历史验证</h1>
+      <a className="quiet" href="#lab">高级验证 · 策略实验室<ArrowUpRight /></a>
+    </div>
+    <StrategyTabs period={period} onChange={choose} />
+    <div hidden={period !== 'minute'}><MinuteComparison token={props.token} /></div>
+    <div hidden={period !== 'daily'}><DailyValidation {...props} /></div>
+  </div>
+}
+
+function DailyValidation({ token, open }: ValidationProps) {
   const [strategies, setStrategies] = useState<Strategy[]>([])
+  const [candidates, choose] = useState<string[]>()
   const [template, setTemplate] = useState('')
   const [portfolio, setPortfolio] = useState(false)
-  const [online, setOnline] = useState(false)
   const [error, fail] = useState('')
   const [result, setResult] = useState<ValidationResult>()
   const [running, setRunning] = useState(false)
@@ -191,13 +207,13 @@ export function Validation({ token, open }: { token: string; open: (id: string) 
   }, [token, attempt])
 
   useEffect(() => {
-    if (!online || !portfolio || template) return
+    if (!portfolio || template) return
     let stale = false
     api<object>('validation/plan', token).then(data => {
       if (!stale) setTemplate(JSON.stringify(data, null, 2))
     }).catch(e => { if (!stale) fail(e.message) })
     return () => { stale = true }
-  }, [token, online, portfolio, template, attempt])
+  }, [token, portfolio, template, attempt])
 
   function reset() {
     fail('')
@@ -209,16 +225,16 @@ export function Validation({ token, open }: { token: string; open: (id: string) 
     if (running) return
     reset()
     const values = new FormData(event.currentTarget)
-    const chosen = values.getAll('strategy')
+    const chosen = portfolio ? versions : values.getAll('strategy')
     if (!chosen.length) return fail('请至少选择一个策略版本')
     setRunning(true)
     try {
-      const scope = !online ? {} : portfolio ? {
+      const scope = portfolio ? {
         plan: JSON.parse(String(values.get('plan'))), train_end: values.get('train_end'),
         end: values.get('end'), benchmark: values.get('benchmark'),
       } : { symbol: values.get('symbol'), start: values.get('start'), end: values.get('end') }
       const data = await api<ValidationResult>('validation', token, {
-        mode: portfolio ? 'portfolio' : 'single', source: online ? 'online' : 'sample',
+        mode: portfolio ? 'portfolio' : 'single', source: 'online',
         strategies: chosen, save: values.has('save'), ...scope,
       })
       setResult(data)
@@ -231,10 +247,10 @@ export function Validation({ token, open }: { token: string; open: (id: string) 
   }
 
   const defaultStrategy = strategies.find(s => s.name === 'three-down' && s.version === 1) ?? strategies[0]
-  const waiting = !strategies.length || (portfolio && online && !template)
-  return <div className="validation">
-    <div className="page-heading"><h1>历史验证</h1><a href="#lab">高级验证 · 策略实验室</a></div>
-    <MinuteComparison token={token} />
+  const versions = candidates ?? strategies.filter(s =>
+    s.id === defaultStrategy.id || (s.name === 'one-down' && s.version === 1)).map(s => s.id)
+  const waiting = !strategies.length || (portfolio && !template)
+  return <>
     <form className="panel validation-form" onSubmit={submit} onChange={reset}>
       <h2>日线与样本外验证</h2>
       <fieldset disabled={running}>
@@ -243,23 +259,16 @@ export function Validation({ token, open }: { token: string; open: (id: string) 
             {['单股回测', '组合验证'].map((text, i) => <button key={text} type="button"
               aria-pressed={portfolio === !!i} onClick={() => { reset(); setPortfolio(!!i) }}>{text}</button>)}
           </div>
-          <div className="segments" role="group" aria-label="数据来源">
-            {['合成样本', '在线数据'].map((text, i) => <button key={text} type="button"
-              aria-pressed={online === !!i} onClick={() => { reset(); setOnline(!!i) }}>{text}</button>)}
-          </div>
         </div>
         {strategies.length > 0 && (portfolio
-          ? <div className="candidate-list" role="group" aria-label="候选策略">
-              {strategies.map(s => <label key={s.id}><input type="checkbox" name="strategy" value={s.id}
-                defaultChecked={s.id === defaultStrategy.id || (s.name === 'one-down' && s.version === 1)} />
-                {label(s)}</label>)}
-            </div>
+          ? <VersionPicker label="候选策略" options={strategies} selected={versions}
+              onChange={ids => { choose(ids); reset() }} />
           : <label className="strategy-picker">策略版本
               <select name="strategy" defaultValue={defaultStrategy.id} aria-label="策略版本">
                 {strategies.map(s => <option key={s.id} value={s.id}>{label(s)}</option>)}
               </select>
             </label>)}
-        {online ? <div key={portfolio ? 'portfolio' : 'single'} className="validation-inputs">
+        <div key={portfolio ? 'portfolio' : 'single'} className="validation-inputs">
           {portfolio ? <>
             <label>基准指数<select name="benchmark">{Object.entries(benchmarks).map(([id, name]) =>
               <option value={id} key={id}>{name}</option>)}</select></label>
@@ -271,12 +280,12 @@ export function Validation({ token, open }: { token: string; open: (id: string) 
           <label>结束日期<input type="date" name="end" required defaultValue={portfolio ? '2025-01-24' : '2025-01-17'} /></label>
           {portfolio && template && <label className="validation-plan">选股计划 JSON
             <textarea name="plan" required rows={9} defaultValue={template} spellCheck={false} />
-            <small>模板股票池仅供演示。请核实历史成员、资料可得日、选股日和训练区间后再运行。</small>
+            <small>请填入选股日、历史窗口、股票池来源、可得日期和完整成员。核对有效数量与训练区间后再运行。</small>
           </label>}
-        </div> : <p>使用内置合成数据验证流程，结果不代表真实市场表现。</p>}
+        </div>
         <div className="validation-run">
           <label><input type="checkbox" name="save" />保存结果</label>
-          <button className="action primary" disabled={waiting || running}>
+          <button className="action primary" disabled={waiting || running || (portfolio && !versions.length)}>
             {running ? <><LoaderCircle className="spin" />验证中…</> : <><Play />运行验证</>}
           </button>
         </div>
@@ -285,17 +294,14 @@ export function Validation({ token, open }: { token: string; open: (id: string) 
         {waiting && <button onClick={() => refresh(n => n + 1)} type="button">重新加载</button>}
       </div>}
     </form>
-    {result ? <>
+    {result && <>
       <div className="validation-outcome">
-        <span>{online ? '在线数据' : '合成样本'}{result.summary.symbol && ' · ' + result.summary.symbol}
+        <span>在线日线{result.summary.symbol && ' · ' + result.summary.symbol}
           {result.saved ? ' · 已保存' : ' · 仅预览'}</span>
         {result.saved && <button onClick={() => open(result.id)}>打开成果<ArrowUpRight /></button>}
       </div>
       <ValidationTraces traces={result.traces} benchmark={result.summary.benchmark} />
       {result.summary.warnings?.map((warning, i) => <p key={i}>{warning}</p>)}
-    </> : !running && <div className="validation-placeholder">
-        <ChartNoAxesCombined /><span>{portfolio ? '运行后可分别查看训练期与样本外的收益、基准和交易。'
-          : '运行后可查看策略净值、回撤和逐笔交易。'}</span>
-      </div>}
-  </div>
+    </>}
+  </>
 }

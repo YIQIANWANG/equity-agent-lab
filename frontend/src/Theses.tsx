@@ -4,7 +4,7 @@ import {
   Network, Pencil, Plus, Trash2, Users,
 } from 'lucide-react'
 import { api } from './api'
-import { Viewpoints } from './Viewpoints'
+import { Viewpoints, type ReportSource } from './Viewpoints'
 import './theses.css'
 
 type Origin = { kind: 'watch' | 'report'; id: string; version: number; label: string }
@@ -17,6 +17,7 @@ export type Thesis = Position & {
   support_gap: string; opposition_gap: string; support_note?: string; opposition_note?: string
 }
 type Collection = { today: string; as_of: string; items: Thesis[] }
+type Retrospectives = { items: { id: string; thesis_id: string }[] }
 type Props = { token: string; route: string; discuss: (kind: string, id: string) => void }
 export const sides = ['support', 'opposition', 'context'] as const
 type Side = typeof sides[number]
@@ -166,14 +167,22 @@ function Editor({ token, today, initial, cancel }: {
   </form>
 }
 
-function Review({ due, asOf }: { due: string; asOf: string }) {
+function reviewStatus(due: string, asOf: string) {
+  return due < asOf ? '复核逾期' : due === asOf ? '当日复核' : '计划复核'
+}
+
+function Review({ due, asOf, completed, history }: {
+  due: string; asOf: string; completed?: string; history: boolean
+}) {
+  if (history) return <span>复核日期 · {due}</span>
+  if (completed) return <span>已复盘 · {due}</span>
   return <span className={due <= asOf ? 'thesis-due' : ''}>
-    {due < asOf ? '复核逾期' : due === asOf ? '当日复核' : '计划复核'} · {due}
+    {reviewStatus(due, asOf)} · {due}
   </span>
 }
 
-function Detail({ item, versions, asOf, history, choose, edit, discuss }: {
-  item: Thesis; versions: Thesis[]; asOf: string; history: boolean
+function Detail({ item, versions, asOf, history, choose, edit, discuss, completed }: {
+  item: Thesis; versions: Thesis[]; asOf: string; history: boolean; completed?: string
   choose: (item: Thesis) => void; edit: () => void; discuss: Props['discuss']
 }) {
   const latest = versions[0].id === item.id
@@ -194,14 +203,16 @@ function Detail({ item, versions, asOf, history, choose, edit, discuss }: {
         <h3>失效条件</h3><p>{item.invalid_if}</p>
       </div>
       <div className="thesis-bar thesis-next">
-        <div><CalendarClock />{latest ? <Review due={item.review_on} asOf={asOf} />
+        <div><CalendarClock />{latest ? <Review due={item.review_on} asOf={asOf} completed={completed} history={history} />
           : 'v' + item.version + ' 记录的复核日 · ' + item.review_on}</div>
         {!history && <>
           {latest && <button className="quiet" onClick={edit}><Pencil />修订论点</button>}
           <button className="quiet" onClick={() => { location.hash = 'reviews/new/' + item.id }}>
             <Users />发起评审
           </button>
-          {item.review_on <= asOf && <button className="quiet" onClick={() => {
+          {completed ? <button className="quiet" onClick={() => {
+            location.hash = 'retrospectives/' + completed
+          }}><History />查看复盘</button> : item.review_on <= asOf && <button className="quiet" onClick={() => {
             location.hash = 'retrospectives/new/' + item.id
           }}><History />到期复盘</button>}
           <button className="quiet" onClick={() => { location.hash = 'events/' + item.id }}>
@@ -240,6 +251,8 @@ export function Theses({ token, route, discuss }: Props) {
   const [editing, edit] = useState<Thesis>()
   const [attempt, retry] = useState(0)
   const [data, setData] = useState<Collection | Draft>()
+  const [sources, setSources] = useState<ReportSource[]>([])
+  const [completed, setCompleted] = useState(new Map<string, string>())
   const [error, fail] = useState('')
   const [today, setToday] = useState('')
   const path = draft ? 'theses/draft/' + draft[1] + '/' + draft[2] + '?version=' + draft[3]
@@ -248,16 +261,22 @@ export function Theses({ token, route, discuss }: Props) {
   useEffect(() => {
     let stale = false
     fail('')
-    api<Collection | Draft>(path, token).then(result => {
+    Promise.all([
+      api<Collection | Draft>(path, token),
+      route === 'theses' && !cutoff ? api<ReportSource[]>('viewpoints/sources', token) : [],
+      !draft && !cutoff ? api<Retrospectives>('retrospectives', token) : { items: [] },
+    ]).then(([result, documents, retrospectives]) => {
       if (stale) return
       if ('items' in result && result.as_of !== (cutoff || result.today)) {
         throw new Error('回看日期不一致，请重新读取。')
       }
       setToday(result.today)
+      setSources(documents)
+      setCompleted(new Map(retrospectives.items.map(item => [item.thesis_id, item.id])))
       setData(result)
     }).catch(e => { if (!stale) fail(message(e)) })
     return () => { stale = true }
-  }, [path, cutoff, token, attempt])
+  }, [route, path, cutoff, token, attempt])
 
   const history = !!cutoff
   const rows = data && 'items' in data ? data.items : []
@@ -292,29 +311,33 @@ export function Theses({ token, route, discuss }: Props) {
   return <div className="theses">
     <div className="page-heading">
       <h1>论点分析</h1>
-      {!draft && <div className="thesis-bar">
+      {target && <div className="thesis-bar">
+        <a className="thesis-back" href="#theses">返回论点列表</a>
         <label className="thesis-date"><History />回看日期
           <input type="date" aria-label="回看日期" value={cutoff} max={today}
             onChange={e => changeDate(e.target.value)} /></label>
         {history && <button className="quiet" onClick={() => changeDate('')}>回到今天</button>}
       </div>}
     </div>
-    {route === 'theses' && !history && <Viewpoints token={token} />}
     {history && <p className="thesis-asof">历史回看 · 上海时间 {cutoff}　只读显示当日及之前已保存的版本。</p>}
     {error ? <p role="alert" className="problem">{error}
       <button onClick={() => retry(n => n + 1)}>重新读取</button></p>
       : !data || !('items' in data) ? <p role="status">正在读取论点…</p>
+      : route === 'theses' ? <Viewpoints token={token} index={{
+        sources, refresh: () => retry(n => n + 1),
+        theses: list.map(row => ({ ...row, status: completed.has(row.id) ? '已复盘' : reviewStatus(row.review_on, data.as_of) })),
+      }} />
       : !list.length && !id ? history && <div className="panel empty-block">
         <BookOpen /><strong>当日尚无已保存的论点</strong>
       </div> : <div className="thesis-grid">
         <nav aria-label="论点列表" className="panel thesis-index">
-          <h2>全部论点 · {list.length}</h2>
+          <h2>手动论点 · {list.length}</h2>
           {list.map(row => <button key={row.id} aria-pressed={row.series_id === item?.series_id} onClick={() => choose(row)}>
             <strong>{row.title}</strong>
-            <small><Review due={row.review_on} asOf={data.as_of} /></small>
+            <small><Review due={row.review_on} asOf={data.as_of} completed={completed.get(row.id)} history={history} /></small>
           </button>)}
         </nav>
-        {item ? <Detail item={item} versions={versions} asOf={data.as_of} history={history} choose={choose}
+        {item ? <Detail item={item} completed={completed.get(item.id)} versions={versions} asOf={data.as_of} history={history} choose={choose}
           edit={() => edit(item)} discuss={discuss} />
           : <p role="alert">{history ? '该论点在回看日期尚无可见版本。可从列表选择其他论点。' : '找不到此论点版本，请核对编号。'}</p>}
       </div>}

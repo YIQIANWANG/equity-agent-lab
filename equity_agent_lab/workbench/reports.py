@@ -72,6 +72,16 @@ class Status(BaseModel):
     deleted: StrictBool
 
 
+class TrashSelection(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    ids: list[Key] = Field(min_length=1)
+
+
+class Purge(TrashSelection):
+    approval: Key
+    confirmed: StrictBool
+
+
 def _key(series, version):
     # All competing edits of the same predecessor occupy the same SQLite key.
     return fingerprint(["report", series, version])
@@ -90,10 +100,18 @@ def get_report(store, key):
 
 
 def get_active_report(store, key):
-    row = get_report(store, key)
-    if (store.find("report_status", key) or {}).get("deleted"):
+    status = store.find("report_status", key) or {}
+    if status.get("purged"):
+        raise Conflict("此文档已彻底删除，请重新发起研究")
+    if status.get("deleted"):
         raise Conflict("报告已移至回收站，请先恢复")
-    return row
+    return get_report(store, key)
+
+
+def _check_unused(store, key):
+    # A retry must never resurrect a deleted immutable version at the same ID.
+    if (store.find("report_status", key) or {}).get("purged"):
+        raise Conflict("此文档已彻底删除，请重新发起研究")
 
 
 def check_research_text(*values):
@@ -131,8 +149,13 @@ def create_document(store, *, request_id, title, excerpt, summary, source, evide
     data = dict(document.model_dump(), series_id=series, version=1, previous_id=None,
                 session_id=None, turn=None, context=None)
     digest = fingerprint(data)
+
+    def save(_):
+        _check_unused(store, key)
+        return dict(data, digest=digest)
+
     try:
-        return _public(store.put("reports", key, dict(data, digest=digest)))
+        return _public(store.put("reports", key, save))
     except Conflict:
         row = get_active_report(store, key)
         if row["digest"] != digest:
@@ -188,6 +211,7 @@ def _archive(store, chat, request):
 
     def save(_):
         # Recheck the previous version under the same write lock as the insertion.
+        _check_unused(store, key)
         if request.previous_id:
             get_active_report(store, request.previous_id)
         return dict(data, digest=digest)
@@ -200,6 +224,60 @@ def _archive(store, chat, request):
         return retry()
 
 
+def _purge_plan(store, ids):
+    """A trash selection refers to exact versions. Never break an immutable version chain."""
+    selected = set(ids)
+    if len(selected) != len(ids):
+        raise ValueError("请勿重复选择文档")
+    rows = store.snapshot("reports", "report_status", "sessions", "archives", "theses",
+                          "viewpoints", "deadlines", "routine_runs")
+    versions = {r["id"]: r for r in rows["reports"]}
+    status = {r["id"]: r for r in rows["report_status"] if r["deleted"] and not r.get("purged")}
+    if not (selected <= versions.keys() and selected <= status.keys()):
+        raise Conflict("回收站已变化，请刷新后重新核对")
+
+    # Protect the whole series if a referenced sibling would lose its predecessor.
+    reasons = {}
+
+    def retain(key, reason):
+        if key in versions:
+            reasons.setdefault(versions[key]["series_id"], reason)
+
+    for row in rows["theses"]:
+        if row["origin"]["kind"] == "report":
+            retain(row["origin"]["id"], "已关联手动论点")
+    for kind, reason in (("viewpoints", "已关联论点分析"), ("deadlines", "已关联事件日历")):
+        for row in rows[kind]:
+            retain(row["report_id"], reason)
+    for row in rows["archives"]:
+        retain(row["saved"].get("report"), "已关联会话归档材料")
+    for row in rows["routine_runs"]:
+        for entry in row.get("reports", []):
+            retain(entry["report_id"], "已关联定时任务")
+    for row in rows["sessions"]:
+        context = row.get("context") or {}
+        if not row.get("deleted") and context.get("kind") == "report":
+            retain(context["id"], "已关联研究会话或其他文档")
+    for row in rows["reports"]:
+        context = row.get("context") or {}
+        if context.get("kind") == "report":
+            source = versions.get(context["id"])
+            # A revision may be written from a discussion of its own predecessor.
+            # Such references disappear with the complete series, never a partial purge.
+            if source and source["series_id"] != row["series_id"]:
+                retain(source["id"], "已关联研究会话或其他文档")
+        if row["id"] not in selected:
+            retain(row["id"], "同一文档的所有版本须一起清除")
+
+    blocked, stamps = {}, {}
+    for key in ids:
+        row = _public(versions[key])
+        stamps[key] = (row["digest"], status[key]["rev"])
+        if row["series_id"] in reasons:
+            blocked[key] = reasons[row["series_id"]]
+    return dict(blocked=blocked, approval=fingerprint(["purge-reports", stamps, blocked]))
+
+
 def register(app, store, chat):
     @app.get("/api/reports")
     def versions():
@@ -207,6 +285,32 @@ def register(app, store, chat):
         deleted = {r["id"] for r in rows["report_status"] if r["deleted"]}
         ordered = sorted(rows["reports"], key=lambda r: (r["updated"], r["id"]), reverse=True)
         return [dict(_public(row), deleted=row["id"] in deleted) for row in ordered]
+
+    @app.post("/api/reports/trash/preview")
+    def preview(body: TrashSelection):
+        return _purge_plan(store, body.ids)
+
+    @app.post("/api/reports/trash/purge")
+    def purge(body: Purge):
+        if not body.confirmed:
+            raise ValueError("请确认彻底删除，操作不可撤销")
+        with store.atomic() as tx:
+            plan = _purge_plan(tx, body.ids)
+            if plan["approval"] != body.approval:
+                raise Conflict("文档或关联记录已变化，请重新核对")
+            allowed = set(body.ids) - plan["blocked"].keys()
+            if not allowed:
+                raise Conflict("所选版本均有关联，已保留在回收站")
+            for key in allowed:
+                tx.erase("reports", key, rev=1)
+                tx.put("report_status", key, dict(deleted=True, purged=True),
+                       tx.get("report_status", key)["rev"])
+            # Retain only a deduplication marker so retries don't issue new model calls.
+            for kind in ("stock_analyses", "imports"):
+                for row in tx.all(kind):
+                    if row.get("report_id") in allowed:
+                        tx.put(kind, row["id"], dict(purged=True), row["rev"])
+            return dict(removed=len(allowed), blocked=plan["blocked"])
 
     @app.post("/api/reports/{key}/status")
     def status(key: Key, body: Status):

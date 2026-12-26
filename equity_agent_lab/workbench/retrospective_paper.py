@@ -130,13 +130,12 @@ def _window(row, dates, cancel):
                 input_sha256=digest)
 
 
-def summarize(store, key, symbol, started, now, dates, synthetic):
+def summarize(store, key, symbol, started, now, dates):
     try:
         started, now = _local(started), _local(now)
         row = store.get("paper", key)
         cancel = _eligible(store, row, key, symbol, started, now)
-        if (len(dates) < 2 or (row["source"] == "synthetic") is not synthetic
-                or datetime.combine(_day(dates[0]), time(15), SHANGHAI) <= started):
+        if len(dates) < 2 or datetime.combine(_day(dates[0]), time(15), SHANGHAI) <= started:
             raise ValueError
         return _window(row, dates, cancel)
     except _INVALID:

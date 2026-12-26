@@ -25,7 +25,7 @@ type Fact = { id: string; kind: keyof typeof directions; text: string; source: s
 type Draft = { draft_id: string; basis: Basis; papers: Account[]; events: Fact[]; reviews: Review[] }
 type Performance = {
   symbol: string; start: string; end: string; sessions: number; stock_pct: number; benchmark_pct: number
-  excess_pp: number; source: string; benchmark_source: string; synthetic: boolean; has_dividend: boolean
+  excess_pp: number; source: string; benchmark_source: string; has_dividend: boolean
 }
 type Paper = Account & {
   signals: number; filled: number; rejected: number; deferred: number; cancelled: number; pending: boolean
@@ -114,7 +114,7 @@ const signed = (n: number) => (n > 0 ? '+' : '') + n.toString()
 function Comparison({ performance: p, paper, manual }: Pick<Preview, 'performance' | 'paper'> & { manual: boolean }) {
   return <div className="retro-stack">
     <div>
-      <strong>{p.synthetic && '合成样本 · '}{p.symbol}{manual && ' · 复盘时指定'}</strong>
+      <strong>{p.symbol}{manual && ' · 复盘时指定'}</strong>
       <small>{p.start} 至 {p.end} · {p.sessions} 个交易日 · 个股 {p.source} · 基准 {p.benchmark_source}</small>
     </div>
     <div className="retro-metrics">

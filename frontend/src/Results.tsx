@@ -1,10 +1,9 @@
 import { useEffect, useState } from 'react'
 import { ArrowUpRight, Blocks, Files, MessageCircle, Star } from 'lucide-react'
 import { ValidationTraces, type ValidationResult } from './Validation'
-import { api, type ChatEvent, type SessionContext } from './api'
+import { api, type SessionContext } from './api'
 
 export type Version = { name: string; version: number }
-type RecordRow = { synthetic?: boolean; id: string; method: string; saved_at: string }
 type Open = (id: string) => void
 type Metrics = { return_pct?: number; max_drawdown_pct?: number; fills?: number }
 type Summary = Metrics & {
@@ -13,7 +12,7 @@ type Summary = Metrics & {
   input_sha256?: string; run_sha256?: string; strategy?: Version; metrics?: Metrics
   training?: { winner: Version; benchmark_source?: string }; selected?: string[]; unavailable?: unknown[]
   out_of_sample?: { start: string; end: string; benchmark_source?: string; results: { portfolio: Metrics; excess_return_pp?: number }[] }
-  companies?: { symbol: string; status: string }[]; synthetic?: boolean
+  companies?: { symbol: string; status: string }[]
   job?: string; stage?: string; reason?: string; warnings?: string[]
 }
 const methods: Record<string, string> = {
@@ -49,16 +48,13 @@ export function useResource<T>(path: string, token: string, revision = 0) {
   return { data, fallback }
 }
 
-export function ContextStrip({ context, token, open, turn }: {
-  context: SessionContext; token: string; open: Open; turn?: ChatEvent
-}) {
-  if (context.kind === 'report' || context.kind === 'thesis' || context.kind === 'chain'
-      || context.kind === 'brief' || context.kind === 'lab' || context.kind === 'pool' || context.kind === 'review'
-      || context.kind === 'retrospective') {
-    const [section, label] = { report: ['reports', '查看报告'], thesis: ['theses', '查看论点'],
-      chain: ['chains', '查看产业链'], brief: ['events/brief', '查看简报'], lab: ['lab', '查看实验'],
-      pool: ['pools', '查看入池记录'], review: ['reviews', '查看评审'],
-      retrospective: ['retrospectives', '查看复盘'] }[context.kind]
+export function ContextStrip({ context, open }: { context: SessionContext; open: Open }) {
+  if (['thesis', 'review', 'brief', 'retrospective'].includes(context.kind)) {
+    return <div className="context-strip"><strong>{context.label}</strong></div>
+  }
+  if (context.kind === 'report' || context.kind === 'chain' || context.kind === 'lab' || context.kind === 'pool') {
+    const [section, label] = { report: ['reports', '查看报告'], chain: ['chains', '查看产业链'],
+      lab: ['lab', '查看实验'], pool: ['pools', '查看入池记录'] }[context.kind]
     return <div className="context-strip">
       <button onClick={() => { location.hash = section + '/' + encodeURIComponent(context.id) }}>
         <Files /><strong>{context.label}</strong><span>{label}</span><ArrowUpRight />
@@ -80,24 +76,10 @@ export function ContextStrip({ context, token, open, turn }: {
       </button>
     </div>
   }
-  return <StrategyContext context={context} token={token} open={open} done={turn?.type === 'done'} />
-}
-
-function StrategyContext({ context, token, open, done }: {
-  context: SessionContext; token: string; open: Open; done: boolean
-}) {
-  const { data, fallback } = useResource<RecordRow[]>(
-    'strategies/' + encodeURIComponent(context.id) + '/records', token, Number(done))
-  const [more, setMore] = useState(false)
   return <div className="context-strip">
-    <div className="context-top"><Blocks /><strong>{context.label}</strong>
-      {data && data.length > 1 && <button onClick={() => setMore(!more)}>{more ? '收起' : '全部 ' + data.length + ' 条'}</button>}
-    </div>
-    {fallback || (data?.length ? (more ? data : data.slice(0, 1)).map(row =>
-      <button key={row.id} title={row.id} onClick={() => open(row.id)}>
-        <Files /><strong>{row.synthetic && '合成样本 · '}{method(row.method)}　{row.saved_at.slice(0, 10)}</strong>
-        <small>{shortId(row.id)}</small><span>打开结果</span><ArrowUpRight />
-      </button>) : <p>此版本暂无关联成果</p>)}
+    <button onClick={() => { location.hash = 'strategies/' + encodeURIComponent(context.id) }}>
+      <Blocks /><strong>{context.label}</strong><span>查看策略版本</span><ArrowUpRight />
+    </button>
   </div>
 }
 
@@ -110,10 +92,10 @@ function SavedChart({ token, id, benchmark }: { token: string; id: string; bench
 export function RecordDetail({ token, id, discuss }: {
   token: string; id: string; discuss: (kind: string, id: string) => void
 }) {
-  const { data: view, fallback } = useResource<{record: Summary; synthetic: boolean}>(
+  const { data: view, fallback } = useResource<{record: Summary}>(
     'records/' + encodeURIComponent(id) + '?view=true', token)
   if (!view || fallback) return fallback
-  const { record: data, synthetic } = view
+  const { record: data } = view
   const full = data.run_sha256 ?? data.input_sha256
   if (!full?.startsWith(id)) return <p role="alert">记录编号不一致，请返回首页重新打开。</p>
   const strategy = data.strategy ?? data.training?.winner
@@ -125,7 +107,7 @@ export function RecordDetail({ token, id, discuss }: {
   const status: Record<string, string> = { partial: '资料不全', incomplete: '资料不全', supported: '已有证据', review_required: '待复核', conflict: '存在冲突' }
   return <>
     <div className="page-heading">
-      <h1>{title}{synthetic && <span className="sample-flag">合成样本</span>}</h1>
+      <h1>{title}</h1>
       <button className="action primary" onClick={() => discuss('record', full)}>
         <MessageCircle />讨论此结果
       </button>

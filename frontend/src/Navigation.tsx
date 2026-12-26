@@ -4,21 +4,21 @@ import { BookOpen, ChartLine, ChevronRight, LayoutDashboard, MessageCircle, Rada
 type Page = { hash: string; name: string; hint: string; icon?: LucideIcon }
 
 const shortcuts: Page[] = [
-  { hash: 'home', name: '首页', icon: LayoutDashboard, hint: '查看研究进展、待复核事项和风险' },
+  { hash: 'home', name: '首页', icon: LayoutDashboard, hint: '查看个股、策略和事件日历' },
   { hash: 'chat', name: '研究对话', icon: MessageCircle, hint: '向 AI 提问，分析股票或设计策略' },
 ]
 const settings: Page = { hash: 'settings', name: '模型与服务', icon: Settings2, hint: '选择模型、检查连接和查看用量' }
 const groups = [
+  { id: 'research', name: '研究与复盘', icon: BookOpen, items: [
+    { hash: 'reports', name: '研究文档', hint: '查看研究报告与来源' },
+    { hash: 'theses', name: '论点分析', hint: '查看判断、评审和复盘' },
+    { hash: 'events', name: '事件日历', hint: '跟踪观点和复核日期' },
+  ] },
   { id: 'tracking', name: '选股与跟踪', icon: Radar, items: [
     { hash: 'watch', name: '自选股', hint: '管理分组，查看行情与快照' },
     { hash: 'analysis', name: '个股分析', hint: '分析个股基本面和技术面' },
     { hash: 'jobs', name: '定时任务', hint: '配置和检查自动执行的任务' },
     { hash: 'tracking-calendar', name: '事件日历', hint: '跟踪个股观察条件和截止日期' },
-  ] },
-  { id: 'research', name: '研究与复盘', icon: BookOpen, items: [
-    { hash: 'reports', name: '研究文档', hint: '查看研究报告与来源' },
-    { hash: 'theses', name: '论点分析', hint: '查看判断、评审和复盘' },
-    { hash: 'events', name: '事件日历', hint: '跟踪观点和复核日期' },
   ] },
   { id: 'strategy', name: '策略与回测', icon: ChartLine, items: [
     { hash: 'strategies', name: '策略管理', hint: '定义交易规则，保存版本' },

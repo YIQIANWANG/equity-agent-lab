@@ -1,12 +1,10 @@
 {
   "id": "strategy-research",
-  "label": "策略研究",
+  "label": "策略分析",
   "tools": [
     "stock_lookup",
     "stock_research",
     "strategies",
-    "sample",
-    "replay",
     "stock_backtest",
     "records"
   ],

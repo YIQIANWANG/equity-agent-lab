@@ -50,6 +50,8 @@ def _summary(thesis):
 
 
 def _calendar(store, as_of):
+    from .retrospectives import completed_by_thesis
+
     at = _local(records.now())
     cutoff = _day(as_of) if as_of is not None else at.date()
     if cutoff > at.date():
@@ -60,9 +62,11 @@ def _calendar(store, as_of):
                 if (saved := _local(row["updated"])) <= at and saved.date() <= cutoff]
 
     # Read references before their immutable targets, including at equal timestamps.
+    completed = completed_by_thesis(store.all("retrospectives"), at, cutoff)
     reports = visible("briefs")
     items = visible("events")
-    theses = [_summary(t) for t in visible_theses(store, at, cutoff)]
+    theses = [dict(_summary(t), retrospective_id=completed.get(t["id"]))
+              for t in visible_theses(store, at, cutoff)]
     return dict(today=at.date().isoformat(), as_of=cutoff.isoformat(),
                 theses=theses, items=items, reports=reports)
 

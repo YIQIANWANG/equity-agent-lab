@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1680" height="1144" viewBox="0 0 1680 1144" role="img" aria-labelledby="title desc" lang="zh-CN">
   <title id="title">Equity Agent Lab · 系统架构</title>
-  <desc id="desc">Web 工作台按用途绑定股票、研究和策略模型。DSH 按会话复用进程和只读 MCP 连接。个股分析或授权整理的公开网页、截图和 PDF 形成研究文档。五方评审产出可核验的观点，由程序核验并与事件日历同步。盘中历史验证与分组模拟共享分钟撮合引擎，按交易周期计算，独立日结。首页按需汇总自选股、策略榜和总日历。自选定时任务与账户更新独立。SQLite 保存文档、规则、交易结果和必要的检查点，原始市场数据按需获取。</desc>
+  <desc id="desc">Web 工作台按用途绑定研究、股票和策略模型。投研助手是唯一的主 Agent，负责常规问答、任务分派和汇总。六个专业子 Agent 分别负责财务、行业、风险、个股、估值和策略分析，每轮最多选三位。明确的专项问题直接交给对应专家。各主答角色独立恢复 DSH 会话，跨角色传递有限的问答摘录。规划、明确禁用工具的普通问答和五方评审在隔离环境运行。个股分析或授权整理的公开网页、截图和 PDF 形成研究文档。五方评审产出可核验的观点，由程序核验并与事件日历同步。盘中历史验证与分组模拟共享分钟撮合引擎，按交易周期计算，独立日结。首页按需汇总自选股、策略榜和总日历。自选定时任务与账户更新独立。SQLite 保存文档、规则、交易结果和必要的检查点，原始市场数据按需获取。</desc>
   <defs>
     <style>
       text { font-family: "PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif; fill:#262932; font-size:21px; text-anchor:middle; }
@@ -42,9 +42,9 @@
     <g id="workbench">
       <rect class="entry" x="428" y="148" width="824" height="90" rx="13"/>
       <text class="label" x="840" y="185">Web 工作台 · 主入口</text>
-      <text class="sub" x="620" y="217">首页、研究对话与研究文档</text>
+      <text class="sub" x="620" y="217">首页、研究对话与研究复盘</text>
       <path d="M840 198 v22" stroke="#adcbc5" stroke-width="1.5"/>
-      <text class="sub" x="1060" y="217">选股与跟踪、复盘与策略验证</text>
+      <text class="sub" x="1060" y="217">选股与跟踪、策略与回测</text>
     </g>
     <g id="schedule">
       <rect class="entry" x="1276" y="148" width="352" height="90" rx="13"/>
@@ -58,20 +58,20 @@
     <g id="sessions">
       <rect class="api" x="52" y="294" width="728" height="162" rx="16"/>
       <text class="group" x="74" y="336">FastAPI 会话服务</text>
-      <text class="sub right" x="758" y="335">会话绑定角色与模型，支持归档和恢复</text>
+      <text class="sub right" x="758" y="335">1 个主 Agent + 6 个专业子 Agent</text>
       <g>
         <rect class="node" x="70" y="354" width="220" height="84" rx="10"/>
-        <text class="label" x="180" y="388">任务与会话</text>
-        <text class="sub" x="180" y="420">预览、预算与移交</text>
+        <text class="label" x="180" y="388">投研助手</text>
+        <text class="sub" x="180" y="420">常规问答、分派与汇总</text>
       </g>
       <g>
         <rect class="node" x="306" y="354" width="220" height="84" rx="10"/>
-        <text class="label" x="416" y="388">五方评审</text>
-        <text class="sub" x="416" y="420">四方独立审阅与风控</text>
+        <text class="label" x="416" y="388">专业子 Agent</text>
+        <text class="sub" x="416" y="420">每轮最多三位专家</text>
       </g>
       <g>
         <rect class="node" x="542" y="354" width="220" height="84" rx="10"/>
-        <text class="label" x="652" y="388">模型与用量</text>
+        <text class="label" x="652" y="388">共享预算</text>
         <text class="sub" x="652" y="420">逐次用量与缓存占比</text>
       </g>
     </g>
@@ -81,8 +81,8 @@
       <text class="sub right" x="1606" y="335">归档按事务提交，评审和跟踪分别授权</text>
       <g>
         <rect class="node" x="918" y="354" width="220" height="84" rx="10"/>
-        <text class="label" x="1028" y="388">策略管理与模拟</text>
-        <text class="sub" x="1028" y="420">版本、验证与独立账户</text>
+        <text class="label" x="1028" y="388">研究文档与复盘</text>
+        <text class="sub" x="1028" y="420">五方评审、观点与事件</text>
       </g>
       <g>
         <rect class="node" x="1154" y="354" width="220" height="84" rx="10"/>
@@ -91,8 +91,8 @@
       </g>
       <g>
         <rect class="node" x="1390" y="354" width="220" height="84" rx="10"/>
-        <text class="label" x="1500" y="388">研究文档与复盘</text>
-        <text class="sub" x="1500" y="420">图文、观点与事件</text>
+        <text class="label" x="1500" y="388">策略管理与模拟</text>
+        <text class="sub" x="1500" y="420">版本、验证与独立账户</text>
       </g>
     </g>
   </g>
@@ -102,7 +102,7 @@
     <g id="research-runtime">
       <rect class="core" x="52" y="524" width="728" height="326" rx="16"/>
       <text class="group" x="74" y="566">DSH SDK 运行时</text>
-      <text class="sub right purple" x="758" y="565">七个角色 · 研究会话复用进程及 MCP 连接</text>
+      <text class="sub right purple" x="758" y="565">按主答角色续聊 · 跨角色补充摘录</text>
       <g>
         <rect class="node" x="70" y="588" width="220" height="86" rx="10"/>
         <text class="label" x="180" y="623">2 项项目 Skill</text>
@@ -118,8 +118,8 @@
         <text class="label" x="652" y="623">权限 Hook</text>
         <text class="sub" x="652" y="655">评审隔离与指纹校验</text>
       </g>
-      <text class="caption" x="74" y="714">研究对话 · 7 项只读 MCP 工具</text>
-      <text class="sub right purple" x="758" y="714">隔离评审不加载工具或 Skill</text>
+      <text class="caption" x="74" y="714">研究对话 · 5 项只读 MCP 工具</text>
+      <text class="sub right purple" x="758" y="714">规划、无工具问答与评审隔离运行</text>
       <g>
         <rect class="node" x="70" y="734" width="220" height="96" rx="10"/>
         <text class="label" x="180" y="774">证券名称查询</text>
@@ -184,7 +184,7 @@
       <g>
         <rect class="node" x="70" y="983" width="220" height="100" rx="10"/>
         <text class="label" x="180" y="1025">SQLite</text>
-        <text class="sub" x="180" y="1057">文档、日历与账户进度</text>
+        <text class="sub" x="180" y="1057">文档、快照与账户</text>
       </g>
       <g>
         <rect class="node" x="306" y="983" width="220" height="100" rx="10"/>
@@ -194,7 +194,7 @@
       <g>
         <rect class="node" x="542" y="983" width="220" height="100" rx="10"/>
         <text class="label" x="652" y="1025">DSH 会话</text>
-        <text class="sub" x="652" y="1057">按绑定模型恢复</text>
+        <text class="sub" x="652" y="1057">按主答角色独立恢复</text>
       </g>
     </g>
     <g id="market">

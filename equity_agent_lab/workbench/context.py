@@ -2,10 +2,11 @@
 import json
 import math
 import re
+import sys
 from datetime import date
 
 from ..periodic import list_records, read_record
-from ..periodic.history import is_synthetic
+from ..periodic.history import has_offline_inputs
 from .strategies import matches, strategy
 from ..backtest import parse_strategy
 
@@ -22,10 +23,25 @@ def _code(value):
     return None
 
 
+def visible_record(store, key):
+    result = read_record(key, store.root / "results")
+    if has_offline_inputs(result):
+        raise ValueError("未找到该研究记录")
+    return result
+
+
+def visible_records(store, limit=20):
+    # Filter before pagination so old offline runs cannot crowd out real results.
+    archive = list_records(store.root / "results", limit=limit, online_only=True)
+    for row in archive["records"]:
+        row["synthetic"] = False  # Preserve the records API for existing clients.
+    return archive
+
+
 def project(record):
+    if has_offline_inputs(record):
+        raise ValueError("工作台仅允许真实数据成果")
     info = {"method": record["method"]}
-    if is_synthetic(record):
-        info["synthetic"] = True
     for key in ("as_of", "start", "end", "period"):
         if isinstance(record.get(key), str):
             info[key] = date.fromisoformat(record[key]).isoformat()
@@ -61,10 +77,9 @@ def project(record):
 
 def related(store, key):
     spec = strategy(store, key)
-    directory = store.root / "results"
-    records = list_records(directory, limit=1000000, mark_samples=True)["records"]
+    records = visible_records(store, limit=sys.maxsize)["records"]
     return [r for r in records if r["method"] in ("daily-long-v1", "holdout-v1")
-            and matches(read_record(r["id"], directory), spec)]
+            and matches(visible_record(store, r["id"]), spec)]
 
 
 def resolve(store, kind, key):
@@ -110,13 +125,12 @@ def resolve(store, kind, key):
         spec = strategy(store, key)
         return f'{spec["name"]} · v{spec["version"]}', spec
     if kind == "record":
-        record = read_record(key, store.root / "results")
+        record = visible_record(store, key)
         if len(key) != 64:
             raise ValueError("需要完整结果编号")
         info = project(record)
         date = info.get("end", info.get("as_of", ""))
-        title = "合成样本" if info.get("synthetic") else "研究结果"
-        return f'{title} · {key[:8]} {date}', info
+        return f'研究结果 · {key[:8]} {date}', info
     raise ValueError("不支持的上下文类型")
 
 
@@ -124,6 +138,9 @@ def prompt(store, ctx, message):
     if not ctx:
         return message
     _, data = resolve(store, ctx["kind"], ctx["id"])
+    if (ctx["kind"] == "retrospective" and store.replaced_sample("retrospectives", ctx["id"])
+            and ctx.get("updated") != data["updated"]):
+        raise ValueError("旧样本复盘已停用，请从当前复盘重新发起讨论")
     if ctx["kind"] == "watch" and data["rev"] != ctx["rev"]:
         raise ValueError("追踪内容已更新，请从股票追踪页按最新版本发起讨论")
     envelope = json.dumps({"reference": ctx, "data": data}, ensure_ascii=False)

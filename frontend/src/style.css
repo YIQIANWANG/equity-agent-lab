@@ -95,20 +95,40 @@ i { flex: none; background: #159376; width: 7px; height: 7px; border-radius: 50%
 .welcome .composer textarea { min-height: 62px; }
 .composer textarea::placeholder { color: #819195; }
 .composer-bottom { display: flex; align-items: center; gap: 14px; margin-top: 8px; }
-.agent {
-  display: grid; grid-template-columns: auto auto auto minmax(0, 1fr); align-items: center;
-  gap: 7px; margin-left: 4px; min-width: 0; color: #455e60; font-size: 13px; font-weight: 500;
-}
-.agent .mark { width: 19px; height: 19px; }
-.agent select, .job-model select {
+.composer { container-type: inline-size; }
+.chat-controls { display: flex; align-items: center; gap: 8px; min-width: 0; color: #455e60; font-size: 13px; }
+.chat-controls select, #chat-options select, .job-model select {
   font: inherit; color: inherit; background: #f3f7f7; padding: 6px; border: 1px solid var(--line);
-  border-radius: 7px; cursor: pointer; max-width: 100%;
+  border-radius: 7px; cursor: pointer; max-width: 100%; min-width: 0; text-overflow: ellipsis;
 }
-.agent select { min-width: 0; text-overflow: ellipsis; }
-.agent select:last-child { max-width: 220px; }
-.agent .agent-preset { color: #096c5e; background: #e8f5f1; border-color: #cde8e0; max-width: 150px; }
-.agent .agent-preset:disabled { opacity: 1; }
-.agent select:disabled { cursor: default; }
+.chat-controls select { padding: 7px 8px; color: #076a5c; border-color: #cbe7df; background: #ebf7f4; font-weight: 550; }
+.chat-controls button { flex: none; padding: 7px 9px; gap: 6px; }
+.chat-controls button:hover, .chat-controls button[aria-expanded=true] { color: #076a5c; background: #f1f6f5; }
+.chat-controls .lucide, #chat-options .lucide { height: 16px; width: 16px; }
+.chat-controls [aria-expanded=true] svg:last-child { transform: rotate(180deg); }
+#chat-options:not([hidden]) {
+  display: grid; grid-template-columns: minmax(0,1fr) fit-content(40%); align-items: center; gap: 22px;
+  margin-top: 14px; padding: 14px 4px 0; border-top: 1px solid var(--line); font-size: 13px;
+}
+#chat-options label { display: grid; grid-template-columns: auto minmax(0,1fr); align-items: center; gap: 12px; }
+#chat-options label > span, .agent-binding { display: flex; align-items: center; gap: 7px; }
+#chat-options .lucide { color: var(--teal); }
+#chat-options select { width: 100%; padding: 9px 10px; background: white; border-color: #d2dfdc; }
+.agent-binding { color: #5c7276; white-space: nowrap; min-width: 0; }
+.agent-binding strong { color: var(--ink); font-weight: 550; white-space: normal; overflow-wrap: anywhere; }
+.composer select:disabled { cursor: default; color: #52676b; background: #f4f7f7; opacity: 1; }
+.composer select:focus-visible { outline: 2px solid #73c3b6; outline-offset: 1px; }
+@container (max-width: 530px) {
+  .composer-bottom { gap: 8px; }
+  .chat-controls { gap: 4px; font-size: 12px; }
+  .chat-controls button { padding: 7px 5px; gap: 4px; }
+  .chat-controls select { padding: 7px 3px; }
+  #chat-options:not([hidden]) { grid-template-columns: minmax(0,1fr); gap: 12px; padding-inline: 0; }
+  #chat-options label { grid-template-columns: minmax(0,1fr); gap: 7px; }
+}
+@container (max-width: 310px) {
+  .chat-controls button svg:first-child { display: none; }
+}
 .turn-summary, .turn-usage { display: flex; align-items: center; gap: 6px 13px; flex-wrap: wrap; white-space: normal; }
 .turn-usage { min-width: 0; color: #576f74; font-size: 12px; font-variant-numeric: tabular-nums; }
 .notice:has(.turn-usage) { flex-wrap: wrap; }
@@ -121,22 +141,27 @@ i { flex: none; background: #159376; width: 7px; height: 7px; border-radius: 50%
   .composer .hint { display: none; }
   .composer-bottom .send { margin-left: auto; }
 }
-@media (max-width: 530px), (min-width: 761px) and (max-width: 825px) {
-  .composer-bottom { gap: 8px; align-items: end; }
-  .agent { grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr); gap: 6px; margin-left: 0; }
-  .agent select { padding: 6px 3px; font-size: 12px; }
-  .agent select:last-child { grid-column: 1 / -1; max-width: 100%; }
-}
 .hint { font-size: 12px; color: var(--muted); margin-left: auto; }
 .send { flex: none; background: var(--teal); color: #fff; width: 38px; height: 38px; border-radius: 50%; }
 .send:disabled { background: #b1c7c4; opacity: 1; }
 .send .lucide { width: 21px; height: 21px; stroke-width: 2.2; }
 .stop { background: var(--ink); }
 .stop .lucide { width: 14px; height: 14px; }
-.starters { display: flex; gap: 12px; margin-top: 22px; justify-content: center; }
-.starters button { font-size: 13px; border: 1px solid var(--line); border-radius: 20px; color: #45585b; padding: 9px 15px; }
+.welcome .column { container-type: inline-size; }
+.starters { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; justify-content: center; }
+.starters button {
+  flex: 1 1 0; gap: 6px; font-size: 13px; border: 1px solid var(--line);
+  border-radius: 20px; color: #45585b; min-height: 40px; padding: 8px 4px;
+}
 .starters .lucide { color: var(--teal); }
-.starters button:hover { background: #f0f8f6; border-color: #bedbd5; }
+.starters button:hover:not(:disabled) { background: #f0f8f6; border-color: #bedbd5; }
+.starters button[aria-pressed=true] { background: #e5f5ef; border-color: #8bcabb; color: #076a5c; font-weight: 550; }
+@container (max-width: 710px) {
+  .starters button { flex: 0 0 min(142px, calc(25% - 6px)); }
+}
+@container (max-width: 420px) {
+  .starters button { flex-direction: column; border-radius: 13px; font-size: 12px; gap: 5px; }
+}
 .chat-footer { font-size: 12px; text-align: center; padding: 16px 16px 20px; color: var(--muted); }
 .feed { flex: 1; overflow-y: auto; overscroll-behavior: contain; }
 .messages { display: flex; flex-direction: column; gap: 16px; padding: 32px 0; overflow-wrap: anywhere; white-space: pre-wrap; font-size: 16px; line-height: 1.8; }
@@ -202,9 +227,6 @@ i { flex: none; background: #159376; width: 7px; height: 7px; border-radius: 50%
   .column { width: calc(100% - 32px); }
   .intro { margin-bottom: 26px; }
   .motif { width: 190px; }
-  .starters { gap: 7px; margin-top: 18px; flex-wrap: wrap; }
-  .starters button { padding: 9px 11px; gap: 5px; font-size: 12px; }
-  .starters .lucide { width: 15px; }
   .composer { padding: 14px 12px 11px; border-radius: 16px; }
   .hint { display: none; }
   .send { margin-left: auto; width: 40px; height: 40px; }

@@ -16,7 +16,7 @@ from equity_agent_lab.__main__ import main
 
 ROOT = Path(__file__).resolve().parents[1]
 STRATEGY = ROOT / "strategies/three-down.json"
-HISTORY = (ROOT / "examples/backtest.json").read_text(encoding="utf-8")
+HISTORY = (ROOT / "tests/fixtures/backtest.json").read_text(encoding="utf-8")
 
 
 class BacktestCliTests(unittest.TestCase):

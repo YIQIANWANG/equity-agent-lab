@@ -99,7 +99,9 @@ class Viewpoints:
         if any(r["status"] == "running" and r["report_id"] == report["id"]
                for r in self.store.all("viewpoints")):
             raise Conflict("报告正在评审，请等待完成")
-        row = self.store.put("viewpoints", key, item, old["rev"] if old else 0)
+        with self.store.atomic() as tx:
+            reports.get_active_report(tx, report["id"])
+            row = tx.put("viewpoints", key, item, old["rev"] if old else 0)
         task = asyncio.create_task(self._run(row, report))
         self.active[key] = task
         task.add_done_callback(lambda _: self.active.pop(key, None))
@@ -169,6 +171,19 @@ def register(app, service):
     @app.get("/api/viewpoints")
     async def index(report_id: Optional[Key] = None):
         return [r for r in service.store.all("viewpoints") if not report_id or r["report_id"] == report_id]
+
+    @app.get("/api/viewpoints/sources")
+    def sources():
+        # Each report version is immutable. Its own timestamp survives trash and restore.
+        rows = service.store.snapshot("reports", "report_status")
+        deleted = {r["id"] for r in rows["report_status"] if r["deleted"]}
+        result = []
+        for raw in rows["reports"]:
+            row = reports._public(raw)
+            result.append(dict(id=row["id"], title=row["title"], version=row["version"],
+                               updated=row["updated"], symbol=row.get("symbol"),
+                               deleted=row["id"] in deleted))
+        return result
 
     @app.post("/api/viewpoints")
     async def create(body: Analyze):

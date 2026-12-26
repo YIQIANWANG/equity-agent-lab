@@ -84,7 +84,9 @@ event("tool/call", dict(name="private-unknown", arguments="private-arguments"))
 event("tool/result", dict(result="private-output"))
 event("assistant/message", dict(message=dict(content=[dict(type="text",text="private-other")])), "other")
 for name, owner, outcome in [("mcp__equity-lab__records", sid, "allowed-once"),
+                             ("mcp__equity-lab__strategies", sid, "rejected"),
                              ("mcp__equity-lab__replay", sid, "rejected"),
+                             ("mcp__equity-lab__sample", sid, "rejected"),
                              ("mcp__equity-lab__records", "other", "rejected"),
                              ("mcp__equity-lab__send", sid, "rejected"),
                              ("mcp__foreign__records", sid, "rejected"),
@@ -123,7 +125,7 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
         env.start()
         self.addCleanup(env.stop)
         self.events = []
-        self.approve = AsyncMock(side_effect=lambda scope: scope.startswith("查看本地"))
+        self.approve = AsyncMock(side_effect=lambda scope: scope.startswith("查看本地研究记录"))
 
     async def invoke(self, mode, timeout=5):
         (self.home / "mode").write_text(mode)
@@ -165,7 +167,7 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
                                                ("delta", "乙"), ("delta", "丙")])
             self.assertEqual([args.args for args in self.approve.await_args_list],
                              [("查看本地研究记录列表（只读）",),
-                              ("复算离线合成历史样本（不联网、不保存）",)])
+                              ("查看本地策略版本列表与规则（只读）",)])
 
     async def test_probe_rejects_custom_prompts_and_resumes_before_launch(self):
         prompt = "不要调用工具。请仅回复 EAL_abc12345"

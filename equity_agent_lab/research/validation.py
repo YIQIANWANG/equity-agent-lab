@@ -89,13 +89,12 @@ def evaluate(strategy, window, phase="out_of_sample", traces=None):
     }, score, curves
 
 
-def _window(prepared, anchor, end, strategies, prior=()):
+def _window(prepared, anchor, end, prior=()):
     inputs, members = prepared.inputs, prepared.members
     index, source, index_digest = inputs.benchmark(prepared.benchmark, anchor, end)
     # Inputs checks the shared anchor. Count it only once in the market filter.
     index_history = prior + index[1:] if prior else index
     histories, evidence = [], {}
-    components = any(s.schema_version == 2 for s in strategies)
     for code in prepared.selection["selected"]:
         if members[code].get("delisted_on", "9999-12-31") <= end:
             raise ValueError(f"{code} 评估区间涉及退市，缺少退出结算，不能移除样本后继续")
@@ -103,7 +102,7 @@ def _window(prepared, anchor, end, strategies, prior=()):
             symbol, bars, evidence[code] = inputs.security(code, end)
         except ValueError as error:
             raise ValueError(f"{code} 评估数据不完整，请核实退市和停牌情况。{error}") from None
-        if components and (source == "synthetic") != (evidence[code]["source"] == "synthetic"):
+        if (source == "synthetic") != (evidence[code]["source"] == "synthetic"):
             raise ValueError("个股和指数不能混用合成数据与真实数据")
         split = len(bars) - (len(index) - 1)
         if split < 1 or bars[split - 1].day.isoformat() != anchor:
@@ -141,12 +140,6 @@ def prepare(config, strategies, train_end, end, benchmark, data, *, reader=Input
         if selection["unavailable"]:
             first = selection["unavailable"][0]
             raise ValueError(f"股票池存在不可评估成员，停止验证。{first['symbol']} {first['reason']}")
-        # Excluded members and their financial reports also affected the shortlist.
-        if any(s.schema_version == 2 for s in candidates):
-            sources = {meta[k] == "synthetic" for meta in selection["evidence"].values()
-                       for k in ("source", "report_source") if k in meta}
-            if len(sources) > 1:
-                raise ValueError("选股行情与财报不能混用合成数据与真实数据")
         codes = selection["selected"]
         if not codes:
             raise ValueError("没有入选股票，无法开展样本外验证")
@@ -159,7 +152,7 @@ def holdout(prepared, traces=None):
     with localcontext() as context:
         context.prec = 40
         context.rounding = ROUND_HALF_UP
-        train, training = _window(prepared, selection["as_of"], prepared.train_end, prepared.candidates)
+        train, training = _window(prepared, selection["as_of"], prepared.train_end)
         train["results"] = []
         scores = []
         for strategy in prepared.candidates:
@@ -170,7 +163,7 @@ def holdout(prepared, traces=None):
         winner = prepared.candidates[min(range(len(scores)), key=scores.__getitem__)]
         train["winner"] = {"name": winner.name, "version": winner.version}
         train["frozen_sha256"] = fingerprint([METHOD, selection["run_sha256"], benchmark, train])
-        test, window = _window(prepared, prepared.train_end, prepared.end, [winner], training.index_history)
+        test, window = _window(prepared, prepared.train_end, prepared.end, training.index_history)
         if test["benchmark_source"] != train["benchmark_source"]:
             raise ValueError("基准来源发生变化")
         baseline, _, curves = evaluate(winner, window, traces=traces)

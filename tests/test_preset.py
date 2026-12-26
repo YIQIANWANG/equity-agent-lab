@@ -169,7 +169,7 @@ const handlers = new Map();
 const quote = {symbol:"600519.SH", scope:"quote"};
 const backtest = {symbol:"000001.SZ", strategy_id:"a".repeat(64), start:"2025-01-06", end:"2025-01-17"};
 const cases = {
-  records:{}, replay:{}, strategies:{}, sample:{mode:"portfolio",strategy_id:"a".repeat(64)},
+  records:{}, strategies:{},
   stock_lookup:{name:"贵州茅台"}, stock_research:quote, stock_backtest:backtest,
 };
 const prefix = "mcp__equity-lab__";
@@ -243,8 +243,8 @@ for (const name of ["bash","edit","web_fetch","plugin_manager","mcp__equity-lab_
 }
 assert.equal(await gate("skill", {name:"other"}), "deny");
 assert.equal(await gate("skill", {name:"stock-analysis",path:"outside"}), "deny");
-assert.equal(await gate("mcp__equity-lab__sample", {mode:"online",strategy_id:"a".repeat(64)}), "deny");
-assert.equal(await gate("mcp__equity-lab__sample", {mode:"single",strategy_id:"../other"}), "deny");
+assert.equal(await gate(prefix+"sample", {mode:"single",strategy_id:"a".repeat(64)}), "deny");
+assert.equal(await gate(prefix+"replay", {}), "deny");
 
 // Quote-only turns keep the role inventory, but cannot execute its other tools.
 const full = {skills:[...project, ...investing], tools:Object.keys(cases)};

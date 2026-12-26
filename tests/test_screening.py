@@ -29,7 +29,9 @@ class ScreeningTests(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.store = Store(temp.name)
         self.results = self.store.root / "results"
-        self.demo = json.loads((EXAMPLES / "research.json").read_text(encoding="utf-8"))
+        self.demo = json.loads((Path(__file__).resolve().parent / "fixtures/research.json").read_text(encoding="utf-8"))
+        for history in self.demo["histories"].values():
+            history["source"] = "tencent"
         self.plan = json.loads((EXAMPLES / "screen.json").read_text(encoding="utf-8"))
         self.sessions = {date.fromisoformat(d) for d in self.demo["sessions"]}
 

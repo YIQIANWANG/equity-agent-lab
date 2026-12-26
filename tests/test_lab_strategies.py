@@ -80,11 +80,11 @@ class StrategyVersions(unittest.TestCase):
 
     def test_verified_daily_and_holdout_records_require_the_exact_definition(self):
         first, third = strategies(self.store)
-        daily = run_backtest(self.one, read_json(ROOT / "examples/backtest.json"))
+        daily = run_backtest(self.one, read_json(ROOT / "tests/fixtures/backtest.json"))
         record = self._verified(backtest_record(daily))
         self.assertTrue(matches(record, first))
         self.assertFalse(matches(record, third))
-        holdout = run_job(ROOT / "examples/jobs/holdout.json")
+        holdout = run_job(ROOT / "tests/fixtures/jobs/holdout.json")
         experiment = self._verified(research_record(holdout))
         self.assertEqual(experiment["training"]["winner"]["name"], "three-down")
         self.assertTrue(matches(experiment, third))

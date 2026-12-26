@@ -18,7 +18,8 @@ from equity_agent_lab.storage import backtest_record, save_research
 
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLES = ROOT / "examples"
-JOBS = EXAMPLES / "jobs"
+FIXTURES = ROOT / "tests/fixtures"
+JOBS = FIXTURES / "jobs"
 STRATEGY = ROOT / "strategies/three-down.json"
 
 
@@ -44,9 +45,9 @@ class PeriodicTest(unittest.TestCase):
 
     def test_all_manual_formats_can_be_listed_read_and_compared(self):
         for command, fields, expected in (
-            ("summarize", {"data": EXAMPLES / "synthetic.json"}, "close-summary-v1"),
-            ("backtest", {"data": EXAMPLES / "backtest.json", "strategy": STRATEGY}, "daily-long-v1"),
-            ("screen", {"plan": EXAMPLES / "screen.json", "data": EXAMPLES / "research.json"}, "screen-v1"),
+            ("summarize", {"data": FIXTURES / "synthetic.json"}, "close-summary-v1"),
+            ("backtest", {"data": FIXTURES / "backtest.json", "strategy": STRATEGY}, "daily-long-v1"),
+            ("screen", {"plan": EXAMPLES / "screen.json", "data": FIXTURES / "research.json"}, "screen-v1"),
             ("validate", None, "holdout-v1"), ("analyze", None, "joint-review-v1"),
         ):
             with self.subTest(command=command):
@@ -65,11 +66,11 @@ class PeriodicTest(unittest.TestCase):
         self.assertEqual(len(list_records(self.directory, limit=2)["records"]), 2)
 
     def test_offline_backtest_and_screen_reuse_the_manual_file(self):
-        backtest = self.write("backtest", data=EXAMPLES / "backtest.json", strategy=STRATEGY)
-        expected = run_backtest(read(STRATEGY), read(EXAMPLES / "backtest.json"))
+        backtest = self.write("backtest", data=FIXTURES / "backtest.json", strategy=STRATEGY)
+        expected = run_backtest(read(STRATEGY), read(FIXTURES / "backtest.json"))
         self.assertEqual(run_job(backtest), backtest_record(expected))
         self.assertFalse(self.directory.exists())
-        stock_plan, data = EXAMPLES / "screen.json", EXAMPLES / "research.json"
+        stock_plan, data = EXAMPLES / "screen.json", FIXTURES / "research.json"
         path = save_research(screen(read(stock_plan), read(data)), self.directory)
         original = (path.read_bytes(), path.stat().st_mtime_ns)
         run_job(self.write("screen", plan=stock_plan, data=data), directory=self.directory)
@@ -79,8 +80,8 @@ class PeriodicTest(unittest.TestCase):
     def test_offline_joint_review_can_reuse_a_frozen_holdout(self):
         run_job(JOBS / "holdout.json", directory=self.directory)
         result, = self.directory.iterdir()
-        path = self.write("analyze", selection=result, brief=EXAMPLES / "analysis.json",
-                          disclosures=EXAMPLES / "disclosures.json")
+        path = self.write("analyze", selection=result, brief=FIXTURES / "analysis.json",
+                          disclosures=FIXTURES / "disclosures.json")
         self.assertEqual(run_job(path), run_job(JOBS / "review.json"))
 
     def test_failures_are_diagnosable_deduplicated_and_do_not_block_recovery(self):
@@ -100,7 +101,7 @@ class PeriodicTest(unittest.TestCase):
         self.assertEqual((row["job"], row["stage"]), ("case.json", "data"))
         with self.assertRaisesRegex(ValueError, "失败摘要"):
             compare_records(row["id"], row["id"], self.directory)
-        raw.write_text((EXAMPLES / "backtest.json").read_text())
+        raw.write_text((FIXTURES / "backtest.json").read_text())
         run_job(self.file, directory=self.directory)
         self.assertEqual(list_records(self.directory)["total"], 2)
 
@@ -110,7 +111,7 @@ class PeriodicTest(unittest.TestCase):
                {"command": "screen", "plan": "-", "source": "online"},
                {"command": "screen", "source": "offline", "date_mode": "latest_close"},
                {"command": "analyze", "source": "online", "plan": EXAMPLES / "screen.json",
-                "brief": EXAMPLES / "analysis.json"},
+                "brief": FIXTURES / "analysis.json"},
                {"command": "validate", "source": "online", "plan": EXAMPLES / "screen.json",
                 "strategies": [], "train_end": "2025-01-17", "end": "2025-01-16"})
         with patch("equity_agent_lab.periodic.launchd.schedule") as controller:
@@ -126,8 +127,8 @@ class PeriodicTest(unittest.TestCase):
         with self.assertRaisesRegex(JobError, "data"):
             run_job(self.write("screen", plan=EXAMPLES / "screen.json", data=path))
         with self.assertRaisesRegex(JobError, "disclosures"):
-            run_job(self.write("analyze", plan=EXAMPLES / "screen.json", data=EXAMPLES / "research.json",
-                               brief=EXAMPLES / "analysis.json", disclosures=path))
+            run_job(self.write("analyze", plan=EXAMPLES / "screen.json", data=FIXTURES / "research.json",
+                               brief=FIXTURES / "analysis.json", disclosures=path))
 
     def test_calendar_cutoff_is_shanghai_1530_and_never_invents_sessions(self):
         friday, monday = date(2025, 1, 17), date(2025, 1, 20)
@@ -139,13 +140,13 @@ class PeriodicTest(unittest.TestCase):
             calendar.side_effect = None
             calendar.return_value = set()
             with self.assertRaisesRegex(JobError, "calendar"):
-                run_job(JOBS / "daily-screen.json")
+                run_job(EXAMPLES / "jobs/daily-screen.json")
 
     def test_rolling_screen_does_not_mutate_original_plan(self):
         original = (EXAMPLES / "screen.json").read_bytes()
         with patch("equity_agent_lab.periodic.runner.latest_close", return_value=date(2025, 1, 24)), \
                 patch("equity_agent_lab.periodic.runner.screen", return_value={"ranking": []}) as compute:
-            run_job(JOBS / "daily-screen.json")
+            run_job(EXAMPLES / "jobs/daily-screen.json")
         effective = compute.call_args.args[0]
         self.assertEqual((effective["history_start"], effective["as_of"]), ("2024-12-26", "2025-01-24"))
         self.assertEqual((EXAMPLES / "screen.json").read_bytes(), original)
@@ -161,7 +162,7 @@ class PeriodicTest(unittest.TestCase):
         self.assertEqual(compute.call_args.kwargs["end"], "2025-01-24")
 
     def test_rolling_follow_up_preserves_the_saved_selection(self):
-        bundle = read(EXAMPLES / "research.json")
+        bundle = read(FIXTURES / "research.json")
         for history in bundle["histories"].values():
             history["source"] = "tencent"
         selection = screen(read(EXAMPLES / "screen.json"), bundle)
@@ -177,7 +178,7 @@ class PeriodicTest(unittest.TestCase):
         self.assertEqual(brief["period"], "2026-09-30")
 
     def test_online_backtest_and_price_summary_use_m1_and_preserve_gaps(self):
-        history = read(EXAMPLES / "backtest.json")
+        history = read(FIXTURES / "backtest.json")
         options = dict(symbol=history["symbol"], start="2025-01-06", source="online", date_mode="latest_close")
         with patch("equity_agent_lab.periodic.runner.latest_close", return_value=date(2025, 1, 17)), \
                 patch.object(market, "get_history", return_value=history) as fetch:

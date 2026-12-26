@@ -22,7 +22,7 @@
 打开仓库根目录，选择支持项目指令和 Skill 的 [Standard 预设](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/bundle/web-app/presets/standard.patch.yml)。DSH 通过[项目 Skill 发现规则](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/subsystems/skills.md)查找 `.agents/skills/` 和 `.dsh/skills/`。发现 Skill 后，模型再按任务选择加载。
 
 - **Desktop 普通会话**使用桌面端所选预设。项目名只标识工作区，无法据此判断当前会话用了哪个 Loop、Hook 或工具。打开目录不会自动执行仓库里的 Python 预设构造函数。
-- **工作台研究会话**由 FastAPI 启动 DSH，按会话注入所选的 `eal-*` 角色（旧会话保留 `equity-research`）、Skill 目录、权限 Hook 和 `equity-lab` 研究 MCP 服务。模型测试与投研评审使用隔离预设，不注入研究工具。
+- **工作台研究会话**由 FastAPI 管理。自动会话由投研助手调度六个专业子 Agent，固定会话保留原角色。执行研究时，后端为主答和协作者分别注入对应的 `eal-*` 预设、Skill 目录、权限 Hook 和 `equity-lab` 研究 MCP 服务。规划、明确禁止工具的普通问答、模型测试与投研评审使用隔离预设。
 - **Desktop 操作同一会话**需要按[桌面控制说明](../README.md#dsh-运行时和可选桌面扩展)启用独立的控制服务，再从工作台移交。控制工具负责转发，研究仍由工作台后端执行。只想日常使用工作台时无需打开 Desktop。
 
 ### 会话、对话轮次与热重载
@@ -36,7 +36,7 @@
 | 工作台所用 Profile 的补丁 | 下次启动子进程重新合成配置，项目生成的补丁后应用。当前轮次不切换配置，续聊仍受会话恢复规则约束 |
 | 工作台 Python 预设、路由或环境变量 | 更新后重启工作台后端。涉及插件组合或 Loop 时，用新会话验证，再单独验证旧会话恢复 |
 
-[工作台预设](../equity_agent_lab/workbench/preset.py)关闭配置和 Skill 热重载。普通研究对话由[进程池](../equity_agent_lab/workbench/runtime_pool.py)按会话复用 DSH 和 MCP。重启和回收后通过 session/resume 恢复。评审和连通测试均使用隔离短进程。修改宿主配置后重启后端再验证新会话。
+[工作台预设](../equity_agent_lab/workbench/preset.py)关闭配置和 Skill 热重载。同一个工作台会话中，各主答角色可以分别拥有一个 DSH 会话。[进程池](../equity_agent_lab/workbench/runtime_pool.py)按 DSH 会话复用进程和 MCP 连接。进程回收后可通过 `session/resume` 恢复该角色的会话。需要模型规划时使用隔离短进程，禁用工具的普通问答、评审与连通测试也分别隔离。修改宿主配置后重启后端再验证新会话。
 
 在隔离目录中用 `--dump-config` 核对过配置合成。单独把 `cordis.patch.yml` 放在仓库根目录、项目 `.dsh/` 或 `agents/`，均未改变本版 `sdk-preset`。生效的用户层位于 `$DSH_HOME/profiles/sdk-preset/cordis.patch.yml`。配置合成只能验证声明，不能证明自定义插件能执行或恢复会话。当前工作台也会拒绝额外的 `EAL_DSH_PATCH`。
 
@@ -54,7 +54,12 @@
 flowchart TB
     web["工作台 · 研究对话"] --> run["任务目标、进度与预算"]
     desk["Desktop · 可选接管"] -->|已移交会话| run
-    run --> loop
+    run --> assistant["投研助手 · 主 Agent"]
+    assistant -->|常规问答或汇总| answer["本轮主答"]
+    assistant -->|按需分派| specialists["六个专业子 Agent · 每轮最多三位"]
+    specialists -->|专项主答或独立摘要| answer
+    answer -->|按主答角色恢复会话| loop
+    answer -->|明确禁用工具的普通问答| isolated["隔离请求 · 角色说明与问答摘录"]
     subgraph dsh["DSH · 研究预设"]
       loop["Loop · 控制执行步骤"] <--> llm["模型 · 判断与解释"]
       skill["Skill · 方法与证据要求"] --> llm
@@ -62,12 +67,12 @@ flowchart TB
     end
     hook --> mcp["研究 MCP 服务"]
     mcp --> read["取数、校验、计算、回测"]
-    run --> draft["研究与策略草稿"]
+    llm --> draft["研究与策略草稿"]
     read --> draft
     draft --> gate{"工作台预览与核对"}
     gate -->|确认所选内容| save["业务服务 · 版本校验与保存"]
     gate -->|退回| revise["修订草稿和未决问题"]
-    save --> home["投研首页 · 来源与复核进度"]
+    save --> home["投研首页 · 个股、策略与事件日历"]
     save -->|单独授权| task["评审、追踪、模拟或定时任务"]
     cli["CLI · 脚本复算"] --> read
     classDef entry fill:#e4f3ee,stroke:#468775,color:#173e37
@@ -75,7 +80,7 @@ flowchart TB
     classDef business fill:#e9f3fd,stroke:#6a92b8,color:#224965
     classDef action fill:#fdf2dd,stroke:#b88432,color:#684313
     class web,desk,run,cli,home entry
-    class llm,loop,skill,hook runtime
+    class assistant,specialists,answer,llm,loop,skill,hook,isolated runtime
     class mcp,read,draft,save business
     class gate,revise,task action
     style dsh fill:#fafaff,stroke:#afb3d2,color:#353a67
@@ -92,7 +97,7 @@ flowchart TB
 3. **分开形成研究与实验结果。** 股票研究整理公司判断、正反证据、失效条件、产业链和复核事项。策略研究预先固定参数、成本、基准和样本外区间。Python 返回可复算摘要。后见信息不得回填为历史决策依据。
 4. **集中预览。** 展示报告、投资论点、事件、候选池与策略定义的依赖关系。组合实验仍在实验室单独确认。用户可逐项勾选、修改或退回。未确认的项不进入正式档案。依赖项被修改或剔除时，重新核对受影响的内容。
 5. **单独处理高影响动作。** 发起多角色评审前展示材料、模型、调用次数上限和可能的费用。启用模拟、持续跟踪及调度分别确认。评审结果与用户最终决定分开保存，不自动交易。
-6. **回到首页。** 按来源版本展示已保存成果与复核进度。首页汇总个股和策略榜单、事件与研究记录，不发起模型请求。模型输出不能替用户确认投资判断。跨日、数据变更或网络中断后先核对状态，避免重复写入和重复计费。
+6. **回到首页。** 按来源版本展示已保存成果与复核进度。首页汇总个股榜、策略榜和事件日历，不发起模型请求。模型输出不能替用户确认投资判断。跨日、数据变更或网络中断后先核对状态，避免重复写入和重复计费。
 
 ### 插件与工具边界
 
@@ -109,27 +114,27 @@ flowchart TB
 
 ### 可分发的项目配置
 
-新电脑通过仓库获得八个独立 Skill 和七个 Agent 定义，工作台单独初始化运行目录。加载方式见[现在怎样加载 Agent](#现在怎样加载-agent)。
+新电脑通过仓库获得八个独立 Skill、一个主 Agent 和六个专业子 Agent 的定义，工作台单独初始化运行目录。加载方式见[现在怎样加载 Agent](#现在怎样加载-agent)。
 
 ```text
 equity-agent-lab/
 ├── AGENTS.md                       项目工作约定
 ├── .agents/skills/                 两个项目 Skill 和六个独立的 investing-* Skill
 ├── agents/                         每个角色有 preset.yml 和 prompt.md
-│   ├── investment-assistant/        默认对话入口，投研助手
-│   ├── equity-research/             个股研究
-│   ├── strategy-research/           策略研究
+│   ├── investment-assistant/        投研助手（主 Agent）
 │   ├── financial-analysis/          财务分析
-│   ├── industry-research/           行业研究
-│   ├── valuation/                   估值
-│   └── risk-review/                 风险评审
+│   ├── industry-research/           行业分析
+│   ├── risk-review/                 风险分析
+│   ├── equity-research/             个股分析
+│   ├── valuation/                   估值分析
+│   └── strategy-research/           策略分析
 ├── integrations/dsh/               适配代码和可选预设包 equity-presets/
 └── data/dsh-home/                  工作台本机运行目录，Git 忽略
     ├── profiles/sdk-preset/         DSH 初始化的运行配置和插件依赖
     └── sessions/                    DSH 会话状态
 ```
 
-根目录的 `AGENTS.md` 给出工作约定，`.agents/skills/` 提供可独立调用的方法与资源。M26 的工作台加载器按 `agents/*/preset.yml` 发现角色，校验唯一 ID、提示词、工具权限和子 Agent 引用，再向 DSH 注册。角色清单直接来自目录。旧论点的五角色评审由[评审服务](../equity_agent_lab/workbench/reviews.py)依次发起独立调用。新工作台的[文档评审](../equity_agent_lab/workbench/opinions.py)按同一份报告、同一研究型号发起五次隔离调用，前四方互不读取意见，风控汇总。每步核对原文引用并记录进度。只有规则可执行时才在同一事务中保存观点及日历事件。[观点复核](../equity_agent_lab/workbench/verdict.py)按证据时点判断，与模型分离。
+根目录的 `AGENTS.md` 给出工作约定，`.agents/skills/` 提供可独立调用的方法与资源。M26 的工作台加载器按 `agents/*/preset.yml` 发现角色，校验唯一 ID、提示词、工具权限和子 Agent 引用，再向 DSH 注册。快捷入口、计划预览和桌面预设共用角色定义中的 `label`。投研助手是唯一的主 Agent，排在首位，六个专业子 Agent 按它的 `children` 顺序排列。显示名调整不改变角色 ID 或工具权限。旧论点的五角色评审由[评审服务](../equity_agent_lab/workbench/reviews.py)依次发起独立调用。新工作台的[文档评审](../equity_agent_lab/workbench/opinions.py)按同一份报告、同一研究型号发起五次隔离调用，前四方互不读取意见，风控汇总。每步核对原文引用并记录进度。只有规则可执行时才在同一事务中保存观点及日历事件。[观点复核](../equity_agent_lab/workbench/verdict.py)按证据时点判断，与模型分离。
 
 `integrations/` 集中放置外部系统适配代码。当前 [desktop-gpt.mjs](../integrations/dsh/desktop-gpt.mjs) 解析允许的桌面凭据引用，[research-policy.mjs](../integrations/dsh/research-policy.mjs) 校验研究工具和权限。两者由工作台加载。可复用的代码随仓库发布，凭据由各自宿主管理。
 
@@ -144,9 +149,25 @@ DSH 的[预设注册表](https://github.com/deepseek-ai/deepseek-harness/blob/ma
 
 | 目标 | 操作 | 验收方式 |
 | --- | --- | --- |
-| 在工作台新建研究对话（M26） | 默认进入投研助手，也可在首条消息前选择允许直接使用的角色，如个股研究或策略研究 | 对照会话绑定的预设 ID、提示词和实际可用工具，确认角色权限生效 |
+| 在工作台新建研究对话（M26） | 投研助手默认自动分派，点击「投研助手」恢复自动模式。其余六个入口可指定本轮专业主答，高级设置允许调整型号 | 对照计划预览和任务进度，确认模型用途只选择型号、专业偏好仅对本轮生效，后续追问可切换角色 |
 | 在 Desktop 新建独立任务（M26，可选） | 项目将共享定义打包为可安装的 DSH 插件，用户在桌面端[安装并启用](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/client/ui-plugin-manager/README.zh.md)后打开仓库根目录。在新任务首条消息前用模式选择器选择已注册的预设 | 在[设置 → Agent 预设 → 自定义](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/client/ui-agent-preset/README.zh.md)核对配置。验证首轮后预设绑定、换角色新建任务，以及插件未启用时的行为。保留用户原有默认预设 |
 | 用 Desktop 继续工作台已有会话（已有控制入口） | 按[桌面控制说明](../README.md#dsh-运行时和可选桌面扩展)接入控制 MCP，在工作台选择“交给桌面端” | 继续同一会话，由工作台执行研究工具。核对会话归属和历史，避免两个入口重复执行 |
+
+### 分派和协作怎样运行
+
+[投研助手](../equity_agent_lab/workbench/dispatch.py) 是工作台自动会话的主 Agent，使用 [investment-assistant](../agents/investment-assistant/) 的角色定义。模型用途决定默认型号，`preferred_agent` 可指定本轮专业主答。投研助手本身从不充当协作者。
+
+1. **预览。** 本地规则根据草稿和快捷偏好给出预计主答与协作者。此时不提交模型请求。发送后「任务进度」显示实际分工。
+2. **分派。** 常规问题由投研助手直接答复，明确的单项任务通常直达对应专业角色。纯行情和策略规则草稿使用限定流程。需要判断模糊意图或跨专业分工时，隔离请求加载投研助手提示词、本轮问题、关联材料类型、可选角色、指定偏好和最近一次成功问答的摘录。模型只能从投研助手及其 `children` 中选择角色，不能通过计划追加工具参数或子任务指令。计划无效或超时时，界面提示并改用本地匹配结果。
+3. **协作。** 多专业请求默认由投研助手汇总，最多三位专家分别核对。若已指定专业主答，则该专家负责汇总，另可请最多两位协作者。各协作者按顺序独立读取问题、关联资料与问答摘录，并在各自的权限内执行。主答从每位协作者接收最多 1,600 字符的摘要，缺失或截断均有标记。证据卡保留在本轮事件中，只有主答正文可用于报告草稿。
+4. **用量。** 每轮合计最多 12 次模型调用、24 次工具调用。每个协作者最多 4 次模型调用、6 次工具调用，至少留一次模型调用给主答。后端按各执行器最后的累计快照汇总用量，避免重复统计同一次调用的用量。协作者失败时主答说明缺口，用户停止时取消后续步骤。
+
+### 如何延续多轮上下文
+
+- 常规主答成功后，工作台按角色保存 DSH 会话编号和上次主答的轮次。连续追问同一角色时直接恢复。若从财务分析切到风险分析再回到财务分析，恢复财务分析的 DSH 会话，只补入此后缺失且仍可用的成功问答摘录。协作角色的临时执行不更新自己的主答会话。
+- 摘录选取本工作台会话首次成功问答和最近四次成功问答，重叠的只取一次。问题最多 240 个字符，回答最多 320 个字符，长文本保留首尾。只取最后一次工具或证据事件后的回答内容，排除失败、取消、工具返回和证据原文。摘录来自后端内存，重启后无法跨角色补回旧摘录。关键依据应保存在研究文档或用关联材料明确提供。
+- 普通问答若明确要求“不调用工具”，工作台使用隔离请求向对应角色提供提示词和有限的对话摘录。无须分工时只调用一次模型。该请求不恢复或覆盖主答角色的 DSH 会话编号，也不保存新的续聊编号。
+- 已有固定角色会话继续固定。旧自动会话仅有一个 DSH 续聊编号时，只有与原主答相符的角色可以恢复它。详见[工作台如何匹配 Agent](../README.md#工作台如何匹配-agent)。
 
 ## 交付顺序与验收
 

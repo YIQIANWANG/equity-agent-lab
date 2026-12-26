@@ -57,6 +57,11 @@ def select(plan, factors, inputs):
         else:
             ranked.append((code, values))
 
+    # Even excluded members affect selection. Validate before publishing any ranking.
+    feeds = {meta[key] for meta in evidence.values() for key in ("source", "report_source") if key in meta}
+    if "synthetic" in feeds and len(feeds) > 1:
+        raise ValueError("选股行情与财报不能混用合成数据与真实数据")
+
     # Input order is canonical symbol order. Stable sorts preserve it on exact ties.
     for rule in reversed(plan["rank_by"]):
         ranked.sort(key=lambda pair: pair[1][rule["factor"]], reverse=rule["order"] == "desc")

@@ -140,7 +140,7 @@ export function StrategyEditor({ initial, items, version, saving, save, cancel }
     catch (err) { fail(err instanceof TypeError ? '连接中断，请刷新后核对已保存版本。' : (err as Error).message) }
   }}>
     <fieldset disabled={saving} className="strategy-editor">
-      <h2>{version === 1 ? '新建策略' : '从 v' + initial.version + ' 创建版本'} · v{version}</h2>
+      <h2>{version === 1 ? '新建日线策略' : '从 v' + initial.version + ' 创建版本'} · v{version}</h2>
       <label>策略名称<input name="name" required readOnly={version > 1}
         defaultValue={version === 1 ? '' : initial.name} maxLength={64} /></label>
       <p>以 {initial.name} · v{initial.version} 为起点。选择「从版本复用」只会替换草稿中这一项的参数。留空可停用可选条件。</p>
@@ -150,10 +150,10 @@ export function StrategyEditor({ initial, items, version, saving, save, cancel }
           {Object.entries(indices).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
         </select></label>
         <Numeric name="above_sma" label="指数均线天数" value={s.market?.above_sma} min={2} />
-        <small>指数收盘严格高于含当日的均线时才允许入场。合成样本仅支持沪深 300。</small>
+        <small>指数收盘严格高于含当日的均线时才允许入场。</small>
       </>}</ComponentFields>
       <ComponentFields {...sources} name="股票池">{s => <>
-        <label>名单来源<input name="source" maxLength={64} defaultValue={s.universe?.source} placeholder="如 demo-v1" /></label>
+        <label>名单来源<input name="source" maxLength={64} defaultValue={s.universe?.source} placeholder="如历史成分名单及版本" /></label>
         <label>名单可得日<input type="date" name="known_on" defaultValue={s.universe?.known_on} /></label>
         <label className="wide">股票代码<textarea name="symbols" rows={2} defaultValue={s.universe?.symbols?.join('，')}
           placeholder="如 600036.SH，000001.SZ。用逗号、空格或换行分隔。" /></label>
@@ -202,8 +202,8 @@ export function StrategyEditor({ initial, items, version, saving, save, cancel }
       <p>{priority}</p>
       {error && <p role="alert">{error}</p>}
       <div className="bar">
-        <button type="button" onClick={cancel}>取消</button>
-        <button className="primary">保存版本</button>
+        <button type="button" className="line" onClick={cancel}>取消</button>
+        <button className="primary">{saving ? '正在保存…' : '保存版本'}</button>
       </div>
     </fieldset>
   </form>

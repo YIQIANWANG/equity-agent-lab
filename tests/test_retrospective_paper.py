@@ -30,7 +30,8 @@ class RetrospectivePaper(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.db = store.Store(temp.name)
-        self.history = read_json(Path(__file__).resolve().parents[1] / "examples/backtest.json", float)
+        self.history = read_json(Path(__file__).resolve().parents[1] / "tests/fixtures/backtest.json", float)
+        self.history["source"] = "tencent"
         self.rows = self.history["data"]
         self.dates = [row["date"] for row in self.rows]
         self.started, self.at = clock(6, 10), clock(20)
@@ -59,7 +60,7 @@ class RetrospectivePaper(unittest.TestCase):
 
     def summary(self, dates=None, **changes):
         args = dict(key=self.key, symbol=SYMBOL, started=self.started, now=self.at,
-                    dates=self.dates if dates is None else dates, synthetic=True)
+                    dates=self.dates if dates is None else dates)
         return summarize(self.db, **{**args, **changes})
 
     def test_cutoff_pending_and_fingerprint_are_independent_of_future_fills(self):
@@ -127,7 +128,7 @@ class RetrospectivePaper(unittest.TestCase):
         self.assertEqual(options(self.db, SYMBOL, self.started, clock(7, 15, 29)), [])
         self.assertEqual(options(self.db, SYMBOL, clock(6, 7), self.at), [])
         self.assertEqual(options(self.db, "000001.SZ", self.started, self.at), [])
-        for changes in (dict(synthetic=False), dict(dates=self.dates[:1]), dict(started=clock(6, 7)),
+        for changes in (dict(dates=self.dates[:1]), dict(started=clock(6, 7)),
                         dict(symbol="000001.SZ"), dict(now=clock(7, 15, 29)), dict(key="0" * 64),
                         dict(started=self.started.replace(tzinfo=None)), dict(now=None)):
             with self.subTest(changes=changes), self.assertRaises(ValueError):
@@ -141,7 +142,7 @@ class RetrospectivePaper(unittest.TestCase):
         rev = settled["rev"]
         for field, value in (("curve", settled["curve"][:2] + settled["curve"][3:]),
                              ("orders", settled["orders"][1:]), ("orders", settled["orders"][::-1]),
-                             ("strategy_sha256", "0" * 64), ("source", "tencent"),
+                             ("strategy_sha256", "0" * 64), ("source", "synthetic"),
                              ("activated_at", clock(6, 11).isoformat())):
             rev = self.db.put("paper", self.key, dict(settled, **{field: value}), rev)["rev"]
             with self.subTest(field=field), self.assertRaises(ValueError):

@@ -1,30 +1,28 @@
 """Explicitly locked strategy experiments, with one saved holdout per lock."""
 from datetime import datetime
 from threading import Lock
-from typing import Literal, Optional
+from typing import Literal
 from weakref import WeakValueDictionary
 
 from pydantic import Field, StrictBool
 
 from ..backtest.data import fingerprint
-from ..providers import read_json
 from ..research import lab
 from . import store as records
 from .reports import check_research_text
 from .store import Conflict
 from .strategies import _public as public_strategy
 from .theses import Day, Input, Key
-from .validation import SAMPLES
 
 
 class Draft(Input):
-    source: Literal["sample", "online"]
+    source: Literal["online"]
     strategies: list[Key] = Field(min_length=1, max_length=12)
     train_end: Day
     end: Day
     benchmark: str
     extra_bps: int = Field(ge=1, le=500)
-    plan: Optional[dict] = None
+    plan: dict
 
 
 class Confirmation(Draft):
@@ -36,10 +34,6 @@ class Run(Input):
     authorized: StrictBool
 
 
-def _data(source):
-    return read_json(SAMPLES / "research.json") if source == "sample" else None
-
-
 def _check_source(config):
     universe = config.get("universe")
     if isinstance(universe, dict) and isinstance(universe.get("source"), str):
@@ -47,14 +41,7 @@ def _check_source(config):
 
 
 def _preview(store, body, at):
-    if body.source == "sample":
-        if "plan" in body.model_fields_set or body.benchmark != "000300.SH":
-            raise ValueError("合成实验使用示例选股计划和沪深 300 指数")
-        plan = read_json(SAMPLES / "screen.json", float)
-    else:
-        if body.plan is None:
-            raise ValueError("在线实验需要历史选股计划")
-        plan = body.plan
+    plan = body.plan
     _check_source(plan)
     candidates = []
     for key in body.strategies:
@@ -68,7 +55,7 @@ def _preview(store, body, at):
         candidates.append(spec)
     config = dict(source=body.source, strategies=candidates, plan=plan, benchmark=body.benchmark,
                   train_end=body.train_end, end=body.end, extra_bps=body.extra_bps)
-    return lab.preflight(config, data=_data(body.source))
+    return lab.preflight(config)
 
 
 def _record(preview, locked_at, stamp, result):
@@ -125,7 +112,7 @@ def _execute(store, key):
     preview = {k: v for k, v in detail.items() if k not in ("updated", "result")}
     earliest = max(datetime.fromisoformat(records.now()), datetime.fromisoformat(detail["updated"]))
     try:
-        result = lab.run(preview, data=_data(preview["config"]["source"]))
+        result = lab.run(preview)
     except lab.DriftError as exc:
         raise Conflict(str(exc)) from None
 
@@ -148,8 +135,7 @@ def lab_context(store, key):
     summary["as_of"] = config["plan"]["as_of"]
     for field in ("train_start", "test_start", "train_sessions", "test_sessions", "result"):
         summary[field] = detail[field]
-    title = "合成实验" if config["source"] == "sample" else "策略实验"
-    return f'{title} · {key[:8]} · {config["end"]}', summary
+    return f'策略实验 · {key[:8]} · {config["end"]}', summary
 
 
 def register(app, store):

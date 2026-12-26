@@ -1,0 +1,12 @@
+.strategy-tabs {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px;
+  margin-bottom: 20px; padding: 4px; background: #eaf1f0; border-radius: 12px;
+}
+.strategy-tabs button {
+  min-height: 42px; padding: 8px; color: #50676a; font-size: 15px; font-weight: 600;
+}
+.strategy-tabs button:hover { color: var(--teal); }
+.strategy-tabs button[aria-pressed=true] {
+  color: var(--teal); background: white; box-shadow: 0 1px 4px #173f3a1c;
+}
+.strategy-tabs .lucide { width: 18px; height: 18px; }

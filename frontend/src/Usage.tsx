@@ -6,6 +6,8 @@ import './usage.css'
 
 const states = { done: '完成', failed: '失败', unknown: '未知' }
 export const count = (value?: number | null) => value == null ? '—' : value.toLocaleString('zh-CN')
+export const dollars = (value: number) => value > 0 && value < 0.000001 ? '<0.000001'
+  : value.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 6 })
 export const rate = (value?: number | null) => value == null ? '—' : value.toFixed(2) + '%'
 
 function source(value: number | null, inferred?: boolean) {

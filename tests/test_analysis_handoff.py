@@ -32,7 +32,7 @@ class AnalysisHandoffTest(unittest.TestCase):
         offline.start()
         self.addCleanup(offline.stop)
         self.plan = load("examples/screen.json")
-        self.bundle = load("examples/research.json")
+        self.bundle = load("tests/fixtures/research.json")
         self.record = screen(self.plan, self.bundle)
 
     def test_live_and_saved_screen_and_holdout_match(self):

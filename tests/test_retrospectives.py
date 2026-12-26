@@ -15,7 +15,7 @@ from equity_agent_lab.workbench import context, models, paper, store
 from equity_agent_lab.workbench.retrospectives import _key
 
 BASE = "retrospectives"
-SAMPLES = Path(__file__).resolve().parents[1] / "examples"
+SAMPLES = Path(__file__).resolve().parent / "fixtures"
 
 
 class Retrospectives(ServiceCase):
@@ -35,6 +35,8 @@ class Retrospectives(ServiceCase):
         super().setUp()
         self.stock = json.loads((SAMPLES / "backtest.json").read_text())
         self.index = json.loads((SAMPLES / "component-index.json").read_text())
+        self.stock["source"] = "tencent"
+        self.index["source"] = "csindex"
         days = {date.fromisoformat(r["date"]) for r in self.stock["data"]}
         self.calendar = self.mock(market, "trading_days", return_value=days)
         self.history = self.mock(market, "get_history", return_value=self.stock)
@@ -97,6 +99,22 @@ class Retrospectives(ServiceCase):
             time.sleep(.01)
         return self.post(path + "/confirm", decision="defer", note=note, authorized=True, digest=item["digest"])
 
+    def test_calendar_completion_is_version_specific_and_visible_only_after_saving(self):
+        def completion(query=""):
+            return {t["id"]: t["retrospective_id"] for t in self.get("events" + query)["theses"]}
+
+        revised = self.post("theses", **dict(self.thesis, previous_id=self.key, title="修订判断"))["id"]
+        unseen = {self.key: None, revised: None}
+        self.assertEqual(completion(), unseen)
+        self.at("2025-01-18T00:00")
+        saved = self.post(BASE, **self.body())
+        self.assertEqual(completion(), {self.key: saved["id"], revised: None})
+        self.assertEqual(completion("?as_of=2025-01-17"), unseen)
+        self.assertEqual(completion("?as_of=2025-01-18"), completion())
+        self.assertEqual(self.get("calendar")["items"][0]["status"], "late")
+        self.at("2025-01-17T23:59:59")
+        self.assertEqual(completion(), unseen)
+
     def test_draft_filters_postdated_backfills_plans_and_different_versions(self):
         revised = self.post("theses", **dict(self.thesis, previous_id=self.key, title="修订判断"))
 
@@ -141,6 +159,11 @@ class Retrospectives(ServiceCase):
         self.assertEqual(self.get(BASE)["items"], [])
         self.get(BASE + "/" + saved["id"], 409)
         self.post("sessions", 409, title="未来", context=dict(kind="retrospective", id=saved["id"]))
+
+    def test_rejects_test_prices_even_when_both_providers_agree(self):
+        self.stock["source"] = self.index["source"] = "synthetic"
+        self.preview(expected=400)
+        self.assertEqual(self.store.all(BASE), [])
 
     def test_price_and_paper_recomputed_once_then_reopened_offline(self):
         account = paper.advance(self.store, self.account["id"], now=self.at("2025-01-17T16:00"))
@@ -277,3 +300,28 @@ class Retrospectives(ServiceCase):
         self.assertCountEqual([r.status_code for r in replies], [200] * 4 + [409] * 4)
         self.assertEqual(len(self.store.all(BASE)), 1)
         self.assertEqual({r.json()["id"] for r in replies if r.status_code == 200}, {_key(self.key)})
+
+    def test_hidden_sample_does_not_block_review_of_the_same_thesis(self):
+        key = _key(self.key)
+        old = self.store.put(BASE, key, dict(thesis_id=self.key, performance={"synthetic": True}))
+        ref = dict(kind="retrospective", id=key)
+        self.store.put("sessions", "old", dict(title="样本讨论", context=ref))
+        body = self.body()
+        saved = self.post(BASE, **body)
+        self.assertEqual(self.post(BASE, **body), saved)
+        self.post(BASE, expected=409, **dict(body, lesson="不同的判断"))
+        self.assertEqual([row["id"] for row in self.store.all(BASE)], [key])
+        with self.assertRaisesRegex(ValueError, "旧样本复盘"):
+            context.prompt(self.store, ref, "继续")
+
+        async def answer(*args):
+            return None
+
+        self.app.state.chat.run = answer
+        self.post("sessions/old/turns", 400, message="继续", request_id="retry")
+        self.assertIsNone(self.store.latest_turn("old"))
+        current = self.post("sessions", title="新讨论", context=ref)
+        self.assertIn("复核", context.prompt(self.store, current["context"], "复核"))
+        with self.store.connection() as conn:
+            saved, = conn.execute("SELECT body FROM records WHERE kind='legacy-sample:retrospectives' AND id=?", (key,))
+        self.assertEqual(json.loads(saved[0]), old)

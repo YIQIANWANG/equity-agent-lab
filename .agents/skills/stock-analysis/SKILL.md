@@ -13,12 +13,14 @@ description: 研究具体股票或策略筛出的候选公司，通过 analyze �
 
 候选来自 `screen` 或 `validate` 时，使用 README 的“候选股票联合研究”流程。直接传入完整结果或其留档，核对选股日、规则、名单和指纹。不要从样本外盈亏反推当时应研究的标的。涉及重新选股或样本外检验时使用 `strategy-research`。
 
+在工作台中按可用权限查询真实资料，缺少行情或披露证据时说明缺口。命令行联合研究需将 `PLAN` 和 `BRIEF` 分别指向核对过的选股计划和研究配置。
+
 ```sh
-python3 -B -m equity_agent_lab screen --plan examples/screen.json --stdin < examples/research.json |
-  python3 -B -m equity_agent_lab analyze --selection - --brief examples/analysis.json --data examples/disclosures.json
+python3 -B -m equity_agent_lab screen --plan "$PLAN" --online |
+  python3 -B -m equity_agent_lab analyze --selection - --brief "$BRIEF" --online
 ```
 
-以上命令只验算合成样本。真实任务用实际选股结果、经核对的研究配置和 `--online`，或用 `--data` 传入匹配的离线资料。复核以下内容。
+复核以下内容。
 
 1. 明确报告期、公告起点和研究日。默认用选股日，之后跟踪须另列新日期。程序按研究日前一自然日截止。缺历史版本时保留缺口，不用后来修订的数字解释当时的判断。
 2. 逐只核对 `companies` 的 `status`、`conflicts` 和 `gaps`。将 `financials.evidence` 对照正式报表和附注，检查累计口径、一次性项目及现金支持。用 `industry.evidence` 定位同业财报，核实分类来源和分母。不要把一两家公司的中位数当成行业整体。

@@ -10,7 +10,7 @@ from equity_agent_lab.providers import read_json
 from equity_agent_lab.research.attribution import compare
 
 
-SAMPLES = Path(__file__).resolve().parents[1] / "examples"
+SAMPLES = Path(__file__).resolve().parent / "fixtures"
 START = datetime(2025, 1, 6, 6, 59, 59, 999999, tzinfo=timezone.utc)
 DUE = date(2025, 1, 17)
 NOW = datetime(2025, 1, 17, 7, 30, tzinfo=timezone.utc)

@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 from equity_agent_lab import market
 from equity_agent_lab.backtest import run_backtest
+from equity_agent_lab.backtest.data import fingerprint
 from equity_agent_lab.workbench.paper import activate, advance
 from equity_agent_lab.workbench.store import Conflict, Store
 from equity_agent_lab.workbench.strategies import strategies
@@ -28,7 +29,8 @@ class PaperTests(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.store = Store(temp.name)
         self.one, self.three = strategies(self.store)
-        self.data = json.loads((ROOT / "examples/backtest.json").read_text(encoding="utf-8"))
+        self.data = json.loads((ROOT / "tests/fixtures/backtest.json").read_text(encoding="utf-8"))
+        self.data["source"] = "tencent"
         self.sessions = {date.fromisoformat(d["date"]) for d in self.data["data"]}
         self.calendar = self.mock(market, "trading_days",
                                   lambda a, b: {d for d in self.sessions if a <= d <= b})
@@ -48,6 +50,68 @@ class PaperTests(unittest.TestCase):
 
     def open_account(self, now=None):
         return activate(self.store, self.one["id"], "sh600001", now=now or clock(6, 10))
+
+    def test_hidden_sample_cannot_reserve_a_live_account_key(self):
+        key = fingerprint(["paper", self.one["id"], "600001.SH"])
+        old = self.store.put("paper", key, dict(source="synthetic", symbol="600001.SH",
+                                                strategy_id=self.one["id"], cash=13))
+        self.assertIsNone(self.store.find("paper", key))
+        with self.store.atomic(dry_run=True) as tx:
+            activate(tx, self.one["id"], "600001", now=clock(6, 10))
+        self.assertEqual(self.store.all("paper"), [])
+
+        gate = Barrier(4)
+
+        def register(_):
+            gate.wait(timeout=5)
+            try:
+                return self.open_account()
+            except Conflict:
+                return None
+
+        with ThreadPoolExecutor(4) as workers:
+            winner, = filter(None, workers.map(register, range(4)))
+        self.assertEqual(self.store.all("paper"), [winner])
+        self.assertEqual((winner["id"], winner["rev"], winner["cash"]), (key, 1, self.one["initial_cash"]))
+        with self.assertRaises(Conflict):
+            self.open_account()
+        with self.store.connection() as conn:
+            saved, = conn.execute("SELECT body FROM records WHERE kind='legacy-sample:paper' AND id=?", (key,))
+        self.assertEqual(json.loads(saved[0]), old)
+
+    def test_failed_replacement_preserves_sample_inside_a_caught_transaction(self):
+        key = fingerprint(["paper", self.one["id"], "600001.SH"])
+        old = self.store.put("paper", key, dict(source="synthetic"))
+        with self.store.atomic() as tx:
+            # Fail only the second insert, after the hidden account was moved.
+            with tx.connection() as conn:
+                conn.execute("""CREATE TEMP TRIGGER refuse BEFORE INSERT ON records
+                    WHEN NEW.kind='paper' AND EXISTS(
+                        SELECT 1 FROM records WHERE kind='legacy-sample:paper' AND id=NEW.id)
+                    BEGIN SELECT RAISE(IGNORE); END""")
+            with self.assertRaises(Conflict):
+                activate(tx, self.one["id"], "600001", now=clock(6, 10))
+        with self.store.connection() as conn:
+            row, = conn.execute("SELECT kind,body FROM records WHERE id=?", (key,))
+        self.assertEqual((row[0], json.loads(row[1])), ("paper", old))
+
+    def test_archive_slot_and_unrelated_hidden_rows_are_never_overwritten(self):
+        key = fingerprint(["paper", self.one["id"], "600001.SH"])
+        sample = dict(source="synthetic")
+        self.store.put("paper", key, sample)
+        self.store.put("legacy-sample:paper", key, dict(sample, cash=9))
+        self.store.put("lab", key, dict(preview={"config": {"source": "sample"}}))
+        self.store.put("pool_links", key, dict(kind="lab", synthetic=True, entry_id="a", target_id="b"))
+        with self.store.connection() as conn:
+            rows = conn.execute("SELECT * FROM records WHERE id=? ORDER BY kind", (key,)).fetchall()
+        with self.assertRaises(Conflict):
+            self.open_account()
+        with self.assertRaises(Conflict):
+            self.store.put("lab", key, dict(preview={"config": {"source": "online"}}))
+        with self.assertRaises(Conflict):
+            self.store.put("pool_links", key, dict(kind="lab", synthetic=False, entry_id="a", target_id="b"))
+        with self.store.connection() as conn:
+            self.assertEqual(conn.execute("SELECT * FROM records WHERE id=? ORDER BY kind", (key,)).fetchall(), rows)
 
     def test_registration_uses_the_shanghai_cutoff_and_a_unique_canonical_symbol(self):
         account = self.open_account(clock(6, 15, 29).astimezone(timezone.utc))
@@ -127,7 +191,7 @@ class PaperTests(unittest.TestCase):
     def test_empty_missing_or_invalid_input_never_partially_settles(self):
         original = self.open_account()
         key = original["id"]
-        for changes in ({"data": []}, {"missing_dates": ["2025-01-07"]},
+        for changes in ({"source": "synthetic"}, {"data": []}, {"missing_dates": ["2025-01-07"]},
                         {"data": self.data["data"][:1] + self.data["data"][2:]},
                         {"adjustment": "forward"}, {"symbol": "600002.SH"}):
             with self.subTest(fields=list(changes)), patch.dict(self.data, changes):

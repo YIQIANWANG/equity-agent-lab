@@ -1,7 +1,7 @@
 import { createRoot } from 'react-dom/client'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
-  Archive, ArchiveRestore, Trash2, ArrowLeftRight, ChevronRight, CircleAlert, MessageSquare, PanelLeft, Plus, RotateCw, X,
+  Archive, ArchiveRestore, History, Trash2, ArrowLeftRight, ChevronRight, CircleAlert, MessageSquare, PanelLeft, Plus, RotateCw, X,
 } from 'lucide-react'
 import { ChatView, Mark } from './Chat'
 import { Navigation, pages } from './Navigation'
@@ -26,6 +26,7 @@ import { Strategies } from './Strategies'
 import { useChat } from './useChat'
 import './style.css'
 import './workspace.css'
+import './select.css'
 
 const statuses = { loading: '连接中', ready: '本地服务已连接', reconnecting: '重新连接中', offline: '连接已断开' }
 const narrow = '(max-width: 760px)'
@@ -35,6 +36,8 @@ function App() {
   const { active, busy, connection, session, token } = chat
   const [sidebar, setSidebar] = useState(() => !matchMedia(narrow).matches)
   const [archived, setArchived] = useState(false)
+  const historyDialog = useRef<HTMLDialogElement>(null)
+  const [query, search] = useState('')
   const [hash, setHash] = useState(location.hash.slice(1))
   const record = hash.match(/^record\/([a-zA-Z0-9_-]{1,80})$/)?.[1]
   const watch = hash.match(/^watch\/([a-zA-Z0-9_.-]{1,80})(?:\/([0-9]+))?$/)
@@ -84,7 +87,9 @@ function App() {
   const parent = ({lab: 'validation', pools: 'watch', chains: 'reports', reviews: 'theses',
     retrospectives: 'theses'} as Record<string,string>)[page.hash] ?? page.hash
 
-  return <div className="workbench" onKeyDown={event => { if (event.key === 'Escape') setSidebar(false) }}>
+  return <div className="workbench" onKeyDown={event => {
+    if (event.key === 'Escape' && !(event.target as Element).closest('select')) setSidebar(false)
+  }}>
     {sidebar && <button aria-label="关闭侧栏" className="shade" onClick={() => setSidebar(false)} />}
     {sidebar && <aside className="side">
       <button className="brand" onClick={() => go('home')}><Mark />Equity Agent Lab</button>
@@ -122,10 +127,35 @@ function App() {
           onClick={() => setSidebar(!sidebar)}><PanelLeft /></button>
         <strong>{record ? '成果详情' : page.name}</strong>
         {session && inChat && <><ChevronRight className="separator" /><span className="title">{session.title}</span></>}
+        {inChat && <button className="history-open" aria-label="历史会话" title="历史会话"
+          onClick={() => { search(''); historyDialog.current?.showModal() }}><History /><span>历史会话</span></button>}
         {!inChat && approval && <button className="pending" onClick={() => go('chat')}>待审批</button>}
         <button title="查看模型与服务状态" className={'connection ' + connection} onClick={() => go('settings')}>
           <i />{statuses[connection]}</button>
       </header>
+      {inChat && <dialog ref={historyDialog} className="history-dialog" aria-label="历史会话"
+        onKeyDown={e => e.stopPropagation()}>
+        <div className="panel-title"><h2>历史会话</h2>
+          <button className="icon" aria-label="关闭历史会话" onClick={() => historyDialog.current?.close()}><X /></button>
+        </div>
+        <input type="search" aria-label="搜索会话" placeholder="搜索会话标题或关联材料" value={query}
+          onChange={e => search(e.target.value)} />
+        <div className="history-list">
+          {chat.sessions.filter(item => [item.title, item.context?.label].some(value =>
+            value?.toLowerCase().includes(query.trim().toLowerCase()))).map(item =>
+            <button key={item.id} disabled={busy || (item.archived && (!!item.active || item.owner !== 'web'))}
+              onClick={() => {
+                if (item.archived) void chat.changeStatus(item.id, 'restore')
+                else { historyDialog.current?.close(); choose(item.id) }
+              }}>
+              <MessageSquare /><span>{item.context?.label || item.title}
+                {item.context?.label && <small>{item.title}</small>}</span>
+              <span>{item.archived ? '已归档 · 恢复' : '打开'}</span>
+            </button>)}
+          <p>没有匹配的会话</p>
+        </div>
+        <p>服务重启后仍可查找会话和已保存的材料。聊天正文仅在本次服务运行期间可见。</p>
+      </dialog>}
       {inChat && session && chat.desktop && <div className="column handoff">
         <span role="status">{chat.observing ? '桌面端控制 · 工作台只读' : '工作台控制'}</span>
         <button className={chat.observing ? 'primary' : 'quiet'} disabled={busy || connection !== 'ready'}
@@ -163,8 +193,7 @@ function App() {
               : page.hash === 'lab' ? <Lab key={token} token={token} route={hash}
                   connected={connection === 'ready'} discuss={discuss} />
               : page.hash === 'strategies' ? <Strategies token={token} discuss={discuss} open={open} initialId={strategyId} />
-              : <Dashboard key={token} token={token} sessions={chat.sessions.length}
-                  connected={connection === 'ready'} discuss={discuss} />}
+              : <Dashboard key={token} token={token} />}
           </div>
         </div>}
     </main>

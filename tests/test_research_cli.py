@@ -15,7 +15,7 @@ from equity_agent_lab.__main__ import main
 
 ROOT = Path(__file__).resolve().parents[1]
 PLAN = ROOT / "examples/screen.json"
-BUNDLE = (ROOT / "examples/research.json").read_text(encoding="utf-8")
+BUNDLE = (ROOT / "tests/fixtures/research.json").read_text(encoding="utf-8")
 VALIDATION = (
     "--strategy", str(ROOT / "strategies/one-down.json"),
     "--strategy", str(ROOT / "strategies/three-down.json"),

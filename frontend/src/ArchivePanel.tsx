@@ -23,9 +23,9 @@ const choices = Object.keys(kinds) as Kind[]
 export function ArchiveLinks({ receipt }: { receipt: ArchiveReceipt }) {
   return <nav className="archive-links" aria-label="归档回执">
     <strong>已归档</strong>
-    {choices.map(kind => receipt.saved[kind] && <a key={kind}
+    {(['report', 'strategy'] as const).map(kind => receipt.saved[kind] && <a key={kind}
       href={'#' + kinds[kind][1] + '/' + encodeURIComponent(receipt.saved[kind])}>
-      查看{kinds[kind][0]}</a>)}
+      查看{kind === 'report' ? '研究文档' : kinds[kind][0]}</a>)}
   </nav>
 }
 
@@ -37,11 +37,9 @@ export function DraftActions(props: Access) {
   const receipt = task.archive ?? (saved?.task_id === task.id ? saved : undefined)
   if (receipt) return <div className="archive-actions">
     <ArchiveLinks receipt={receipt} />
-    {receipt.saved.thesis && (receipt.review_id
-      ? <a href={'#reviews/' + encodeURIComponent(receipt.review_id)}>查看评审</a>
-      : token && session.owner === 'web' && !readOnly &&
+    {receipt.saved.thesis && !receipt.review_id && token && session.owner === 'web' && !readOnly &&
         <TaskReview key={task.id + ':' + session.epoch} token={token} sessionId={session.id}
-          taskId={task.id} thesisId={receipt.saved.thesis} epoch={session.epoch} />)}
+          taskId={task.id} thesisId={receipt.saved.thesis} epoch={session.epoch} />}
     {receipt.saved.thesis && token && session.owner === 'web' && !readOnly &&
       <TaskFollowup key={'followup:' + task.id + ':' + session.epoch} token={token}
         sessionId={session.id} taskId={task.id} epoch={session.epoch} symbol={task.symbol} />}
@@ -51,6 +49,9 @@ export function DraftActions(props: Access) {
     ? task.draft : null
   const strategy = task.kind === 'strategy' ? task.strategy : null
   const draft = company ?? strategy
+  if (task.kind === 'strategy' && task.backtested != null) return <div className="draft-actions">
+    {task.backtested ? '已用真实行情回测，本次结果未保存。' : '未取得可核对的回测结果。'}
+  </div>
   if (!draft) return <div className="draft-actions">
     {task.kind === 'company' ? '草稿已过期或缺少有效证据，请核对标的并重新发起研究。'
       : '未回测。策略草稿已过期或不可用，请补充规则后重新发起。'}

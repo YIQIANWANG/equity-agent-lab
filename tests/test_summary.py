@@ -11,7 +11,7 @@ from equity_agent_lab.engines import summarize
 from equity_agent_lab.providers import read_series
 
 ROOT = Path(__file__).resolve().parents[1]
-EXAMPLE = (ROOT / "examples/synthetic.json").read_text(encoding="utf-8")
+EXAMPLE = (ROOT / "tests/fixtures/synthetic.json").read_text(encoding="utf-8")
 
 
 class SummaryTest(unittest.TestCase):

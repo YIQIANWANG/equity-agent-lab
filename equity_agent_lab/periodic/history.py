@@ -122,26 +122,42 @@ def _describe(result):
             "companies": {c["symbol"]: c["status"] for c in result["companies"]}}
 
 
-def is_synthetic(record):
-    phases = [record.get(k, {}) for k in ("training", "out_of_sample")]
-    evidence = record.get("selection", record).get("evidence", {})
-    sources = [phase.get("inputs", {}) for phase in phases] + [evidence]
-    return (record.get("synthetic") is True or record.get("source") == "synthetic"
-            or any(p.get("benchmark_source") == "synthetic" for p in phases)
-            or any(isinstance(v, dict) and v.get("source") == "synthetic"
-                   for group in sources if isinstance(group, dict) for v in group.values()))
+DAILY_FEEDS = ("tencent", "eastmoney")
 
 
-def list_records(directory=Path("results"), *, method=None, limit=20, mark_samples=False):
+def has_offline_inputs(record):
+    """Keep samples and imports with unknown market sources outside the workbench."""
+    if record.get("synthetic") is True:
+        return True
+    if "source" in record or record.get("method") in ("close-summary-v1", "daily-long-v1"):
+        if record.get("source") not in DAILY_FEEDS:
+            return True
+    selection = record.get("selection", record)
+    # Joint reviews retain a compact map of stock sources instead of full evidence.
+    if any(src not in DAILY_FEEDS for src in selection.get("sources", {}).values()):
+        return True
+    groups = [selection.get("evidence", {})]
+    for key in ("training", "out_of_sample"):
+        if key in record:
+            phase = record[key]
+            if phase.get("benchmark_source") != "csindex":
+                return True
+            groups.append(phase.get("inputs", {}))
+    return any(item.get("source") not in DAILY_FEEDS
+               or ("report_source" in item and item["report_source"] != "eastmoney")
+               for group in groups for item in group.values())
+
+
+def list_records(directory=Path("results"), *, method=None, limit=20, online_only=False):
     if type(limit) is not int or limit < 1 or (method is not None and method not in METHODS):
         raise ValueError("历史查询的类型或条数无效")
     rows, invalid = [], []
     for path, kind, digest in _matches(directory, method=method):
         try:
             saved, result = _open_record(path, kind, digest)
+            if online_only and has_offline_inputs(result):
+                continue
             rows.append({"id": digest, "method": kind, "saved_at": saved.isoformat(), **_describe(result)})
-            if mark_samples:
-                rows[-1]["synthetic"] = is_synthetic(result)
         except (ValueError, TypeError, KeyError, IndexError, AttributeError):
             invalid.append(path.name)
     rows.sort(key=lambda row: (row["saved_at"], row["id"]), reverse=True)

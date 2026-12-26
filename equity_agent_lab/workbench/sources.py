@@ -48,6 +48,8 @@ async def organize(chat, body):
     digest = fingerprint(body.model_dump())
     previous = chat.store.find("imports", key)
     if previous:
+        if previous.get("purged"):
+            raise Conflict("此文档已彻底删除，请重新发起研究")
         if previous["digest"] != digest:
             raise Conflict("同一导入编号的材料已变化")
         return reports.get_active_report(chat.store, previous["report_id"])

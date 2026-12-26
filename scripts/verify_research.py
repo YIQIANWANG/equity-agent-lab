@@ -6,7 +6,6 @@ from pathlib import Path
 import shutil
 import sys
 import tempfile
-from uuid import uuid4
 import time
 from unittest.mock import patch
 
@@ -113,8 +112,6 @@ def verify(root):
                 role=message.splitlines()[0].split("：")[1]
                 if role=="risk":
                     reply=dict(summary="仅测试评审关联，仍需独立证据。",conflicts=[],questions=["原件是否更新？"])
-                elif role=="首页解读":
-                    reply=dict(insights=[dict(ref="S1",insight="样例关联已核对",question="需补充哪些证据？")])
                 else:
                     reply=dict(stance="uncertain",reason="原件定位尚需交叉核实",refs=["E1"],gap="待补独立资料")
                 emit("delta",json.dumps(reply,ensure_ascii=False))
@@ -145,13 +142,11 @@ def verify(root):
             assert chat.store.all("paper")[0]["as_of"] is None
             dashboard=api.get("/api/dashboard").json()
             assert dashboard["changes"] and not dashboard["due"]
-            result=post("dashboard/interpret",digest=dashboard["brief"]["digest"],model_id=model,
-                        request_id=str(uuid4()),authorized=True)
-            assert result["insights"][0]["ref"]=="S1"
-            restored=api.get("/api/dashboard").json()
-            assert restored["readings"][0]==result["reading"]
-            assert restored["brief"]["digest"]==result["digest"]
-            print("研究、归档、五角色评审、复核、首页解读与三类跟踪通过。未到复核日，模拟未结算，任务未启用。")
+            assert "brief" not in dashboard and "readings" not in dashboard
+            calendar=api.get("/api/calendar?scope=all").raise_for_status().json()["items"]
+            upcoming={item["id"] for item in calendar if item["status"]=="future"}
+            assert {saved["thesis"],saved["event"]} <= upcoming
+            print("研究、归档、五角色评审、复核、首页日历与三类跟踪通过。未到复核日，模拟未结算，任务未启用。")
 
 
 if __name__ == "__main__":

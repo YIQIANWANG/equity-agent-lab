@@ -21,7 +21,7 @@ def report():
                     session="post_close", freshness="last_session", age_seconds=0, fetched_at=STAMP,
                     warnings=[], data=dict(name="样本", price=11, change_pct=3.77, quote_time=STAMP,
                                            raw="PRIVATE"))
-    bars = json.loads((Path(__file__).resolve().parents[1] / "examples/backtest.json").read_text())
+    bars = json.loads((Path(__file__).resolve().parents[1] / "tests/fixtures/backtest.json").read_text())
     bars.update(source="tencent", warnings=[])
     with patch.object(stock_research.market, "get_quote", return_value=snapshot), \
             patch.object(stock_research.market, "get_history", return_value=bars):

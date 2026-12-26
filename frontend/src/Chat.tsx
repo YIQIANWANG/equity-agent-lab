@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import {
-  Archive, ArrowUp, ChartCandlestick, Check, CircleAlert, FileChartColumn,
-  FlaskConical, LoaderCircle, RotateCw,
+  Archive, ArrowUp, Bot, ChartCandlestick, Check, ChevronDown, CircleAlert, Cpu, FileChartColumn, SlidersHorizontal,
+  FlaskConical, LoaderCircle, Network, RotateCw, Scale,
   ShieldCheck, Square, Wrench, X,
 } from 'lucide-react'
 import { useChat } from './useChat'
@@ -9,13 +9,24 @@ import { ContextStrip } from './Results'
 import { ArchiveDialog } from './Reports'
 import { Materials } from './Materials'
 import { ResearchTask } from './ResearchTask'
-import { UsageDetails, UsageSummary } from './Usage'
-import { safeEvidenceUrl, type ModelRole, type ChatEvent, type Original } from './api'
+import { dollars, UsageDetails, UsageSummary } from './Usage'
+import { modelRoles, safeEvidenceUrl, type ModelRole, type ChatEvent, type Original } from './api'
 
 const starters = [
-  { icon: ChartCandlestick, role: 'stock', label: '个股分析', text: '分析贵州茅台，结合行情、走势、财报、公告和新闻，解释估值与主要风险。请注明来源、时点和证据缺口。' },
-  { icon: FlaskConical, role: 'strategy', label: '策略回测', text: '帮我设计一个连跌三天后买入、持有五个交易日的回测方案。' },
-  { icon: FileChartColumn, role: 'chat', label: '财报解读', text: '对比贵州茅台（600519.SH）最近两年年报的营收、净利润和净资产收益率。' },
+  { id: 'investment-assistant', icon: Bot, role: 'chat',
+    text: '为贵州茅台（600519.SH）整理一份研究提纲，列出核心问题、待核假设和所需资料。' },
+  { id: 'financial-analysis', icon: FileChartColumn, role: 'chat',
+    text: '对比贵州茅台（600519.SH）最近两年年报的营收、净利润和净资产收益率。' },
+  { id: 'industry-research', icon: Network, role: 'chat',
+    text: '梳理白酒行业的竞争格局，说明渠道库存和终端需求如何影响企业定价。' },
+  { id: 'risk-review', icon: ShieldCheck, role: 'chat',
+    text: '审视贵州茅台（600519.SH）的主要风险，列出反方证据和判断失效的条件。' },
+  { id: 'equity-research', icon: ChartCandlestick, role: 'stock',
+    text: '分析贵州茅台（600519.SH）近期的经营变化和股价走势，结合最新披露解释股价变动的主要驱动因素。请注明来源、时点和证据缺口。' },
+  { id: 'valuation', icon: Scale, role: 'chat',
+    text: '评估贵州茅台（600519.SH）的估值水平，说明估值方法、关键假设和敏感性。' },
+  { id: 'strategy-research', icon: FlaskConical, role: 'strategy',
+    text: '用已有策略 three-down v1 回测贵州茅台（600519.SH），区间为 2025-01-06 至 2025-02-28，核对成交和费用。' },
 ] as const
 
 export function Mark() {
@@ -59,8 +70,7 @@ function TurnUsage({ event }: { event: ChatEvent }) {
   const u = event.usage
   if (event.usage_error) return <small className="turn-usage">用量暂未记录</small>
   if (!u) return null
-  const cost = u.cost_usd == null ? '费用 —' : (u.estimated ? '估算 ' : '') +
-    '$' + (u.cost_usd > 0 && u.cost_usd < 0.000001 ? '<0.000001' : Number(u.cost_usd.toFixed(6)))
+  const cost = u.cost_usd == null ? '费用 —' : (u.estimated ? '估算 ' : '') + '$' + dollars(u.cost_usd)
   return <small className="turn-usage">
     <span>{u.model} · 总耗时 {(u.duration_ms / 1000).toFixed(1)} 秒</span>
     <span>首字 {u.first_text_ms == null ? '—' : u.first_text_ms + ' ms'}</span>
@@ -73,8 +83,6 @@ function TurnUsage({ event }: { event: ChatEvent }) {
 const toolLabels = new Map([
   ['mcp__equity-lab__strategies', '查询策略版本'],
   ['mcp__equity-lab__records', '查询研究记录'],
-  ['mcp__equity-lab__sample', '预览合成回测样本'],
-  ['mcp__equity-lab__replay', '复算合成组合样本'],
 ])
 
 // Match the runtime's PDF allowlist and require provenance on this specific event.
@@ -251,8 +259,7 @@ export function ChatView({ chat, open }: { chat: Chat; open: (id: string) => voi
   }, [chat.draft])
 
   return <>
-      {context && <ContextStrip key={session?.id ?? context.id} context={context}
-        token={chat.token} open={open} turn={chat.rows.at(-1)} />}
+      {context && <ContextStrip context={context} open={open} />}
       <section className={empty ? 'welcome' : 'conversation'}>
         {empty ? <div className="intro"><Motif />
           {session?.sent && !session.seq
@@ -268,8 +275,8 @@ export function ChatView({ chat, open }: { chat: Chat; open: (id: string) => voi
               : <button aria-label="关闭提示" onClick={chat.dismissError}><X /></button>}
           </div>}
           {connection === 'ready' && missingAgent && <div className="problem" role="alert">
-            <CircleAlert /><span>{!agents ? '未能加载 Agent 预设，请重新连接。'
-              : session ? '此会话绑定的 Agent 已不可用，请新建会话。' : '请为新会话选择可用的 Agent。'}</span>
+            <CircleAlert /><span>{!agents ? '未能加载研究角色，请重新连接。'
+              : chat.autoDispatch ? '投研助手不可用，请检查主 Agent 配置。' : '此会话绑定的角色已不可用，请新建会话。'}</span>
             {!agents && <button onClick={chat.connect}><RotateCw />重新连接</button>}
           </div>}
           {chat.catalog && !chat.model && <p className="model-hint">
@@ -282,23 +289,24 @@ export function ChatView({ chat, open }: { chat: Chat; open: (id: string) => voi
             <textarea ref={input} aria-label="消息" rows={1} value={chat.draft} readOnly={busy} disabled={observing}
               placeholder={observing ? '工作台接手后可继续提问…'
                 : context ? '围绕当前研究提问…' : empty && !session ? '输入股票代码、研究问题或策略想法…' : '继续提问…'}
-              onChange={event => chat.setDraft(event.target.value)}
+              onChange={event => chat.setDraft(event.target.value, (event.nativeEvent as InputEvent).data === event.target.value)}
               onKeyDown={event => {
                 if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || event.keyCode === 229) return
                 event.preventDefault()
                 if (!active) void chat.send()
               }} />
             <div className="composer-bottom">
-              <div className="agent"><Mark />
-                <select aria-label="模型用途" title="按用途选择默认模型和 Agent"
+              <div className="chat-controls">
+                <select aria-label="模型用途" title="选择该用途的默认型号，投研助手按问题自动分派任务"
                   disabled={locked} value={chat.role}
                   onChange={e => chat.switchModel('', e.target.value as ModelRole)}>
-                  <option value="stock">股票模型</option><option value="chat">研究模型</option>
-                  <option value="strategy">策略模型</option>
+                  <option value="chat">{modelRoles.chat}</option>
+                  <option value="stock">{modelRoles.stock}</option>
+                  <option value="strategy">{modelRoles.strategy}</option>
                   {chat.role === 'job' && <option value="job" disabled>任务模型</option>}
                 </select>
                 <button type="button" aria-expanded={advanced} aria-controls="chat-options"
-                  onClick={() => setAdvanced(v => !v)}>高级设置</button>
+                  onClick={() => setAdvanced(v => !v)}><SlidersHorizontal />高级设置<ChevronDown /></button>
               </div>
               <span className="hint">Shift + Enter 换行</span>
               {active
@@ -308,15 +316,10 @@ export function ChatView({ chat, open }: { chat: Chat; open: (id: string) => voi
                     disabled={locked || missingAgent || !chat.model || !chat.draft.trim()}><ArrowUp /></button>}
             </div>
             <div id="chat-options" hidden={!advanced}>
-              <div className="agent job-model">
-                <select className="agent-preset" aria-label="Agent 预设"
-                  title={session ? '此会话已绑定 Agent，切换角色请新建会话' : '选择本次研究的 Agent，发送后绑定到会话'}
-                  disabled={locked || !!session || !agents?.items.length} value={agent?.id ?? ''}
-                  onChange={e => chat.chooseAgent(e.target.value)}>
-                  {!agent && <option value="" disabled>{legacyAgent ? '原版投研助手' : '选择 Agent'}</option>}
-                  {agents?.items.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
-                </select>
-                <select aria-label="对话模型" value={chat.model?.id ?? ''}
+              <label>
+                <span><Cpu />对话模型</span>
+                <select aria-label="对话模型" title={session ? '切换型号将开启新会话' : '本次对话实际使用的型号'}
+                  value={chat.model?.id ?? ''}
                   disabled={locked || !chat.catalog?.models.length}
                   onChange={e => chat.switchModel(e.target.value)}>
                   {!chat.model && <option value="" disabled>选择模型</option>}
@@ -324,12 +327,26 @@ export function ChatView({ chat, open }: { chat: Chat; open: (id: string) => voi
                     {m.model} · {m.mode === 'desktop' ? '桌面 GPT' : m.provider}
                   </option>)}
                 </select>
-              </div>
+              </label>
+              <span className="agent-binding" aria-live="polite">
+                <Bot />{chat.autoDispatch ? '主 Agent' : '固定角色'}
+                <strong>{legacyAgent ? '原版投研助手' : agent?.label ?? '暂无可用角色'}</strong>
+              </span>
             </div>
           </form>
-          {empty && !session && !context && !observing && <div className="starters">
-            {starters.map(({ icon: Icon, label, text, role }) => <button key={label} title={text} disabled={busy}
-              onClick={() => { chat.switchModel('', role); chat.setDraft(text); input.current?.focus() }}><Icon />{label}</button>)}
+          {empty && !session && !context && !observing && <div className="starters" role="group" aria-label="快捷研究">
+            {agents?.items.map(({ id, label }) => {
+              const starter = starters.find(item => item.id === id)
+              if (!starter) return null
+              const { icon: Icon, text, role } = starter
+              const selected = (chat.preferredAgent ?? agents.default) === id
+              return <button key={id} type="button" aria-pressed={selected} disabled={locked}
+                title={id === agents.default ? '自动分派 · ' + text
+                  : selected ? '取消指定，按问题自动分派' : label + '本轮主答 · ' + text}
+                onClick={() => { chat.chooseStarter(id, role, text); input.current?.focus() }}>
+                <Icon />{label}
+              </button>
+            })}
           </div>}
         </div>
       </section>

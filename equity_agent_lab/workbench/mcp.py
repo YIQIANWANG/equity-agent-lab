@@ -24,10 +24,7 @@ TOOLS = {
         "必填起止日 YYYY-MM-DD，上限 1830 天，只返回计算摘要，不保存。",
         "POST", "/research/backtest", {k: "string" for k in ("symbol", "strategy_id", "start", "end")}),
     "strategies": ("查看策略版本与编号", "GET", "/strategies", {}),
-    "sample": ("用指定策略版本编号预览合成单股或组合，mode 填 single 或 portfolio",
-               "POST", "/validation/sample", {"strategy_id": "string", "mode": "string"}),
     "records": ("列出研究记录", "GET", "/records", {}),
-    "replay": ("复算合成样本的组合样本外表现", "POST", "/replay", {}),
 }
 DESKTOP = {
     "sessions": ("查看用户已移交的会话和控制版本 epoch", "GET", "/desktop/sessions", {}),

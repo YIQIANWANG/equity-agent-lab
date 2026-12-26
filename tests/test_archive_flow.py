@@ -116,7 +116,7 @@ class ArchiveFlow(ServiceCase):
         self.assertFalse(self.store.all("theses"))
 
     def test_strategy_and_conflict(self):
-        task=self.send("s","用合成样本回测连续下跌3天买入，持有5天卖出")
+        task=self.send("s","预览策略 600519.SH 2025-01-06 至 2025-01-17 连续下跌3天买入，持有5天卖出")
         body=self.authorize(dict(self.body,task_id=task["id"],digest=task["strategy"]["digest"],
                                  selected=["strategy"],edits={"strategy_name":"preview-demo"}))
         saved=self.confirm(body)["saved"]

@@ -172,8 +172,8 @@ class StorageTests(unittest.TestCase):
         self.assertEqual(target.read_text(encoding="utf-8"), TEXT)
 
     def test_filtered_records_preserve_input_and_serialized_format(self):
-        backtest = run_backtest(load("strategies/three-down.json"), load("examples/backtest.json"))
-        selection = screen(load("examples/screen.json"), data=load("examples/research.json"))
+        backtest = run_backtest(load("strategies/three-down.json"), load("tests/fixtures/backtest.json"))
+        selection = screen(load("examples/screen.json"), data=load("tests/fixtures/research.json"))
         holdout = {"method": "holdout-v1", "run_sha256": DIGEST, "selection": selection}
         for result, record, save, sorted_keys in (
             (backtest, storage.backtest_record, storage.save_backtest, False),

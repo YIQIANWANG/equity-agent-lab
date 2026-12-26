@@ -30,12 +30,12 @@ class ComparisonTest(unittest.TestCase):
     def setUpClass(cls):
         with patch("equity_agent_lab.market.common.urlopen", side_effect=AssertionError("offline")):
             strategy = load("strategies/three-down")
-            data = load("examples/research")
+            data = load("tests/fixtures/research")
             plan = load("examples/screen")
-            cls.backtest = run_backtest(strategy, load("examples/backtest"))
+            cls.backtest = run_backtest(strategy, load("tests/fixtures/backtest"))
             cls.selection = screen(plan, data)
             cls.holdout = validate(plan, [strategy], train_end="2025-01-17", end="2025-01-24", data=data)
-            cls.joint = analyze(cls.selection, load("examples/analysis"), data=load("examples/disclosures"))
+            cls.joint = analyze(cls.selection, load("tests/fixtures/analysis"), data=load("tests/fixtures/disclosures"))
 
     def test_price_direction_and_incompatible_bases(self):
         before = prices()

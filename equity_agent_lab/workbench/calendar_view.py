@@ -63,8 +63,7 @@ def calendar(store, scope):
             previous = latest.get(item["series_id"])
             if previous is None or item["version"] > previous["version"]:
                 latest[item["series_id"]] = item
-    finished = {retrospectives._checked(r, r["id"], at)["thesis_id"]: r["id"]
-                for r in raw["retrospectives"] if _local(r["updated"]) <= at}
+    finished = retrospectives.completed_by_thesis(raw["retrospectives"], at, at.date())
     current = {t["id"]: t for t in latest.values()}
     for key, t in current.items():
         target = "retrospectives/" + finished[key] if key in finished else "events/" + key

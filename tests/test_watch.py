@@ -17,7 +17,7 @@ class WatchTests(ServiceCase):
         self.row = self.api.post("/api/watch", json=self.body).json()
         self.key = self.row["id"]
         self.path = "/api/watch/" + self.key
-        self.quote = dict(kind="quote", symbol="600001.SH", source="synthetic",
+        self.quote = dict(kind="quote", symbol="600001.SH", source="tencent",
                           fetched_at="2025-01-17T15:32:00+08:00", freshness="last_session",
                           warnings=["合成快照"], data=dict(quote_time="2025-01-17T15:00:00+08:00",
                           price=12.34, change_pct=-1.23, high=13, low=11, volume_lots=99,
@@ -79,7 +79,7 @@ class WatchTests(ServiceCase):
         with patch.object(market, "get_quote", return_value=self.quote) as fetch:
             result = self.api.get(self.path + "/quote")
             fetch.assert_called_once_with("600001.SH")
-        self.assertEqual(result.json(), dict(source="synthetic", freshness="last_session",
+        self.assertEqual(result.json(), dict(source="tencent", freshness="last_session",
                          values={"price": 12.34, "change_pct": -1.23}, warnings=["合成快照"],
                          quote_time="2025-01-17T15:00:00+08:00", fetched_at="2025-01-17T15:32:00+08:00"))
         self.assertEqual(result.headers["cache-control"], "no-store")

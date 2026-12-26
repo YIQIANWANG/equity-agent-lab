@@ -32,6 +32,11 @@
 .watch-bar h2 { font-size: 19px; }
 .watch-bar a { border-radius: 8px; display: inline-flex; align-items: center; gap: 6px; text-decoration: none; }
 .watch-snapshots { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px; }
+.watch-snapshots .panel-title { flex-wrap: wrap; }
+.watch-snapshots .panel-title button { padding: 7px 12px; background: #e2f3ee; border-radius: 8px; }
+.watch-snapshots .panel-title button:enabled:hover { background: #cfece4; }
+.watch-snapshots .snapshot-empty { margin: 0; padding: 22px 0 12px; border-top: 1px solid var(--line); text-align: center; }
+.watch-snapshots p { margin: 5px 0 0; }
 .watch-snapshots dl div { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
 .watch-snapshots dt { color: #50666a; }
 .watch-snapshots dd { margin: 0; font-weight: 600; text-align: right; }

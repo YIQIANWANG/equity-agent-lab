@@ -127,15 +127,19 @@ function Activate({token, busy, submit}: {token: string; busy: boolean; submit: 
           required aria-label="分组模拟本金" defaultValue={1000000} /></label>
         <p className="minute-note">启用时固定 {members.length} 只股票，共用一份本金。{members.map(s=>s.symbol).join('、')}
           {members.length > 30 && '。单个账户最多 30 只，请缩小分组。'}</p>
-        <label className="minute-grant"><input type="checkbox" name="consent" aria-label="授权分组模拟"
-          checked={consent} onChange={e => authorize(e.target.checked)} />授权工作台按策略周期自动查询行情并计算模拟收益，不提交真实订单</label>
-        <button className="action primary" disabled={!consent || !members.length || members.length > 30}>
-          <Play />启用分组模拟</button>
+        <div className="paper-run">
+          <label className="minute-grant"><input type="checkbox" name="consent" aria-label="授权分组模拟"
+            checked={consent} onChange={e => authorize(e.target.checked)} />授权工作台按策略周期自动查询行情并计算模拟收益，不提交真实订单</label>
+          <button className="action primary" disabled={!consent || !members.length || members.length > 30}>
+            <Play />启用分组模拟</button>
+        </div>
       </fieldset>
     </form>)}</>
 }
 
-export function MinutePaper({token, id, revision}: {token: string; id?: string; revision: number}) {
+export function MinutePaper({token, id, revision, active}: {
+  token: string; id?: string; revision: number; active: boolean
+}) {
   const [rows, list] = useState<Account[]>()
   const [selected, choose] = useState('')
   const [busy, lock] = useState(false)
@@ -144,7 +148,7 @@ export function MinutePaper({token, id, revision}: {token: string; id?: string; 
   const [loadError, readFail] = useState('')
   const account = id ? rows?.find(r => r.id === id) : rows?.find(r => r.id === selected) ?? rows?.[0]
   useEffect(() => {
-    if (busy) return
+    if (busy || !active) return
     const controller = new AbortController()
     let timer = 0
     async function read() {
@@ -164,7 +168,7 @@ export function MinutePaper({token, id, revision}: {token: string; id?: string; 
     }
     void read()
     return () => { controller.abort(); window.clearTimeout(timer) }
-  }, [token, id, revision, busy])
+  }, [token, id, revision, busy, active])
 
   function select(key: string) {
     choose(key)
@@ -187,19 +191,23 @@ export function MinutePaper({token, id, revision}: {token: string; id?: string; 
     } catch(e) { fail(message(e)); return false }
     finally { lock(false) }
   }
-  return <section className="panel minute-paper">
-    <h2>分组模拟</h2>
-    {!id ? <Activate token={token} busy={busy} submit={submit} /> : <a href="#paper">全部账户</a>}
+  return <section className="minute-paper">
+    {!id && <div className="panel">
+      <h2>分组模拟</h2>
+      <Activate token={token} busy={busy} submit={submit} />
+    </div>}
     {loadError && <p className="problem" role="alert">{loadError}</p>}
     {error && <p className="problem" role="alert">{error}</p>}
     {notice && <p className="paper-status" role="status">{notice}</p>}
     {id && rows && !account && !loadError && <p className="problem" role="alert">找不到指定的模拟账户。</p>}
-    {account && <div className="minute-ledger">
+    {id && <a href="#paper">全部账户</a>}
+    {account && <div className="panel minute-ledger">
       <div className="paper-toolbar">
+        <h2>分组账户</h2>
         <select aria-label="分组模拟账户" value={account.id} disabled={busy} onChange={e => select(e.target.value)}>
           {rows?.map(r => <option key={r.id} value={r.id}>{r.group} · {label(r.strategy)} · {stamp(r.started_at)} · {r.id.slice(0,6)}</option>)}
         </select>
-        <button className="quiet" disabled={busy || account.running}
+        <button className="action primary" disabled={busy || account.running}
             onClick={() => submit('minute-paper/'+account.id+'/advance', {})}>
             <RefreshCw className={account.running ? 'spin' : ''} />{account.running ? '计算中…' : '更新分组账户'}</button>
         {!account.stopped_at && <button className="quiet" disabled={busy || account.running} onClick={() => {

@@ -53,12 +53,11 @@ function ReviewDialog({ token, sessionId, epoch, taskId, thesisId, close }: Prop
     if (!preview || !model || model.id !== preview.model.id || !authorized || busy || error || preview.existing) return
     pending(true)
     consent(false)
-    const from = location.hash
     try {
       const review = await api<{id: string}>(base + 'start', token, {
         task_id: taskId, epoch, model_id: model.id, authorized: true, approval: preview.approval, request_id: request,
       })
-      if (dialog.current?.isConnected && location.hash === from) location.hash = 'reviews/' + encodeURIComponent(review.id)
+      setPreview({ ...preview, existing: review.id })
     } catch (e) {
       fail(e instanceof Error && !(e instanceof TypeError) ? e.message : '连接中断，请到评审列表核对是否已发起，系统不会自动重发。')
     } finally { pending(false) }
@@ -86,7 +85,7 @@ function ReviewDialog({ token, sessionId, epoch, taskId, thesisId, close }: Prop
           <strong>{preview.model.provider} / {preview.model.model} · 最多调用 {preview.limit} 次</strong>
           <p>{preview.roles.join('、')}</p>
           <small>四个角色分别审阅以上材料，风险评审会收到独立意见及本地核对结果。可能产生费用。最终决定需另行确认。</small>
-          {preview.existing ? <a href={'#reviews/' + encodeURIComponent(preview.existing)}>查看评审</a>
+          {preview.existing ? <p role="status">已发起评审，可在「论点分析」中查看进度。</p>
             : !preview.material.evidence.length ? <p>当前论点没有已核对的证据，请先补充资料。</p>
             : <div className="review-line">
               <label><input type="checkbox" checked={authorized} disabled={busy || !!error}
@@ -96,7 +95,7 @@ function ReviewDialog({ token, sessionId, epoch, taskId, thesisId, close }: Prop
             </div>}
         </section>
       </>}
-      {error && <div className="problem" role="alert">{error}<a href="#reviews">查看评审列表</a></div>}
+      {error && <div className="problem" role="alert">{error}</div>}
     </div>
   </dialog>
 }

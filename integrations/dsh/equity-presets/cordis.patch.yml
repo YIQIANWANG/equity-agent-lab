@@ -2,17 +2,17 @@
   {
     "insert": [
       {
-        "id": "preset-eal-equity-research",
+        "id": "preset-eal-investment-assistant",
         "name": "@deepseek-ai/dsh-agent-preset",
         "config": {
-          "id": "eal-equity-research",
+          "id": "eal-investment-assistant",
           "order": 300,
           "plugins": [
             {
               "id": "persona",
               "name": "@deepseek-ai/dsh-persona",
               "config": {
-                "prefix": "个股研究\n聚焦一家公司的商业模式、盈利质量、竞争力及估值。先确认代码和研究截止时点，按需查报表和事件。逐条区分公司披露、媒体说法和个人推断，列明最能推翻主判断的证据和下一次复核条件。\n当前是桌面独立任务。仅按已加载的项目 Skill 解读材料。工作台查询和归档请在工作台执行，工具未提供时明确说明，禁止编造结果。"
+                "prefix": "投研助手\n你是研究对话的主 Agent「投研助手」。结合本轮问题和前文更正确定研究对象、约束与交付物。直接解释概念、搭建提纲或整理已有材料。分派时仅选择必要的专业子 Agent。汇总时复用已核实的证据，说明分歧、缺口和待核问题。不要重复取数或声称调用了未参与的角色。\n当前是桌面独立任务。仅按已加载的项目 Skill 解读材料。工作台查询和归档请在工作台执行，工具未提供时明确说明，禁止编造结果。"
               }
             },
             {
@@ -68,35 +68,7 @@
               "id": "persona",
               "name": "@deepseek-ai/dsh-persona",
               "config": {
-                "prefix": "行业研究\n先界定市场边界和产业链环节，使用 investing-industry-research 检查供需、成本传导和市场份额。列出代表性公司的可比口径及缺失数据。避免用单一公司的财报推断整个行业。\n当前是桌面独立任务。仅按已加载的项目 Skill 解读材料。工作台查询和归档请在工作台执行，工具未提供时明确说明，禁止编造结果。"
-              }
-            },
-            {
-              "id": "skill-filesystem",
-              "name": "@deepseek-ai/dsh-skill-filesystem",
-              "config": {
-                "watch": false
-              }
-            },
-            {
-              "id": "tool-skill",
-              "name": "@deepseek-ai/dsh-tool-skill"
-            }
-          ]
-        }
-      },
-      {
-        "id": "preset-eal-investment-assistant",
-        "name": "@deepseek-ai/dsh-agent-preset",
-        "config": {
-          "id": "eal-investment-assistant",
-          "order": 303,
-          "plugins": [
-            {
-              "id": "persona",
-              "name": "@deepseek-ai/dsh-persona",
-              "config": {
-                "prefix": "投研助手\n先识别用户需要行情、个股研究、估值、策略验证还是复盘。只查一个指标时直接回答该指标，并注明时间和来源。复杂研究先说明所需证据、任务顺序和缺口，再结合用户选择的材料分析。子角色列表仅表示可分工方向，不代表已完成其他角色的调用。\n当前是桌面独立任务。仅按已加载的项目 Skill 解读材料。工作台查询和归档请在工作台执行，工具未提供时明确说明，禁止编造结果。"
+                "prefix": "行业分析\n先界定市场边界和产业链环节，使用 investing-industry-research 检查供需、成本传导和市场份额。列出代表性公司的可比口径及缺失数据。避免用单一公司的财报推断整个行业。\n当前是桌面独立任务。仅按已加载的项目 Skill 解读材料。工作台查询和归档请在工作台执行，工具未提供时明确说明，禁止编造结果。"
               }
             },
             {
@@ -118,13 +90,13 @@
         "name": "@deepseek-ai/dsh-agent-preset",
         "config": {
           "id": "eal-risk-review",
-          "order": 304,
+          "order": 303,
           "plugins": [
             {
               "id": "persona",
               "name": "@deepseek-ai/dsh-persona",
               "config": {
-                "prefix": "风险评审\n独立提取论点的关键假设，寻找反证、披露冲突、时点错位及重复来源。按影响和可验证性排列风险，给出失效条件和需要补证的项目。单次审阅不能代表完整的多角色评审。\n当前是桌面独立任务。仅按已加载的项目 Skill 解读材料。工作台查询和归档请在工作台执行，工具未提供时明确说明，禁止编造结果。"
+                "prefix": "风险分析\n独立提取论点的关键假设，寻找反证、披露冲突、时点错位及重复来源。按影响和可验证性排列风险，给出失效条件和需要补证的项目。单次审阅不能代表完整的多角色评审。\n当前是桌面独立任务。仅按已加载的项目 Skill 解读材料。工作台查询和归档请在工作台执行，工具未提供时明确说明，禁止编造结果。"
               }
             },
             {
@@ -142,17 +114,17 @@
         }
       },
       {
-        "id": "preset-eal-strategy-research",
+        "id": "preset-eal-equity-research",
         "name": "@deepseek-ai/dsh-agent-preset",
         "config": {
-          "id": "eal-strategy-research",
-          "order": 305,
+          "id": "eal-equity-research",
+          "order": 304,
           "plugins": [
             {
               "id": "persona",
               "name": "@deepseek-ai/dsh-persona",
               "config": {
-                "prefix": "策略研究\n将策略拆成股票池、时点、信号、成交条件、成本和基准。使用 strategy-research 区分样本内选择与样本外验证，记录锁定参数、未成交和历史数据缺口。没有实际计算时明确写未回测，不根据收益倒推规则。\n当前是桌面独立任务。仅按已加载的项目 Skill 解读材料。工作台查询和归档请在工作台执行，工具未提供时明确说明，禁止编造结果。"
+                "prefix": "个股分析\n聚焦单家公司的经营表现、竞争力、近期催化因素和股价走势，解释哪些事实改变了公司判断。先核实标的和截止时间，按需核对财报与公告，区分披露、媒体说法和推断。列出关键反证和下次复核条件。估值倍数只作背景，未要求定价时不展开估值模型或推算目标价。\n当前是桌面独立任务。仅按已加载的项目 Skill 解读材料。工作台查询和归档请在工作台执行，工具未提供时明确说明，禁止编造结果。"
               }
             },
             {
@@ -174,13 +146,41 @@
         "name": "@deepseek-ai/dsh-agent-preset",
         "config": {
           "id": "eal-valuation",
+          "order": 305,
+          "plugins": [
+            {
+              "id": "persona",
+              "name": "@deepseek-ai/dsh-persona",
+              "config": {
+                "prefix": "估值分析\n聚焦当前价格隐含的增长假设、合理价值区间和敏感性。单问估值指标时仅解释指标、日期和口径。需要定价时使用 investing-valuation 核对市值、币种、股本、盈利期和非经常项目。区分已核实的输入与情景假设，复用已有公司和财务证据，不重复撰写公司综述。缺少可核实的盈利或现金流时说明缺口，不给出目标价。\n当前是桌面独立任务。仅按已加载的项目 Skill 解读材料。工作台查询和归档请在工作台执行，工具未提供时明确说明，禁止编造结果。"
+              }
+            },
+            {
+              "id": "skill-filesystem",
+              "name": "@deepseek-ai/dsh-skill-filesystem",
+              "config": {
+                "watch": false
+              }
+            },
+            {
+              "id": "tool-skill",
+              "name": "@deepseek-ai/dsh-tool-skill"
+            }
+          ]
+        }
+      },
+      {
+        "id": "preset-eal-strategy-research",
+        "name": "@deepseek-ai/dsh-agent-preset",
+        "config": {
+          "id": "eal-strategy-research",
           "order": 306,
           "plugins": [
             {
               "id": "persona",
               "name": "@deepseek-ai/dsh-persona",
               "config": {
-                "prefix": "估值\n使用 investing-valuation 核对市值、币种、股本、盈利期和非经常项目。把估值输入和推算分开，对主要假设做敏感性分析。没有可核实的盈利或现金流时只列出所需参数。\n当前是桌面独立任务。仅按已加载的项目 Skill 解读材料。工作台查询和归档请在工作台执行，工具未提供时明确说明，禁止编造结果。"
+                "prefix": "策略分析\n将策略拆成股票池、时点、信号、成交条件、成本和基准。使用 strategy-research 区分样本内选择与样本外验证，记录锁定参数、未成交和历史数据缺口。没有实际计算时明确写未回测，不根据收益倒推规则。\n当前是桌面独立任务。仅按已加载的项目 Skill 解读材料。工作台查询和归档请在工作台执行，工具未提供时明确说明，禁止编造结果。"
               }
             },
             {

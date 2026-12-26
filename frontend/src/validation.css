@@ -1,6 +1,10 @@
 .validation, .validation-traces { min-width: 0; font-variant-numeric: tabular-nums; }
-.validation fieldset { margin: 0; padding: 0; border: none; min-width: 0; display: grid; gap: 18px; }
-.validation-choices, .validation-run, .candidate-list, .trace-heading, .validation-outcome,
+.validation .page-heading { flex-wrap: wrap; }
+.validation .page-heading a { display: inline-flex; gap: 7px; align-items: center; text-decoration: none; border-radius: 8px; }
+.validation .validation-form > h2 { margin-bottom: 18px; }
+.validation-form h3 { margin: 0 0 10px; color: #425d61; font-size: 13px; font-weight: 500; }
+.validation fieldset { grid-template-columns: minmax(0,1fr); margin: 0; padding: 0; border: none; min-width: 0; display: grid; gap: 18px; }
+.validation-choices, .validation-run, .trace-heading, .validation-outcome,
 .nav-legend { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
 .validation-choices, .validation-run, .validation-outcome { justify-content: space-between; }
 .validation label { color: #425d61; font-size: 13px; display: flex; align-items: center; gap: 9px; cursor: pointer; }
@@ -17,30 +21,43 @@
 .validation :is(input, textarea, select):focus-visible, .validation-traces :focus-visible {
   outline: 2px solid #60ae9d; outline-offset: 2px;
 }
-.validation .strategy-picker select { min-width: min(210px, 65%); }
-.validation input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--teal); margin: 0; }
+.validation .strategy-picker { flex-direction: column; align-items: stretch; }
+.validation :is(select, input:not([type=checkbox])) { height: 40px; font-size: 14px; }
+.validation input[type=checkbox] { flex: none; width: 16px; height: 16px; accent-color: var(--teal); margin: 0; }
 .segments { display: inline-flex; gap: 3px; padding: 4px; background: #eff4f3; border-radius: 10px; }
 .segments button { padding: 8px 16px; color: #576d70; font-weight: 550; font-size: 13px; }
 .segments button[aria-pressed=true] { color: var(--teal); background: white; box-shadow: 0 1px 4px #24433e1a; border-radius: 7px; }
+.validation-run button { min-height: 40px; margin-left: auto; }
+.validation-run p { flex: 1 1 240px; }
 .validation-run { padding-top: 16px; border-top: 1px solid #eaf0ef; }
 .validation .problem { margin: 14px 0 0; }
 .validation-inputs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
-.validation-inputs label { flex-direction: column; align-items: stretch; }
+.validation-inputs label { min-width: 0; flex-direction: column; align-items: stretch; }
 .validation-inputs .validation-plan { grid-column: 1/-1; }
 .validation-inputs .validation-plan textarea { resize: vertical; font: 13px/1.6 ui-monospace, monospace; }
-.candidate-list { gap: 16px 26px; max-height: 150px; overflow: auto; padding: 4px; }
-.candidate-list label { overflow-wrap: anywhere; }
+.validation .version-picker > label { justify-content: space-between; margin-bottom: 9px; }
+.version-picker label span { color: var(--teal); }
+.picker-input { position: relative; }
+.picker-input > svg { position: absolute; top: 50%; left: 12px; width: 16px; transform: translateY(-50%); color: var(--muted); }
+.validation .picker-input input[role=combobox] { width: 100%; padding-left: 36px; }
+.picker-options {
+  position: absolute; top: calc(100% + 6px); left: 0; right: 0; z-index: 2; max-height: 220px;
+  overflow: auto; overscroll-behavior: contain; padding: 5px; background: white; border: 1px solid #d8e5e2; border-radius: 12px;
+  box-shadow: 0 12px 32px #153b371c, 0 2px 6px #153b370a;
+}
+.picker-options button, .picker-options p { width: 100%; justify-content: flex-start; padding: 10px; text-align: left; font-size: 14px; overflow-wrap: anywhere; }
+.picker-options button:hover { background: #f1f6f5; }
+.picker-options button[aria-selected=true] { background: #e5f5f0; color: #076b5c; }
+.picker-selected { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.picker-selected button { color: var(--teal); background: #e9f6f2; font-size: 13px; padding: 7px 10px; text-align: left; overflow-wrap: anywhere; }
+.picker-selected button:hover { background: #d8efe7; }
+.picker-selected svg { width: 15px; height: 15px; flex: none; }
 .validation p, .validation small, .trade-details p, .validation-outcome {
   font-size: 13px; color: var(--muted); line-height: 1.7;
 }
-.validation > p { margin-top: 6px; }
+.validation-traces ~ p { margin-top: 6px; }
 .validation-outcome { margin: 22px 2px 10px; }
 .validation-outcome button { color: var(--teal); font-weight: 550; }
-.validation-placeholder {
-  min-height: 160px; display: flex; flex-direction: column; gap: 16px; align-items: center;
-  justify-content: center; padding: 20px; color: var(--muted); text-align: center; font-size: 13px;
-}
-.validation-placeholder .lucide { color: #6fa698; width: 38px; height: 38px; stroke-width: 1.25; }
 .validation-traces { margin-bottom: 18px; }
 .trace-heading h2 { margin-right: auto; }
 .trace-heading span { font-size: 14px; overflow-wrap: anywhere; font-weight: 550; }
@@ -69,10 +86,12 @@
 .trade-scroll :nth-child(-n+5):is(td,th) { text-align: left; }
 @media (max-width: 920px) {
   .trace-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 16px; }
-  .validation-inputs { grid-template-columns: 1fr; gap: 12px; }
+  .validation-inputs { grid-template-columns: minmax(0,1fr); gap: 12px; }
 }
 @media (max-width: 540px) {
   .validation-choices { gap: 8px; }
+  .validation-run button { flex: 1; }
+  .validation-run p { flex-basis: 100%; }
   .segments { flex: auto; }
   .segments button { flex: 1; padding: 8px; }
   .trace-heading :is(select, span) { width: 100%; }
@@ -82,4 +101,3 @@
   .trace-metrics strong { font-size: 17px; }
   .trade-scroll :is(td,th) { padding: 10px; }
 }
-.sample-flag { display: inline-block; vertical-align: middle; margin-left: 10px; font-weight: 550; line-height: 1.5; font-size: 12px; letter-spacing: 0; color: #77520f; background: #fff3da; padding: 4px 9px; border-radius: 7px; }

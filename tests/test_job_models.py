@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 from lab_case import TestClient, create_app
 from job_fixture import sample_screen
+from validation_fixture import portfolio
 from equity_agent_lab.market import SHANGHAI
 from equity_agent_lab.workbench import jobs, runtime, dsh_home
 
@@ -42,7 +43,7 @@ class JobModels(unittest.TestCase):
         self.server = stack.enter_context(ExitStack())
         self.start()
         self.body = dict(name="合成复核", at="16:00", window_days=30, analyze=True,
-                         plan=self.api.get("/api/validation/plan").json())
+                         plan=portfolio()["plan"])
         catalog = self.api.get("/api/models").json()
         self.pin = catalog["defaults"]["chat"]
         self.other = next(m["id"] for m in catalog["models"] if m["provider"] == "fixture")

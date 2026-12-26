@@ -88,7 +88,7 @@ function JobForm({ token, done, cancel, catalog }: {
       <div className="job-plan">
         <label>选股计划<textarea required rows={12} spellCheck={false} readOnly={!loaded}
           value={plan} onChange={e => edit(e.target.value)} placeholder={loaded ? '请填写选股计划 JSON' : '正在读取模板…'} /></label>
-        <p>模板使用演示股票池，未核验历史成分。请按实际来源调整成员、筛选条件和排序。
+        <p>请填写可核实的股票池来源、可得日期及完整成员，核对人数、筛选条件和排序。
           执行时会按收盘日和回看自然日数更新计划的起止日期。</p>
       </div>
       <div className="job-analysis">

@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 from lab_case import ServiceCase
 from equity_agent_lab import market
+from equity_agent_lab.backtest.data import fingerprint
 from equity_agent_lab.workbench import context, paper
 from equity_agent_lab.workbench.store import Store
 
@@ -62,6 +63,20 @@ class PoolTests(ServiceCase):
         account = paper.activate(self.store, self.ids[0], self.strategy["symbol"],
                                  now=datetime.fromisoformat(self.clock.return_value))
         return dict(kind="paper", id=account["id"], authorized=True)
+
+    def test_real_paper_link_can_reuse_its_hidden_sample_key(self):
+        entry = self.write(POOLS, self.strategy)
+        account = self.account()
+        ref = fingerprint(["pool-link", entry["id"], "paper", account["id"]])
+        old = self.store.put("pool_links", ref, dict(entry_id=entry["id"], kind="paper",
+                                                     target_id=account["id"], synthetic=True))
+        url = path(entry) + "/links"
+        link, = self.write(url, account)["links"]
+        self.assertFalse(link["synthetic"])
+        self.assertFalse(self.post(url, account)["created"])
+        with self.store.connection() as conn:
+            saved, = conn.execute("SELECT body FROM records WHERE kind='legacy-sample:pool_links' AND id=?", (ref,))
+        self.assertEqual(json.loads(saved[0]), old)
 
     def test_pool_kind_and_exact_strategy_version_are_independent(self):
         company = self.write(POOLS, self.research)

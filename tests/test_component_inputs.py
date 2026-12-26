@@ -23,8 +23,8 @@ WINDOW = dict(symbol="600001.SH", start="2025-01-06", end="2025-01-17")
 class ComponentInputs(ServiceCase):
     def setUp(self):
         super().setUp()
-        self.history = json.loads((ROOT / "examples/backtest.json").read_text())
-        self.index = json.loads((ROOT / "examples/component-index.json").read_text())
+        self.history = json.loads((ROOT / "tests/fixtures/backtest.json").read_text())
+        self.index = json.loads((ROOT / "tests/fixtures/component-index.json").read_text())
         self.config = dict(json.loads((ROOT / "strategies/one-down.json").read_text()),
                            name="index-filter", schema_version=2,
                            universe=dict(source="fixture", known_on=WINDOW["start"], symbols=["600001.SH"]),
@@ -63,7 +63,7 @@ class ComponentInputs(ServiceCase):
             main()
         return json.loads(out.getvalue())
 
-    def test_offline_inputs_and_sample_replay_never_fetch_an_index(self):
+    def test_offline_cli_inputs_never_fetch_and_workbench_rejects_samples(self):
         bundle = dict(self.history, benchmark=self.index)
         expected = self.cli(bundle)["run_sha256"]
         with patch.object(market, "get_benchmark", side_effect=AssertionError("network fallback")):
@@ -74,18 +74,8 @@ class ComponentInputs(ServiceCase):
             with self.assertRaises(JobError):
                 self.job(False)
             sample = dict(mode="single", source="sample", strategies=[self.key], save=True)
-            self.assertEqual(self.post("validation", sample)["id"], expected)
-            preview = self.post("validation/sample", dict(mode="single", strategy_id=self.key))
-            self.assertEqual(preview["id"], expected)
-            saved, = (self.root / "results").glob("*.json")
-            self.assertNotIn('"close"', saved.read_text())
-            self.assertNotIn('"volume_lots"', saved.read_text())
-            other = dict(self.config, name="other-index", market=dict(index="000905.SH", above_sma=2))
-            key = self.post("strategies", other)["id"]
-            result = self.api.post("/api/validation", json=dict(sample, strategies=[key]))
-            self.assertEqual(result.status_code, 400)
-            self.assertIn("000300.SH", result.json()["detail"])
-            self.assertEqual(list((self.root / "results").glob("*.json")), [saved])
+            self.assertEqual(self.api.post("/api/validation", json=sample).status_code, 422)
+            self.assertFalse((self.root / "results").exists())
 
     def test_online_single_runs_share_the_index_window_and_hash(self):
         history = dict(self.history, source="tencent")
@@ -142,11 +132,13 @@ class ComponentInputs(ServiceCase):
             source = self.index if code == self.index["symbol"] else self.history
             return dict(source, data=[r for r in source["data"] if start <= r["date"] <= end])
 
+        self.history["source"] = "tencent"
+        self.index["source"] = "csindex"
         key = paper.activate(self.store, self.key, "sh600001", now=clock(6, 8))["id"]
         with patch.object(market, "trading_days", side_effect=calendar), \
                 patch.object(market, "get_history", side_effect=window), \
                 patch.object(market, "get_benchmark", side_effect=window):
-            with patch.dict(self.index, source="csindex"), self.assertRaisesRegex(ValueError, "合成"):
+            with patch.dict(self.index, source="synthetic"), self.assertRaises(ValueError):
                 paper.advance(self.store, key, now=clock(6))
             self.assertIsNone(self.store.get("paper", key)["as_of"])
             paper.advance(self.store, key, now=clock(6))

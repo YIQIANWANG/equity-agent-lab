@@ -7,7 +7,10 @@ import type { useChat } from './useChat'
 import { DraftActions, type ArchiveReceipt } from './ArchivePanel'
 import './task.css'
 
+type Participant = { id: string; label: string }
+
 type Plan = {
+  dispatch?: Participant[]
   kind: 'question' | 'quote' | 'company' | 'strategy' | 'tracking'
   label: string; scope: string[]; steps: string[]; model_limit: number; tool_limit: number
 }
@@ -17,6 +20,7 @@ export type Task = Plan & {
   progress: string[]; step: number; model_calls: number; tool_calls: number; symbol: string | null
   draft?: CompanyDraft | null
   strategy?: StrategyDraft | null
+  backtested?: boolean
   archive?: ArchiveReceipt | null
 }
 
@@ -29,11 +33,18 @@ function TaskCard({ plan, task, children }: { plan: Plan; task?: Task; children?
   const needsAttention = incomplete || task?.status === 'interrupted' || task?.status === 'error'
   const open = expanded ?? (needsAttention || (plan.kind !== 'question' && (!task || task.status === 'running')))
   const heading = task ? '任务进度' : '计划预览'
+  const [lead, ...others] = plan.dispatch ?? []
   return <section className="research-task" aria-label={heading} data-kind={plan.kind}
     data-status={incomplete ? 'partial' : task?.status}>
     <button type="button" className="task-heading" aria-expanded={open} onClick={() => toggle(!open)}>
       <ListChecks />
-      <strong>{plan.label}{task?.symbol && ' · ' + task.symbol}</strong>
+      <span className="task-title">
+        <strong>{plan.label}{task?.symbol && ' · ' + task.symbol}</strong>
+        {lead && <span className="task-dispatch">
+          <span>{task ? '主答' : '预计主答'} · {lead.label}</span>
+          {others.length > 0 && <span>{task ? '协作' : '预计协作'} · {others.map(item => item.label).join('、')}</span>}
+        </span>}
+      </span>
       <span className="task-status" role="status">{incomplete ? '资料待补' : task ? states[task.status] : heading}</span>
       {task && (task.status !== 'done' || incomplete) && <span>{task.step} / {plan.steps.length} 步</span>}
       <ChevronDown className="task-arrow" />
@@ -61,11 +72,11 @@ function TaskCard({ plan, task, children }: { plan: Plan; task?: Task; children?
 export function ResearchTask({ chat, archiveRevision, onSaved }: {
   chat: ReturnType<typeof useChat>; archiveRevision?: number; onSaved?: () => void
 }) {
-  const { token, session, active, observing, connection } = chat
+  const { token, session, active, observing, connection, preferredAgent } = chat
   const message = active || observing ? '' : chat.draft.trim()
   const sessionId = session?.id
   const latest = chat.rows.at(-1)
-  const key = message ? 'preview:' + message : 'task:' + (active || latest?.turn || '')
+  const key = message ? 'preview:' + (preferredAgent ?? '') + ':' + message : 'task:' + (active || latest?.turn || '')
   const [view, setView] = useState<View>()
   const [retry, refresh] = useState(0)
   const ready = connection === 'ready'
@@ -77,7 +88,7 @@ export function ResearchTask({ chat, archiveRevision, onSaved }: {
     const timer = window.setTimeout(async () => {
       try {
         if (message) {
-          const plan = await api<Plan>('tasks/preview', token, { message }, signal)
+          const plan = await api<Plan>('tasks/preview', token, { message, preferred_agent: preferredAgent }, signal)
           if (!signal.aborted) setView({ key, plan })
         } else if (sessionId) {
           const { task } = await api<{task: Task | null}>(sessionPath(sessionId) + '/task', token, undefined, signal)
@@ -88,7 +99,7 @@ export function ResearchTask({ chat, archiveRevision, onSaved }: {
       }
     }, message ? 280 : 0)
     return () => { clearTimeout(timer); controller.abort() }
-  }, [token, sessionId, message, key, latest?.seq, active, ready, retry, archiveRevision])
+  }, [token, sessionId, message, preferredAgent, key, latest?.seq, active, ready, retry, archiveRevision])
 
   if (!ready) return null
   if (!message && latest?.progress_error) {
@@ -100,7 +111,11 @@ export function ResearchTask({ chat, archiveRevision, onSaved }: {
   </button>
   const plan = view.plan ?? view.task
   if (!plan) return null
-  return <TaskCard key={view.task?.id ?? key} plan={plan} task={view.task}>
+  // Historical tasks keep the original participant IDs across display-name changes.
+  const dispatch = chat.autoDispatch
+    ? plan.dispatch?.map(role => chat.agents?.items.find(item => item.id === role.id) ?? role)
+    : chat.agent ? [chat.agent] : []
+  return <TaskCard key={view.task?.id ?? key} plan={{ ...plan, dispatch }} task={view.task}>
     {session && view.task && <DraftActions task={view.task} token={token} session={session}
       readOnly={observing || !!active} onSaved={onSaved ?? (() => refresh(n => n + 1))} />}
   </TaskCard>

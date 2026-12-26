@@ -1,9 +1,9 @@
-"""Versioned watch notes. Quote projections are request-local only."""
+"""Versioned watch notes, live quotes and manually saved indicator snapshots."""
 import math
 import re
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -17,6 +17,7 @@ from .store import Conflict
 Key = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 Text = Annotated[str, Field(min_length=1, max_length=2000)]
 Metric = Literal["price", "change_pct", "volume_lots", "high", "low"]
+SnapshotKind = Literal["fundamental", "technical"]
 
 
 class Input(BaseModel):
@@ -42,6 +43,29 @@ class Create(Definition):
 
 class Revision(Input):
     rev: int = Field(gt=0)
+
+
+class Indicator(BaseModel):
+    label: Text
+    value: Text
+
+
+SNAPSHOT_SOURCES = {"tencent", "eastmoney", "eastmoney / tencent", "eastmoney / sina"}
+
+
+class Indicators(BaseModel):
+    """Only this projection of the provider results belongs in a watch snapshot."""
+    as_of: Text
+    source: Text
+    values: list[Indicator] = Field(min_length=1)
+    warnings: list[Text]
+
+    @field_validator("source")
+    @classmethod
+    def check_source(cls, value):
+        if value not in SNAPSHOT_SOURCES:
+            raise ValueError("快照来源不可用")
+        return value
 
 
 Group = Annotated[str, Field(min_length=1, max_length=32)]
@@ -89,7 +113,7 @@ def _quote(row, *, board_row=False):
     try:
         snapshot = market.get_quote(row["symbol"])
         if (snapshot["kind"] != "quote" or snapshot["symbol"] != row["symbol"]
-                or snapshot["source"] not in ("tencent", "sina", "synthetic")
+                or snapshot["source"] not in ("tencent", "sina")
                 or snapshot["freshness"] not in ("recent", "last_session")
                 or not isinstance(snapshot["warnings"], list)
                 or not all(isinstance(w, str) for w in snapshot["warnings"])):
@@ -108,10 +132,9 @@ def _quote(row, *, board_row=False):
             stamp = datetime.fromisoformat(data["quote_time"]).astimezone(market.SHANGHAI)
             if not values["low"] <= values["price"] <= values["high"]:
                 raise ValueError
-            if snapshot["source"] != "synthetic":
-                reference = datetime.fromisoformat(snapshot["reference_at"]).astimezone(market.SHANGHAI)
-                if stamp.date() != reference.date():
-                    raise ValueError
+            reference = datetime.fromisoformat(snapshot["reference_at"]).astimezone(market.SHANGHAI)
+            if stamp.date() != reference.date():
+                raise ValueError
             name = data.get("name", "")
             return (name if re.fullmatch(r"[\w*ＡＢ－-]{1,24}", name) else "",
                     dict(values, quote_time=stamp.isoformat(), source=snapshot["source"]),
@@ -170,15 +193,10 @@ def board(store):
             rows.append(row)
             warnings.extend(issues)
     quotes = [r for r in rows if r["quote"]]
-    real = [r for r in quotes if r["quote"]["source"] != "synthetic"]
-    if len(real) != len(quotes):
-        warnings.append("含合成快照，不与真实行情混排。" if real else "合成样本，仅用于验证。")
-    ranked = real or quotes
-    day = max((r["quote"]["quote_time"][:10] for r in ranked), default="")
+    day = max((r["quote"]["quote_time"][:10] for r in quotes), default="")
     for row in quotes:
-        if ((real and row["quote"]["source"] == "synthetic")
-                or row["quote"]["quote_time"][:10] != day):
-            row.update(quote=None, error="非同日行情或来源不同，已排除")
+        if row["quote"]["quote_time"][:10] != day:
+            row.update(quote=None, error="非同日行情，已排除")
     if day and day != datetime.now(market.SHANGHAI).date().isoformat():
         warnings.append("盘前或休市，按最近可用交易日展示。")
     leaders = sorted((r for r in rows if r["quote"]),
@@ -246,9 +264,9 @@ def snapshot(symbol, kind):
 
 
 def register(app, store):
-    def current(key, rev):
-        row = get_watch(store, key)
-        if row["rev"] != rev:
+    def current(key, rev, db=store):
+        row = get_watch(db, key)
+        if rev is not None and row["rev"] != rev:
             raise Conflict("自选项已更新，请刷新后重试")
         return row
 
@@ -273,11 +291,27 @@ def register(app, store):
         return board(store)
 
     @app.get("/api/watch/{key}/snapshot")
-    def refresh(key: Key, kind: Literal["fundamental", "technical"]):
-        row = get_watch(store, key)
-        result = snapshot(row["symbol"], kind)
+    def saved(key: Key, kind: SnapshotKind, rev: Optional[int] = None):
+        row = current(key, rev)
+        record = store.find("watch_snapshots", key + "/" + kind)
         current(key, row["rev"])
-        return result
+        return record if record and not record.get("deleted") and record.get("source") in SNAPSHOT_SOURCES else None
+
+    @app.post("/api/watch/{key}/snapshot")
+    def refresh(key: Key, kind: SnapshotKind, body: Revision):
+        row = current(key, body.rev)
+        target = key + "/" + kind
+        previous = store.find("watch_snapshots", target)
+        # Keep network I/O outside SQLite. Both the watch and this specific snapshot
+        # must still be current when the result arrives.
+        result = snapshot(row["symbol"], kind)
+        try:
+            data = Indicators.model_validate(result).model_dump()
+        except ValueError:
+            raise ValueError("快照指标校验失败，未保存") from None
+        with store.atomic() as tx:
+            current(key, body.rev, tx)
+            return tx.put("watch_snapshots", target, data, rev=previous["rev"] if previous else 0)
 
     @app.post("/api/watch/{key}/update")
     def update(key: Key, body: Update):
@@ -294,9 +328,15 @@ def register(app, store):
 
     @app.post("/api/watch/{key}/delete")
     def delete(key: Key, body: Revision):
-        current(key, body.rev)
-        # Preserve the CAS generation across deletion without retaining user notes.
-        return store.put("watch", key, {"deleted": True}, rev=body.rev)
+        with store.atomic() as tx:
+            current(key, body.rev, tx)
+            # Preserve CAS generations without carrying data over to a re-added stock.
+            for kind in ("fundamental", "technical"):
+                target = key + "/" + kind
+                previous = tx.find("watch_snapshots", target)
+                if previous and not previous.get("deleted"):
+                    tx.put("watch_snapshots", target, {"deleted": True}, rev=previous["rev"])
+            return tx.put("watch", key, {"deleted": True}, rev=body.rev)
 
     @app.get("/api/watch/{key}/quote")
     def quote(key: Key):

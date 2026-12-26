@@ -16,7 +16,7 @@ def read(path):
 class TraceTests(unittest.TestCase):
     def setUp(self):
         self.plan = read("examples/screen.json")
-        self.data = read("examples/research.json")
+        self.data = read("tests/fixtures/research.json")
         self.strategies = [read(f"strategies/{name}-down.json") for name in ("three", "one")]
 
     def evaluate(self, **kwargs):

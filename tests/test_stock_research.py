@@ -26,7 +26,7 @@ def fixture_reports():
 class ResearchTest(ServiceCase):
     def setUp(self):
         super().setUp()
-        self.bars = json.loads((Path(__file__).resolve().parents[1] / "examples/backtest.json").read_text())
+        self.bars = json.loads((Path(__file__).resolve().parents[1] / "tests/fixtures/backtest.json").read_text())
         self.bars.update(source="tencent", warnings=[])
         self.bars["data"][0]["raw"] = "provider-private"
         self.quote = self.fake(research.market, "get_quote", fixture_quote())

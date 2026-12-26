@@ -21,8 +21,6 @@ ROOT = Path(__file__).resolve().parents[2]
 _READ_ONLY = {
     "mcp__equity-lab__records": "查看本地研究记录列表（只读）",
     "mcp__equity-lab__strategies": "查看本地策略版本列表与规则（只读）",
-    "mcp__equity-lab__sample": "预览策略的合成样本历史验证（不联网、不保存）",
-    "mcp__equity-lab__replay": "复算离线合成历史样本（不联网、不保存）",
 }
 _RESEARCH = {
     "mcp__equity-lab__stock_lookup": "核对证券简称和代码",
@@ -90,6 +88,9 @@ def _receipt(message, symbol):
                 for key, label in _SECTIONS.items() if key in parts]
         if rows:
             receipt = dict(symbol=code, rows=rows, links=list(dict.fromkeys(_links(parts, code))))
+            if "backtest" in parts:
+                receipt["backtested"] = (parts["backtest"]["status"] == "ok"
+                                         and parts["backtest"].get("source") in ("tencent", "eastmoney"))
             if "queried_at" in report and "backtest" not in parts:
                 from . import facts
                 projected = facts.project(report)
@@ -227,6 +228,21 @@ def _turn_usage(attempts):
         if not _count(totals["input_tokens"] + totals["output_tokens"]):
             totals = {}
     return dict(token_counts(totals), attempts=attempts, cost_usd=None)
+
+
+def combined_usage(calls):
+    """Merge final SDK snapshots, never intermediate cumulative updates or partial totals."""
+    if len(calls) == 1:
+        return calls[0].copy()
+    rows = [token_counts(c) for c in calls]
+    if any(r["output_tokens"] is None for r in rows):
+        rows = []
+    result = _turn_usage(rows)
+    result["attempts"] = [row for call in calls for row in call.get("attempts", [])]
+    costs = [call.get("cost_usd") for call in calls]
+    if costs and all(type(c) in (int, float) and 0 <= c <= 10**12 for c in costs):
+        result["cost_usd"] = sum(costs)
+    return result
 
 
 class _Client:
@@ -402,7 +418,8 @@ async def run(prompt: str, resume: Optional[str], emit, approve, *, timeout=900,
     digest = hashlib.sha256(prompt.encode()).hexdigest() if review else None
     overlay = build_patch(ROOT, gpt=gpt, probe=probe, review_sha256=digest, agent_id=agent_id,
                           quote_only=getattr(emit, "quote_only", False) is True,
-                          preview_only=getattr(emit, "preview_only", False) is True)
+                          preview_only=getattr(emit, "preview_only", False) is True,
+                          limits=getattr(emit, "limits", None))
     if pool is not None and not (probe or review):
         session = resume or "session-" + uuid4().hex
         try:

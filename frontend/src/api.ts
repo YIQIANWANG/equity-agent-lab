@@ -1,5 +1,6 @@
 export type SessionContext = { kind: 'strategy' | 'record' | 'watch' | 'report' | 'thesis' | 'chain' | 'brief' | 'lab' | 'pool' | 'review' | 'retrospective'; id: string; label: string; rev?: number }
-export type ModelRole = 'chat' | 'stock' | 'strategy' | 'job'
+export const modelRoles = { chat: '研究模型（通用）', stock: '股票模型', strategy: '策略模型', job: '定时任务' } as const
+export type ModelRole = keyof typeof modelRoles
 export type AgentCatalog = {
   default: string
   items: { id: string; label: string; tools: string[]; children: string[] }[]
@@ -26,7 +27,7 @@ export type Usage = TokenUsage & {
 }
 export type Session = {
   id: string; title: string; seq: number; active: string | null; context?: SessionContext | null
-  model_id?: string | null; role?: ModelRole; agent_id: string | null
+  model_id?: string | null; role?: ModelRole; agent_id: string | null; auto_dispatch?: boolean
   owner: 'web' | 'desktop'; epoch: number; sent: boolean; archived: boolean
 }
 export type Original = {

@@ -15,9 +15,10 @@ from equity_agent_lab.__main__ import main
 
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLES = ROOT / "examples"
-REVIEW = EXAMPLES / "jobs/review.json"
-HOLDOUT = EXAMPLES / "jobs/holdout.json"
-BUNDLE = (EXAMPLES / "research.json").read_text(encoding="utf-8")
+FIXTURES = ROOT / "tests/fixtures"
+REVIEW = FIXTURES / "jobs/review.json"
+HOLDOUT = FIXTURES / "jobs/holdout.json"
+BUNDLE = (FIXTURES / "research.json").read_text(encoding="utf-8")
 
 
 class PeriodicCliTests(unittest.TestCase):
@@ -67,8 +68,8 @@ class PeriodicCliTests(unittest.TestCase):
         manual = self.validate()
         saved = Path("results") / f"holdout-v1-{manual['run_sha256']}.json"
         self.assertEqual(json.loads(saved.read_text(encoding="utf-8")), holdout)
-        self.assertEqual(self.cli("analyze", "--selection", saved, "--brief", EXAMPLES / "analysis.json",
-                                  "--data", EXAMPLES / "disclosures.json", "--save"), review)
+        self.assertEqual(self.cli("analyze", "--selection", saved, "--brief", FIXTURES / "analysis.json",
+                                  "--data", FIXTURES / "disclosures.json", "--save"), review)
         before = {p: p.stat().st_mtime_ns for p in saved.parent.iterdir()}
         self.assertEqual(len(before), 2)
         self.assertEqual(self.cli("run", "--job", HOLDOUT, "--save"), holdout)
@@ -142,7 +143,7 @@ class PeriodicCliTests(unittest.TestCase):
         config = json.loads(REVIEW.read_text())
         for key in ("plan", "data", "brief"):
             config[key] = str(REVIEW.parent / config[key])
-        bundle = json.loads((EXAMPLES / "disclosures.json").read_text())
+        bundle = json.loads((FIXTURES / "disclosures.json").read_text())
         bundle["financials"].pop("600036.SH")
         Path("partial.json").write_text(json.dumps(bundle))
         Path("task.json").write_text(json.dumps({**config, "disclosures": "partial.json"}))

@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 class BacktestTests(unittest.TestCase):
     def setUp(self):
         self.config = json.loads((ROOT / "strategies/three-down.json").read_text())
-        self.history = json.loads((ROOT / "examples/backtest.json").read_text())
+        self.history = json.loads((ROOT / "tests/fixtures/backtest.json").read_text())
         self.rows = self.history["data"]
 
     def simulate(self):

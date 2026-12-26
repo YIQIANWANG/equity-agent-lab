@@ -1,5 +1,6 @@
 """Workstation strategy upgrades keep old replay, associations and chat bindings."""
 from lab_case import ServiceCase
+from validation_fixture import portfolio, single, validation_fixture
 from equity_agent_lab.workbench.context import resolve
 from equity_agent_lab.workbench.store import Store
 from equity_agent_lab.workbench.strategies import matches
@@ -35,22 +36,22 @@ class ComponentVersions(ServiceCase):
         for spec in (self.legacy, new):
             self.assertEqual(resolve(persisted, "strategy", spec["id"])[1], spec)
 
+    @validation_fixture()
     def test_saved_runs_replay_and_link_only_to_the_exact_component_definitions(self):
-        def single(spec):
-            return self.post("/api/validation", dict(source="sample", mode="single",
-                                                     strategies=[spec["id"]], save=True))
+        def run_single(spec):
+            return self.post("/api/validation", dict(single(), strategies=[spec["id"]], save=True))
 
-        original = single(self.legacy)
+        original = run_single(self.legacy)
         new = self.post("/api/strategies", self.body)
-        result = single(new)
-        self.assertEqual(result, single(new))
-        self.assertEqual(original, single(self.legacy))
+        result = run_single(new)
+        self.assertEqual(result, run_single(new))
+        self.assertEqual(original, run_single(self.legacy))
         self.assertNotEqual(original["id"], result["id"])
         self.assertEqual(result["traces"][0]["orders"][1]["trigger"], "stop_loss")
         summary = self.api.get("/api/records/" + result["id"]).json()
         self.assertEqual(summary["strategy"], self.body)
         self.assertFalse(matches(summary, dict(new, risk={"stop_loss_pct": 3})))
-        mixed = self.post("/api/validation", dict(source="sample", mode="portfolio", save=True,
+        mixed = self.post("/api/validation", dict(portfolio(), save=True,
                                                   strategies=[self.legacy["id"], new["id"]]))
         self.assertEqual(self.linked(self.legacy), {original["id"], mixed["id"]})
         self.assertEqual(self.linked(new), {result["id"], mixed["id"]})

@@ -13,7 +13,8 @@ from equity_agent_lab.workbench import paper
 @contextmanager
 def paper_fixture():
     original_start, original_end = paper.activate, paper.advance
-    history = read_json(Path("examples/backtest.json"))
+    history = read_json(Path("tests/fixtures/backtest.json"))
+    history["source"] = "tencent"
     days = {date.fromisoformat(row["date"]) for row in history["data"]}
     start = datetime(2025, 1, 6, 8, tzinfo=SHANGHAI)
     end = datetime(2025, 1, 17, 16, tzinfo=SHANGHAI)

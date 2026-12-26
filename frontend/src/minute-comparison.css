@@ -1,9 +1,5 @@
-.validation .page-heading { flex-wrap: wrap; }
-.minute-comparison { margin-bottom: 20px; overflow-wrap: anywhere; }
-.minute-comparison form, .minute-outcome, .minute-plot { margin-top: 18px; }
-.minute-comparison .candidate-list input { flex-shrink: 0; }
-.minute-comparison .candidate-list label { min-width: 0; }
-.minute-outcome { border-top: 1px solid var(--line); padding-top: 20px; }
+.minute-comparison { overflow-wrap: anywhere; }
+.minute-outcome, .minute-plot { margin-top: 18px; }
 .minute-outcome p { margin: 6px 0 0; }
 .minute-legend { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; font-size: 13px; }
 .minute-legend time { color: var(--muted); }
@@ -14,7 +10,3 @@
 .minute-statistics article { background: #f4f8f7; padding: 14px; border-radius: 6px; border-left: 4px solid; }
 .minute-statistics h3 { font-size: 14px; margin: 0; display: flex; flex-wrap: wrap; gap: 6px; justify-content: space-between; }
 .minute-statistics summary { font-size: 13px; cursor: pointer; color: var(--teal); margin-top: 8px; }
-.validation-form > h2 { margin-bottom: 16px; }
-
-.minute-comparison fieldset { grid-template-columns: minmax(0, 1fr); }
-.minute-comparison .validation-inputs label { min-width: 0; }

@@ -81,4 +81,6 @@ def catalog(root=ROOT):
 
     for name in agents:
         visit(name, set())
-    return agents
+    # Use the declared role order in both the workbench and the Desktop bundle.
+    order = [DEFAULT_AGENT, *agents[DEFAULT_AGENT]["children"]]
+    return {name: agents[name] for name in order} | agents

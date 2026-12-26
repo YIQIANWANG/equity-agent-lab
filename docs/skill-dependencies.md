@@ -9,7 +9,7 @@
 | 入口 | 离线能力 | 可选依赖 |
 | --- | --- | --- |
 | [stock-analysis](../.agents/skills/stock-analysis/SKILL.md) | 公司与证据复核 | 使用项目查询工具，在线取数需网络 |
-| [strategy-research](../.agents/skills/strategy-research/SKILL.md) | 研究设计与合成样本回测 | 使用项目的策略引擎 |
+| [strategy-research](../.agents/skills/strategy-research/SKILL.md) | 研究设计与在线历史回测 | 使用项目的策略引擎 |
 | [investing-market-data](../.agents/skills/investing-market-data/SKILL.md) | 行情格式解析与财务口径检查 | 标准库，真实查询需网络 |
 | [investing-company-research](../.agents/skills/investing-company-research/SKILL.md) | 财报验算、报告抽检、引用核验 | 提取 PDF 需 PyMuPDF，表格与元数据分别用 pdfplumber 和 pypdf。部分行情辅助命令使用 curl，港股 Shell 示例还使用 Bash、iconv 和 awk |
 | [investing-industry-research](../.agents/skills/investing-industry-research/SKILL.md) | 行业研究底稿初始化与校验 | 标准库 |

@@ -1,6 +1,6 @@
 {
   "id": "valuation",
-  "label": "估值",
+  "label": "估值分析",
   "tools": [
     "stock_lookup",
     "stock_research"

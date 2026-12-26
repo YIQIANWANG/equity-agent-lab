@@ -11,7 +11,7 @@ import './lab.css'
 type Access = { token: string; connected: boolean }
 type Props = Access & { route: string; discuss: (kind: string, id: string) => void }
 type Settings = {
-  source: 'sample' | 'online'; train_end: string; end: string; benchmark: string; extra_bps: number
+  source: 'online'; train_end: string; end: string; benchmark: string; extra_bps: number
 }
 type Summary = Settings & { id: string; updated: string; completed: boolean }
 type Preview = {
@@ -35,7 +35,6 @@ const indices: Record<string, string> = {
   '000300.SH': '沪深 300', '000905.SH': '中证 500', '000852.SH': '中证 1000', '000001.SH': '上证综指',
 }
 const strategy = (s: Version) => s.name + ' · v' + s.version
-const origin = (s: Settings) => s.source === 'sample' ? '合成样本' : '在线数据'
 const stamp = (time: string) => new Date(time).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false })
 const amount = (n: number) => n.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const signed = (n: number | null, unit = '%') => n == null ? '—'
@@ -49,7 +48,7 @@ function History({ token }: { token: string }) {
     <h2>实验记录</h2>
     {fallback || (data?.length ? data.map(row => <a key={row.id} href={'#lab/' + row.id}
       aria-label={'打开实验 ' + row.id.slice(0, 8)}>
-      <span><strong>{indices[row.benchmark]} · {origin(row)}</strong>
+      <span><strong>{indices[row.benchmark]} · 在线日线</strong>
         <small>训练截至 {row.train_end}</small>
         <small>样本外截至 {row.end} · 加 {row.extra_bps} bp</small>
         <span className="lab-line"><b>{row.completed ? '已完成' : '待运行'}</b>
@@ -67,7 +66,7 @@ function Snapshot({ data }: { data: Preview }) {
   const { config, checks, selected } = data
   return <section className="panel lab-stack">
     <div className="lab-line"><h2>预检结果</h2>
-      <small>{origin(config)} · {indices[config.benchmark]} · 每边额外滑点 {config.extra_bps} bp</small>
+      <small>在线日线 · {indices[config.benchmark]} · 每边额外滑点 {config.extra_bps} bp</small>
     </div>
     <div className="lab-ranges">
       <div>选股日 · 入选 {selected.length} 只<strong>{config.plan.as_of}</strong></div>
@@ -98,7 +97,6 @@ function Snapshot({ data }: { data: Preview }) {
 }
 
 function Setup({ token, connected, choices }: Access & { choices: Spec[] }) {
-  const [online, toggle] = useState(false)
   const { data: plan, fallback } = useResource<object>('validation/plan', token)
   const [draft, edit] = useState<string>()
   const [benchmark, choose] = useState('000300.SH')
@@ -125,9 +123,9 @@ function Setup({ token, connected, choices }: Access & { choices: Spec[] }) {
     setBusy(true)
     try {
       const body = {
-        source: online ? 'online' : 'sample', strategies, train_end: form.get('train_end'), end: form.get('end'),
-        benchmark: online ? form.get('benchmark') : '000300.SH', extra_bps: Number(form.get('extra_bps')),
-        ...(online ? { plan: JSON.parse(String(form.get('plan'))) } : {}),
+        source: 'online', strategies, train_end: form.get('train_end'), end: form.get('end'),
+        benchmark: form.get('benchmark'), extra_bps: Number(form.get('extra_bps')),
+        plan: JSON.parse(String(form.get('plan'))),
       }
       const preview = await api<Preview>('lab/preflight', token, body)
       setChecked({ preview, body })
@@ -152,15 +150,8 @@ function Setup({ token, connected, choices }: Access & { choices: Spec[] }) {
   return <div className="lab-stack">
     <form className="panel" onSubmit={preflight} onChange={reset}>
       <fieldset className="lab-stack" disabled={busy}>
-        <div className="lab-line"><h2>实验设置</h2>
-          <div className="segments" role="group" aria-label="数据来源">
-            {['合成样本', '在线数据'].map((name, i) => <button key={name} type="button"
-              aria-pressed={online === !!i} onClick={() => { if (online !== !!i) { reset(); toggle(!!i) } }}>
-              {name}</button>)}
-          </div>
-        </div>
-        <p>{online ? '预检和锁定会查询交易日历及选股时已公开的数据。请核对历史成分、可得日和应有数量。'
-          : '合成样本使用演示名单和沪深 300，选股日为 2025-01-09。结果仅用于验证流程。'}</p>
+        <h2>实验设置</h2>
+        <p>预检和锁定会查询交易日历及选股时已公开的数据。请填写选股日、历史窗口、股票池来源、可得日期及完整成员并核对数量。</p>
         <div role="group" aria-label="候选策略">
           <div className="lab-line"><strong>候选策略</strong><small>选择 1 至 12 个版本</small></div>
           <div className="lab-candidates">{choices.map(s => <label key={s.id}>
@@ -173,17 +164,17 @@ function Setup({ token, connected, choices }: Access & { choices: Spec[] }) {
           <label>训练截止日<input name="train_end" type="date" defaultValue="2025-01-17" required /></label>
           <label>样本外结束日<input name="end" type="date" defaultValue="2025-01-24" required /></label>
           <label>额外滑点 bp<input name="extra_bps" type="number" defaultValue={10} min={1} max={500} required /></label>
-          {online && <label>基准指数<select name="benchmark" aria-label="基准指数" value={benchmark}
+          <label>基准指数<select name="benchmark" aria-label="基准指数" value={benchmark}
             onChange={e => choose(e.target.value)}>
             {Object.entries(indices).map(([code, label]) => <option value={code} key={code}>{label}</option>)}
-          </select></label>}
+          </select></label>
         </div>
-        {online && (fallback || <label>选股计划<textarea aria-label="选股计划" name="plan" rows={7} required spellCheck={false}
-          value={draft ?? JSON.stringify(plan, null, 2)} onChange={e => edit(e.target.value)} /></label>)}
+        {fallback || <label>选股计划<textarea aria-label="选股计划" name="plan" rows={7} required spellCheck={false}
+          value={draft ?? JSON.stringify(plan, null, 2)} onChange={e => edit(e.target.value)} /></label>}
         <p>按不复权日线模拟次日开盘成交。额外滑点仅用于样本外压力测试，在每边原滑点上增加。1 bp 等于 0.01%。</p>
         <div className="lab-line lab-submit">
           <small>预检不保存结果，也不计算样本外收益。</small>
-          <button className="action primary" disabled={!connected || (online && !plan)}>
+          <button className="action primary" disabled={!connected || !plan}>
             {busy && !checked ? <LoaderCircle /> : <ClipboardCheck />}运行预检</button>
         </div>
       </fieldset>
@@ -252,7 +243,7 @@ function Report({ data, result }: { data: Trial; result: Outcome }) {
     <section className="panel lab-stack">
       <div className="lab-line"><h2>样本外表现</h2>
         <strong>{strategy(result.winner)}</strong></div>
-      <p>{origin(data.config)} · {data.test_start} 至 {data.config.end} · {data.test_sessions} 个交易日</p>
+      <p>在线日线 · {data.test_start} 至 {data.config.end} · {data.test_sessions} 个交易日</p>
       <div className="trace-metrics">
         <div>组合收益<strong>{signed(base.return_pct)}</strong></div>
         <div>{indices[data.config.benchmark]} 收益<strong>{signed(base.benchmark_pct)}</strong></div>
@@ -312,7 +303,7 @@ function Detail({ id, token, connected, discuss }: Omit<Props, 'route'> & { id: 
   if (trial.id !== id) return <p className="problem" role="alert">实验编号不一致，请从实验记录重新打开。</p>
   return <div className="lab-stack">
     <div className="lab-line" ref={header}>
-      <small><LockKeyhole /> {origin(trial.config)} · {id.slice(0, 8)} · {stamp(trial.updated)} 锁定</small>
+      <small><LockKeyhole /> 在线日线 · {id.slice(0, 8)} · {stamp(trial.updated)} 锁定</small>
       {trial.result && <button className="action primary" onClick={() => discuss('lab', id)}>
         <MessageCircle />讨论实验</button>}
     </div>

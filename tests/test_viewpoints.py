@@ -30,6 +30,15 @@ class ViewpointTests(ServiceCase):
             time.sleep(.01)
         self.fail("评审超时")
 
+    def test_viewpoint_sources_keep_original_time_and_omit_content(self):
+        key = self.body["report_id"]
+        doc = self.store.get("reports", key)
+        expected = {field: doc[field] for field in ("id", "title", "version", "updated", "symbol")}
+        for deleted in (False, True, False):
+            self.api.post(f"/api/reports/{key}/status", json={"deleted": deleted}).raise_for_status()
+            sources = self.api.get("/api/viewpoints/sources").json()
+            self.assertEqual(sources, [dict(expected, deleted=deleted)])
+
     def test_review_retry_close(self):
         run = "/api/viewpoints"
         for change in (dict(authorized=False), dict(symbol="000001")):

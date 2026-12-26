@@ -1,5 +1,6 @@
 .paper { color: var(--ink); font-variant-numeric: tabular-nums; }
-.paper-form { display: grid; grid-template-columns: 1fr 1fr auto; align-items: end; gap: 16px; margin-bottom: 20px; }
+.paper-form { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr) auto; align-items: end; gap: 16px; margin-bottom: 20px; }
+.paper-form h2 { grid-column: 1/-1; }
 .paper-form label { display: grid; gap: 8px; min-width: 0; color: #496165; font-size: 13px; }
 .paper :is(input,select) {
   background: white; height: 40px; padding: 8px 12px; font: inherit; font-size: 14px;
@@ -9,7 +10,8 @@
 .paper .action { height: 40px; }
 .paper-form p { grid-column: 1/-1; color: var(--muted); font-size: 13px; line-height: 1.7; }
 .paper-toolbar, .paper-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
-.paper-toolbar button { margin-left: auto; }
+.paper-toolbar select { flex: 1 1 220px; }
+.paper-toolbar button { min-height: 40px; }
 .paper-meta { color: var(--muted); font-size: 13px; gap: 8px 20px; margin-top: 16px; }
 .paper-meta b { font-weight: 550; color: var(--ink); margin-left: 5px; }
 .paper-status { margin: 12px 0; color: var(--teal); font-size: 13px; }
@@ -20,31 +22,35 @@
   gap: 15px; color: var(--muted); padding: 36px 14px; text-align: center; line-height: 1.7;
 }
 .paper-empty .lucide { color: #6fa698; stroke-width: 1.4; width: 36px; height: 36px; }
-@media (max-width: 940px) {
-  .paper-form { grid-template-columns: minmax(0, 1fr); }
-  .paper-toolbar select { order: 3; width: 100%; }
-}
 
-.minute-paper { margin-bottom: 24px; overflow-wrap: anywhere; }
-.minute-paper > h2, .daily-paper-title { margin-bottom: 16px; }
+.minute-paper { overflow-wrap: anywhere; }
+.minute-paper > .panel + .panel, .minute-paper > a + .panel { margin-top: 20px; }
 .minute-paper fieldset {
-  border: 0; margin: 0; padding: 0; min-width: 0; display: grid;
-  grid-template-columns: repeat(3, minmax(0,1fr)); gap: 14px; align-items: end;
+  border: 0; margin: 16px 0 0; padding: 0; min-width: 0; display: grid;
+  grid-template-columns: repeat(3, minmax(0,1fr)); gap: 16px; align-items: end;
 }
-.minute-paper fieldset label { display: grid; gap: 8px; font-size: 13px; color: #496165; }
+.minute-paper fieldset label { display: grid; gap: 8px; min-width: 0; font-size: 13px; color: #496165; }
 .minute-paper fieldset :is(input,select) { width: 100%; }
 .minute-paper .minute-note { font-size: 13px; color: var(--muted); line-height: 1.65; grid-column: 1/-1; }
+.minute-paper .panel > h2 + .minute-note { margin-top: 16px; }
 .minute-paper a { color: var(--teal); text-decoration: underline; }
-.minute-paper fieldset .minute-grant { display: flex; align-items: center; grid-column: span 2; align-self: center; }
-.minute-paper .minute-grant input { width: 16px; height: 16px; flex: none; accent-color: var(--teal); }
-.minute-paper .minute-ledger { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 16px; }
-.minute-paper .paper-toolbar select { max-width: min(100%, 480px); }
-.minute-paper .paper-toolbar button + button { margin-left: 0; }
+.paper-run {
+  grid-column: 1/-1; display: flex; align-items: center; gap: 16px; justify-content: space-between;
+  border-top: 1px solid var(--line); padding-top: 16px;
+}
+.paper-run button { flex: none; }
+.minute-paper fieldset .minute-grant { display: flex; align-items: center; line-height: 1.65; cursor: pointer; }
+.minute-paper .minute-grant input { width: 16px; height: 16px; margin: 0; flex: none; accent-color: var(--teal); }
 .minute-paper summary { cursor: pointer; color: var(--teal); font-size: 14px; padding: 14px 0; }
 .minute-paper .trade-scroll { margin-top: 12px; }
-@media (max-width: 940px) {
-  .minute-paper fieldset { grid-template-columns: minmax(0,1fr); }
-  .minute-paper fieldset .minute-grant { grid-column: 1; }
-  .minute-paper .paper-toolbar select { order: 0; max-width: 100%; }
-  .minute-paper .paper-toolbar button { margin-left: 0; }
+@media (max-width: 1000px) {
+  .paper-toolbar h2 { width: 100%; }
+}
+@media (max-width: 900px) {
+  .paper-form, .minute-paper fieldset { grid-template-columns: minmax(0, 1fr); }
+  .paper-toolbar select { flex-basis: 100%; }
+  .paper-toolbar button { flex: 1 1 auto; }
+}
+@media (max-width: 540px) {
+  .paper-run { align-items: stretch; flex-direction: column; }
 }

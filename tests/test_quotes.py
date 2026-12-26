@@ -1,7 +1,7 @@
 """Synthetic snapshots and exchange sessions. No network or wall-clock dependency."""
 
 import unittest
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from unittest.mock import patch
 
 from equity_agent_lab.market import quotes, trading
@@ -107,10 +107,22 @@ class TradingCalendarTests(unittest.TestCase):
         fetch.return_value = {"data": rows}
         self.assertEqual(trading.trading_days(month, date(2026, 10, 12)), {date(2026, 10, 9)})
         for invalid in ([], rows[1:], [rows[1]] + rows[1:],
-                        [dict(rows[0], jybz="unknown")] + rows[1:]):
+                        [dict(rows[0], jybz="unknown")] + rows[1:],
+                        rows[:2] + [dict(rows[2], jybz="1")] + rows[3:]):  # Saturday
             fetch.return_value = {"data": invalid}
             with self.assertRaises(DataError):
                 trading.trading_days(month, month)
+
+    @patch.object(trading, "_month", return_value={date(2026, 12, 14), date(2026, 12, 15)})
+    def test_explicit_clock_is_converted_to_shanghai_before_calendar_lookup(self, month):
+        for at in ("2026-12-15 10:00:00", "2026-12-15 06:00:00"):
+            now = local(at)
+            with self.subTest(at=at):
+                result = trading.session(now.astimezone(timezone.utc))
+                self.assertEqual(result, trading.session(now))
+                self.assertEqual(result[2].tzinfo, SHANGHAI)
+        with self.assertRaises(DataError):
+            trading.session(datetime(2026, 12, 15, 10))
 
     @patch.object(trading, "_month")
     def test_first_holiday_uses_previous_month(self, month):

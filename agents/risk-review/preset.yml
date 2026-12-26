@@ -1,6 +1,6 @@
 {
   "id": "risk-review",
-  "label": "风险评审",
+  "label": "风险分析",
   "tools": [
     "stock_lookup",
     "stock_research",

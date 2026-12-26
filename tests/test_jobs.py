@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 from lab_case import ServiceCase
 from job_fixture import sample_screen
+from validation_fixture import portfolio
 from equity_agent_lab.market import SHANGHAI
 from equity_agent_lab.workbench import jobs
 
@@ -16,7 +17,7 @@ def clock(hour, day=9):
 class Jobs(ServiceCase):
     def setUp(self):
         super().setUp()
-        self.plan = self.api.get("/api/validation/plan").json()
+        self.plan = portfolio()["plan"]
         self.body = dict(name="收盘实验", at="16:00", plan=self.plan, window_days=30, analyze=False)
         self.scheduler = self.app.state.scheduler
 
@@ -108,7 +109,7 @@ class Jobs(ServiceCase):
             self.assertEqual(len(result["failures"]),1)
             path = "/api/records/" + result["result_id"]
             view = self.api.get(path + "?view=true").json()
-            self.assertTrue(view["synthetic"])
+            self.assertFalse(view["synthetic"])
             self.assertEqual(view["record"], self.api.get(path).json())
             self.assertIn(result["result_id"],outputs[-1])
             self.assertEqual(result["session_id"],row["session_id"])

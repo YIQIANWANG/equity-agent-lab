@@ -3,6 +3,7 @@ import { CalendarClock, LoaderCircle, Play, RefreshCw } from 'lucide-react'
 import { api } from './api'
 import { NavChart, Orders, type NavPoint, type ValidationResult } from './Validation'
 import { MinutePaper } from './MinutePaper'
+import { StrategyTabs, type StrategyPeriod } from './StrategyTabs'
 import './paper.css'
 
 type Strategy = { id: string; name: string; version: number; initial_cash: number }
@@ -11,7 +12,7 @@ type Side = 'buy' | 'sell'
 type PaperAccount = Balances & {
   id: string; rev: number; name: string; version: number; strategy_id: string; symbol: string
   start: string; as_of: string | null; initial_cash: number; return_pct: number
-  source: 'synthetic' | 'eastmoney' | 'tencent' | null
+  source: 'eastmoney' | 'tencent' | null
   curve: (NavPoint & Balances & { signal: Side | null })[]
   orders: ValidationResult['traces'][number]['orders']
   pending: { side: Side; signal_date: string } | null
@@ -26,7 +27,6 @@ function Ledger({ account }: { account: PaperAccount }) {
   const { curve, pending, return_pct: gain } = account
   return <>
     <div className="paper-meta">
-      {account.source === 'synthetic' && <span className="sample-flag">合成样本</span>}
       <span>启用日 <b>{account.start}</b></span>
       <span>结算至 <b>{account.as_of ?? '尚未结算'}</b></span>
       <span>初始资金 <b>¥{money(account.initial_cash)}</b></span>
@@ -67,15 +67,18 @@ function Ledger({ account }: { account: PaperAccount }) {
 
 export function Paper({ token, id }: { token: string; id?: string }) {
   const [strategies, setStrategies] = useState<Strategy[]>([])
-  const [accounts, setAccounts] = useState<PaperAccount[]>([])
+  const [accounts, setAccounts] = useState<PaperAccount[]>()
+  const [period, choose] = useState<StrategyPeriod>()
   const [chosen, setChosen] = useState('')
   const [selected, setSelected] = useState('')
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState<'loading' | 'create' | 'advance' | null>('loading')
   const [attempt, refresh] = useState(0)
-  const account = id !== undefined ? accounts.find(item => item.id === id)
-    : accounts.find(item => item.id === selected) ?? accounts[0]
+  // Both kinds of account share #paper/<id>. Resolve it before displaying the first panel.
+  const linked = id ? accounts?.find(item => item.id === id) : undefined
+  const account = linked ?? accounts?.find(item => item.id === selected) ?? accounts?.[0]
+  const active = period ?? (linked ? 'daily' : 'minute')
   const strategy = strategies.find(item => item.id === chosen)
     ?? strategies.find(item => item.name === 'three-down' && item.version === 1) ?? strategies[0]
 
@@ -107,7 +110,7 @@ export function Paper({ token, id }: { token: string; id?: string }) {
       if (creating) row = await api<PaperAccount>('paper', token, { strategy_id: strategy.id, symbol })
       else if (account) row = await api<PaperAccount>('paper/' + encodeURIComponent(account.id) + '/advance', token, {})
       else return
-      setAccounts(prev => [row, ...prev.filter(item => item.id !== row.id)])
+      setAccounts(prev => [row, ...(prev ?? []).filter(item => item.id !== row.id)])
       setSelected(row.id)
       if (id !== undefined && creating && location.hash === '#paper/' + id) location.hash = 'paper/' + row.id
       setMessage(creating ? '已启用模拟账户' : row.as_of === account?.as_of
@@ -132,45 +135,52 @@ export function Paper({ token, id }: { token: string; id?: string }) {
         <RefreshCw className={busy === 'loading' ? 'spin' : ''} />刷新账户
       </button>
     </div>
-    {(!id || (!account && !busy)) && <MinutePaper token={token} id={id} revision={attempt} />}
-    {(!id || account) && <h2 className="daily-paper-title">日线模拟</h2>}
-    {(!id || account) && <form className="panel paper-form" onSubmit={activate}>
-      <label>策略版本
-        <select aria-label="策略版本" disabled={!!busy} value={strategy?.id ?? ''}
-          onChange={event => setChosen(event.target.value)}>
-          {strategies.map(s => <option key={s.id} value={s.id}>{label(s)}</option>)}
-        </select>
-      </label>
-      <label>证券代码
-        <input name="symbol" required aria-label="证券代码" placeholder="例如 600036.SH"
-          autoComplete="off" disabled={!!busy} pattern=".*\S.*" />
-      </label>
-      <button className="action primary" disabled={!!busy || !strategy}>
-        {busy === 'create' ? <LoaderCircle className="spin" /> : <Play />}启用模拟
-      </button>
-      <p>上海时间 15:30 起启用的账户从次日开始。手动更新仅补齐已完成的交易日，不会提交真实委托。</p>
-    </form>}
-    {error && <div role="alert" className="problem">{error}</div>}
-    {message && <p className="paper-status" role="status">{message}</p>}
-    {account ? <div className="panel">
-      <div className="paper-toolbar">
-        <h2>模拟账户</h2>
-        <select aria-label="模拟账户" value={account.id} disabled={!!busy}
-          onChange={e => {
-            if (id !== undefined) location.hash = 'paper/' + e.target.value
-            else { setSelected(e.target.value); setMessage(''); setError('') }
-          }}>
-          {accounts.map(item => <option key={item.id} value={item.id}>
-            {item.symbol}　{label(item)}　{item.start}
-          </option>)}
-        </select>
-        <button className="action primary" disabled={!!busy} onClick={() => update()}>
-          <RefreshCw className={busy === 'advance' ? 'spin' : ''} />手动更新
-        </button>
+    {id && !accounts && busy ? <p role="status">正在读取模拟账户…</p> : <>
+      <StrategyTabs period={active} onChange={choose} />
+      <div hidden={active !== 'minute'}>
+        <MinutePaper token={token} id={linked ? undefined : id} revision={attempt} active={active === 'minute'} />
       </div>
-      <Ledger key={account.id} account={account} />
-    </div> : id === undefined && !busy && !error && <div className="paper-empty">
-      <CalendarClock />选择策略版本并填写证券代码，开始跟踪模拟收益。
-    </div>}
+      <div hidden={active !== 'daily'}>
+        <form className="panel paper-form" onSubmit={activate}>
+          <h2>单股模拟</h2>
+          <label>策略版本
+            <select aria-label="策略版本" disabled={!!busy} value={strategy?.id ?? ''}
+              onChange={event => setChosen(event.target.value)}>
+              {strategies.map(s => <option key={s.id} value={s.id}>{label(s)}</option>)}
+            </select>
+          </label>
+          <label>证券代码
+            <input name="symbol" required aria-label="证券代码" placeholder="例如 600036.SH"
+              autoComplete="off" disabled={!!busy} pattern=".*\S.*" />
+          </label>
+          <button className="action primary" disabled={!!busy || !strategy}>
+            {busy === 'create' ? <LoaderCircle className="spin" /> : <Play />}启用模拟
+          </button>
+          <p>上海时间 15:30 起启用的账户从次日开始。手动更新仅补齐已完成的交易日，不会提交真实委托。</p>
+        </form>
+        {error && <div role="alert" className="problem">{error}</div>}
+        {message && <p className="paper-status" role="status">{message}</p>}
+        {account ? <div className="panel">
+          <div className="paper-toolbar">
+            <h2>模拟账户</h2>
+            <select aria-label="模拟账户" value={account.id} disabled={!!busy}
+              onChange={e => {
+                if (id !== undefined) location.hash = 'paper/' + e.target.value
+                else { setSelected(e.target.value); setMessage(''); setError('') }
+              }}>
+              {accounts?.map(item => <option key={item.id} value={item.id}>
+                {item.symbol}　{label(item)}　{item.start}
+              </option>)}
+            </select>
+            <button className="action primary" disabled={!!busy} onClick={() => update()}>
+              <RefreshCw className={busy === 'advance' ? 'spin' : ''} />手动更新
+            </button>
+          </div>
+          <Ledger key={account.id} account={account} />
+        </div> : !busy && !error && <div className="paper-empty">
+          <CalendarClock />选择策略版本并填写证券代码，开始跟踪模拟收益。
+        </div>}
+      </div>
+    </>}
   </div>
 }

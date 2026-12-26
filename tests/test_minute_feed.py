@@ -2,13 +2,14 @@ from datetime import datetime, date
 from unittest import TestCase
 from unittest.mock import patch
 
+import minute_fixture
 from equity_agent_lab.market import SHANGHAI
 from equity_agent_lab.workbench import minute_feed as feed
 
 
 class FeedTests(TestCase):
     def test_sample_blocks_and_gap(self):
-        batches, notes = feed.sample(["600519.SH"], [1, 5, 15, 30, 60])
+        batches, notes = minute_fixture.sample(["600519.SH"], [1, 5, 15, 30, 60])
         self.assertIn("合成", notes[0])
         self.assertEqual([len(batches[i]) for i in (1, 5, 15, 30, 60)], [720, 144, 48, 24, 12])
         self.assertEqual([f["time"][11:16] for f in batches[60][:4]], ["10:30","11:30","14:00","15:00"])
@@ -17,7 +18,7 @@ class FeedTests(TestCase):
         self.assertEqual(bar["open"], batches[1][120]["bars"]["600519.SH"]["open"])
         batches[1][4] = batches[1][5]
         with self.assertRaises(ValueError):
-            feed.aggregate(batches[1], 5)
+            minute_fixture.aggregate(batches[1], 5)
 
     def test_last_close_missing_data_and_actions(self):
         now = datetime(2025, 1, 6, 16, tzinfo=SHANGHAI)
