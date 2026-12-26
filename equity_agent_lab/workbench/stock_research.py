@@ -262,6 +262,7 @@ def backtest(store, body: Backtest):
             return _failure("日线缺行，不能自动作为停牌回测")
         result = run_backtest(parsed, history)
         return dict(status="ok", strategy_id=body.strategy_id, name=spec["name"], version=spec["version"],
+                    requested_start=first.isoformat(), requested_end=end.isoformat(),
                     start=result["start"], end=result["end"], metrics=result["metrics"],
                     source=result["source"], method=result["method"], run_sha256=result["run_sha256"],
                     pending=result["pending"], warnings=result["warnings"], saved=False)

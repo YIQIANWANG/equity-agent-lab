@@ -5,10 +5,13 @@ import unittest
 from datetime import datetime
 from unittest.mock import patch
 
-from equity_agent_lab.market import SHANGHAI
-from equity_agent_lab.workbench import models, routines, strategies, watch
-from equity_agent_lab.workbench.chat import Chat
-from equity_agent_lab.workbench.store import Conflict, Store
+from optional_deps import workbench_imports
+
+with workbench_imports():
+    from equity_agent_lab.market import SHANGHAI
+    from equity_agent_lab.workbench import models, routines, strategies, watch
+    from equity_agent_lab.workbench.chat import Chat
+    from equity_agent_lab.workbench.store import Conflict, Store
 
 
 class RoutineTests(unittest.IsolatedAsyncioTestCase):
@@ -26,7 +29,8 @@ class RoutineTests(unittest.IsolatedAsyncioTestCase):
         self.quote = self.mock(watch, "_quote", return_value=("样例", {
             "quote_time": self.now.isoformat(), "source": "synthetic", "change_pct": 2.05}, []))
         self.item = watch.create_watch(self.store, watch.Quick(symbol="600519", groups=["样例"]))
-        self.base = dict(request_id="job", group="样例", frequency="hourly", action="refresh")
+        self.base = {"request_id": "job", "group": "样例", "confirmed_symbols": ["600519.SH"],
+                         "frequency": "hourly", "action": "refresh"}
 
     def mock(self, obj, attr, **kwargs):
         patcher = patch.object(obj, attr, **kwargs)
@@ -54,8 +58,8 @@ class RoutineTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(Conflict):
             self.create(frequency="daily")
         with self.assertRaises(ValueError):
-            self.create(request_id="invalid", group=None, symbol="000001")
-        daily = self.create(request_id="daily", group=None, symbol="600519", frequency="daily")
+            self.create(request_id="invalid", group=None, confirmed_symbols=None, symbol="000001")
+        daily = self.create(request_id="daily", group=None, confirmed_symbols=None, symbol="600519", frequency="daily")
         watch.create_watch(self.store, watch.Quick(symbol="000001", groups=["样例"]))
         await self.service.tick(self.now.replace(hour=16))
         self.calendar.assert_not_called()

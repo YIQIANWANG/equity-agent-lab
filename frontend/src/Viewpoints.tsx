@@ -9,7 +9,7 @@ type Report = { id: string; symbol?: string | null; deleted?: boolean }
 export type ReportSource = Report & { title: string; version: number; updated: string }
 type ThesisIndex = { sources: ReportSource[]; theses: (Thesis & { status: string })[]; refresh: () => void }
 type Viewpoint = {
-  id: string; report_id: string; title: string; symbol: string; start: string; updated: string
+  id: string; report_id: string; title: string; symbol: string; start: string; updated: string; rev: number
   status: 'running' | 'failed' | 'ready'; error?: string; opinions: Record<string, string>
   hypothesis?: string; support?: string[]; opposition?: string[]; invalid_if?: string; description?: string
   verdict?: { status: string; done: boolean; due_on: string; reason: string }
@@ -178,7 +178,9 @@ export function Viewpoints({ token, report, index }: { token: string; report?: R
   }
   function retry(row: Viewpoint) {
     if (window.confirm('授权沿用本次评审原先绑定的模型，重试未完成的步骤？保留已完成的评审，最多调用五次，可能产生费用。')) {
-      void send('viewpoints/' + encodeURIComponent(row.id) + '/retry', { authorized: true })
+      void send('viewpoints/' + encodeURIComponent(row.id) + '/retry', {
+        authorized: true, rev: row.rev, request_id: crypto.randomUUID(),
+      })
     }
   }
 

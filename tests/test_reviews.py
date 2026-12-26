@@ -183,7 +183,7 @@ class Reviews(unittest.TestCase):
         for failed, expected in [("bear", 2), ("risk", 5)]:
             with self.subTest(role=failed):
                 self.calls.clear()
-                self.reply = lambda r: '{"private-response": "bad"}' if r == failed else review_reply(r)
+                self.reply = lambda r, failed=failed: '{"private-response": "bad"}' if r == failed else review_reply(r)
                 request = str(uuid4())
                 path = self.launch(request_id=request)
                 item = self.wait(path, "failed")
@@ -216,7 +216,7 @@ class Reviews(unittest.TestCase):
 
     def test_cancelled_provider_and_clock_rollback_cannot_leave_a_running_review(self):
         for mode in ("upstream_cancel", "rollback"):
-            def interrupt(role):
+            def interrupt(role, mode=mode):
                 if mode == "upstream_cancel":
                     raise asyncio.CancelledError
                 self.clock.return_value = "2025-01-20T01:00:00+00:00"

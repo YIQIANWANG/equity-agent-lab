@@ -1,4 +1,6 @@
 """One stock note per explicit analysis, with optional model commentary."""
+from __future__ import annotations
+
 import asyncio
 from datetime import datetime
 from typing import Literal
@@ -19,6 +21,8 @@ class Analysis(Input):
     symbol: str
     kind: Literal["technical", "fundamental", "both"]
     authorized: bool = False
+    model_id: str | None = Field(default=None, pattern="^[0-9a-f]{32}$")
+    model_rev: int | None = Field(default=None, ge=0)
 
 
 class Observe(Input):
@@ -46,7 +50,7 @@ def _section(kind, data):
 async def analyze(chat, body, *, model_id=None, permitted=None):
     code = parse_symbol(body.symbol).canonical
     key = fingerprint(["stock-analysis", body.request_id])
-    signature = fingerprint(body.model_dump())
+    signature = fingerprint(body.model_dump(exclude_none=True))
     old = chat.store.find("stock_analyses", key)
     if old:
         if old.get("purged"):
@@ -54,6 +58,15 @@ async def analyze(chat, body, *, model_id=None, permitted=None):
         if old["signature"] != signature:
             raise Conflict("该请求已绑定其他分析")
         return reports.get_active_report(chat.store, old["report_id"])
+    # Scheduled analysis already carries a separately approved, fixed model.
+    # For a direct request check the displayed binding before the first await.
+    if body.authorized and model_id is None:
+        if (body.model_id is None or body.model_rev != chat.catalog.rev
+                or body.model_id != chat.catalog.model_for("equity-research")):
+            raise Conflict("个股分析模型配置已变更或未经确认，请刷新后核对型号并重新授权")
+        model_id = chat.catalog.resolve(body.model_id).id
+    elif body.model_id is not None or body.model_rev is not None:
+        raise ValueError("只有单次授权的个股分析可以指定模型")
     kinds = ("fundamental", "technical") if body.kind == "both" else (body.kind,)
     results = await asyncio.gather(*(asyncio.to_thread(watch.snapshot, code, k) for k in kinds),
                                    return_exceptions=True)

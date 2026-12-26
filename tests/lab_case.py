@@ -4,7 +4,6 @@ from pathlib import Path
 
 try:
     from fastapi.testclient import TestClient
-    import httpx
 except (ModuleNotFoundError, RuntimeError) as exc:
     raise unittest.SkipTest("安装项目 workbench,test 可选依赖后测试") from exc
 

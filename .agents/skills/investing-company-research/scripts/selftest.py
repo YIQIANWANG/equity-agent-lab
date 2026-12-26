@@ -10,7 +10,6 @@
 用法: python3 selftest.py
 退出码 0 = 全通过。
 """
-import os
 import re
 import subprocess
 import sys

@@ -11,5 +11,12 @@ requires-python = ">=3.9"
 dependencies = []
 
 [project.optional-dependencies]
-workbench = ["pypdf>=6.1,<7", "fastapi>=0.115,<0.120", "uvicorn>=0.30,<0.35", "pydantic>=2.9,<2.12"]
-test = ["httpx>=0.27,<0.29"]
+workbench = [
+    "pypdf>=7.2,<8",
+    "fastapi>=0.168.5,<0.169",
+    "starlette>=1.11.2,<2",
+    "anyio>=4.14.2,<5",
+    "uvicorn>=0.30,<0.35",
+    "pydantic>=2.9,<3",
+]
+test = ["httpx2>=2.18,<3"]

@@ -64,8 +64,26 @@ class IntradayTests(unittest.TestCase):
             changed = sample([9, 10, (10, 12)], interval=step)
             self.assertEqual(whole["orders"][0], advance(empty, spec, changed)["orders"][0])
 
+    def test_zero_volume_cannot_change_prices_or_override_held_value(self):
+        frames = sample([9.8, 9.95, 10, 10.5])
+        flat = frames[-1]["bars"][A]
+        flat["volume_lots"] = 0
+        saved = advance(initial([A], 10000), RULE, frames[:-1])["state"]
+        self.assertEqual(saved["positions"][A]["shares"], 900)
+        for checkpoint, batch in [(initial([A], 10000), frames), (saved, frames[-1:])]:
+            with self.assertRaisesRegex(ValueError, "零成交量"):
+                advance(checkpoint, RULE, batch)
+        flat.update(open=10, low=10, close=10)
+        with self.assertRaisesRegex(ValueError, "零成交量"):
+            advance(saved, RULE, frames[-1:])
+        flat["high"] = 10
+        resumed = advance(saved, RULE, frames[-1:])["state"]
+        self.assertEqual(resumed["equity"], 9985.91)
+        self.assertEqual(resumed["positions"], saved["positions"])
+        self.assertEqual(resumed["last_time"], frames[-1]["time"])
+
     def test_limit_pause_and_expired_order(self):
-        frames = sample([9, 10, 11, 12, (11, 9), 8, 10])
+        frames = sample([9, 10, 11, 11, (11, 9), 8, 10])
         frames[2]["bars"][A]["limit_up"] = 11
         frames[3]["bars"][A]["volume_lots"] = 0
         frames[5]["bars"][A]["limit_down"] = 8

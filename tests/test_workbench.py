@@ -7,7 +7,7 @@ from pathlib import Path
 
 try:
     from fastapi.testclient import TestClient
-    import httpx
+    import httpx2
 except (ModuleNotFoundError, RuntimeError) as exc:
     raise unittest.SkipTest("安装项目 workbench,test 可选依赖后测试") from exc
 
@@ -131,7 +131,7 @@ class Workbench(unittest.TestCase):
                     time.sleep(.01)
                 self.assertTrue(server.started)
                 with patch.object(mcp, "BASE", url + "/api"), patch.object(mcp, "ROOT", Path(root)), \
-                        httpx.Client(base_url=url, trust_env=False) as web:
+                        httpx2.Client(base_url=url, trust_env=False) as web:
                     web.headers["X-Lab-Token"] = web.get("/api/bootstrap").json()["token"]
                     sid = web.post("/api/sessions", json={"title": "联调"}).json()["id"]
                     data = {"request_id": "desktop", "message": "暂停"}

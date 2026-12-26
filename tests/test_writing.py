@@ -5,9 +5,12 @@ import tempfile
 import unittest
 from unittest.mock import AsyncMock, patch
 
-from equity_agent_lab.workbench import models, writing
-from equity_agent_lab.workbench.chat import Chat
-from equity_agent_lab.workbench.store import Conflict, Store
+from optional_deps import workbench_imports
+
+with workbench_imports():
+    from equity_agent_lab.workbench import models, writing
+    from equity_agent_lab.workbench.chat import Chat
+    from equity_agent_lab.workbench.store import Conflict, Store
 
 
 class WritingTests(unittest.IsolatedAsyncioTestCase):

@@ -2,7 +2,6 @@
 # -*- coding: utf-8 -*-
 """深度估值卡：门禁 / 装配 / 渲染器校验 的回归测试。"""
 import copy
-import json
 import pathlib
 import sys
 import unittest

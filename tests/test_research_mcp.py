@@ -10,7 +10,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
-from lab_case import create_app, httpx
+from lab_case import create_app
+import httpx2
 import uvicorn
 
 from equity_agent_lab import market
@@ -136,7 +137,7 @@ class ResearchMCP(unittest.TestCase):
             self.assertEqual(reply["error"]["code"], -32601)
 
     def test_boundaries_and_permissions(self):
-        with httpx.Client(base_url=f"http://127.0.0.1:{self.port}", trust_env=False) as client:
+        with httpx2.Client(base_url=f"http://127.0.0.1:{self.port}", trust_env=False) as client:
             for path in ("lookup", "stock", "backtest"):
                 self.assertEqual(client.post("/api/research/" + path, json={}).status_code, 403)
         invalid = self.rpc(

@@ -26,8 +26,8 @@ const version = (s: Strategy) => s.name + ' · v' + s.version
 const times = (hourly: boolean) => hourly ? '10:30、11:30、14:00、15:30' : '15:30'
 const label = (r: Routine) => (r.group ? '分组 · ' + r.group : r.symbols[0]) + ' · ' + actions[r.action]
 
-function CreateRoutine({token, catalog, strategies, cancel, done}: Props & {
-  strategies: Strategy[]; cancel: () => void; done: (item: Routine) => void
+function CreateRoutine({token, catalog, strategies, cancel, done, refreshRoster}: Props & {
+  strategies: Strategy[]; cancel: () => void; done: (item: Routine) => void; refreshRoster: () => void
 }) {
   const {data: rows, fallback} = useResource<Stock[]>('watch', token)
   const [grouped, groupBy] = useState(false)
@@ -54,6 +54,7 @@ function CreateRoutine({token, catalog, strategies, cancel, done}: Props & {
     try {
       done(await api<Routine>('routines', token, {
         request_id: request.current, [grouped ? 'group' : 'symbol']: target, frequency, action,
+        confirmed_symbols: grouped ? symbols.map(s => s.symbol) : undefined,
         strategy_id: action === 'strategy' ? fields.get('strategy') : undefined,
         ...(paid && {authorized: true, model_id: modelId, daily_limit: Number(fields.get('limit'))}),
       }))
@@ -108,7 +109,9 @@ function CreateRoutine({token, catalog, strategies, cancel, done}: Props & {
           onChange={e => grant(e.target.checked)} />授权所选模型按名单及每日上限分析</label></div>}
         {action === 'strategy' && <p>按最近 90 个自然日的完整日线逐股独立回放，盘中只用截至上一交易日的数据。</p>}
       </>)}
-      {error && <p role="alert" className="problem">{error}</p>}
+      {error && <p role="alert" className="problem">{error}
+        {error.startsWith('自选名单已变化') && <button type="button" className="quiet" onClick={refreshRoster}>刷新名单</button>}
+      </p>}
       <div className="job-actions">
         <span>新任务默认暂停。</span>
         <button type="button" className="quiet" onClick={cancel}>取消新建</button>
@@ -200,7 +203,8 @@ export function Routines({token, catalog}: Props) {
         onClick={() => { create(true); fail('') }}><Plus />新建自选任务</button>}
     </div>
     {readError && <p className="problem" role="alert">{readError}</p>}
-    {creating ? <CreateRoutine token={token} catalog={catalog} strategies={strategies ?? []}
+    {creating ? <CreateRoutine key={revision} refreshRoster={() => refresh(n => n + 1)}
+      token={token} catalog={catalog} strategies={strategies ?? []}
       cancel={() => create(false)} done={item => {
         select(item.id); create(false); refresh(n => n + 1)
       }} /> : !data ? !readError && <p>正在读取自选任务…</p> : !row ?

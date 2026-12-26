@@ -1,16 +1,19 @@
 import { useState, type FormEvent } from 'react'
-import { api } from './api'
+import { agentModel, api, type ModelCatalog } from './api'
 import { useResource } from './Results'
 import './analysis.css'
 
 type Note = { id: string; symbol: string; title: string; summary: string; source: string; deleted?: boolean }
 
-export function Analysis({token, symbol}: {token: string; symbol?: string}) {
+export function Analysis({token, symbol, catalog}: {token: string; symbol?: string; catalog?: ModelCatalog}) {
   const {data} = useResource<{symbol: string}[]>('watch', token)
   const [code, select] = useState(symbol ?? '')
   const [kind, setKind] = useState('both')
   const [note, show] = useState<Note>()
-  const [authorized, authorize] = useState(false)
+  const selected = catalog && agentModel(catalog, 'equity-research')
+  const model = catalog?.models.find(item => item.id === selected)
+  const [grant, authorize] = useState<{ model_id: string; model_rev: number }>()
+  const authorized = !!grant && grant.model_id === model?.id && grant.model_rev === catalog?.rev
   const [busy, lock] = useState(false)
   const [created, mark] = useState(false)
   const [error, fail] = useState('')
@@ -19,7 +22,7 @@ export function Analysis({token, symbol}: {token: string; symbol?: string}) {
     show(undefined)
     mark(false)
     fail('')
-    authorize(false)
+    authorize(undefined)
     renew(crypto.randomUUID())
   }
   async function submit(e: FormEvent<HTMLFormElement>, observe = false) {
@@ -35,7 +38,10 @@ export function Analysis({token, symbol}: {token: string; symbol?: string}) {
       } else {
         mark(false)
         show(undefined)
-        show(await api<Note>('analysis', token, {symbol: code.trim(), kind, request_id: request + (authorized ? "_ai" : "_local"), authorized}))
+        show(await api<Note>('analysis', token, {
+          symbol: code.trim(), kind, request_id: request + (authorized ? "_ai" : "_local"),
+          authorized, ...(authorized && grant),
+        }))
         renew(crypto.randomUUID())
       }
     } catch (problem) {
@@ -43,7 +49,7 @@ export function Analysis({token, symbol}: {token: string; symbol?: string}) {
         ? problem.message : '连接中断，请核对已有文档。相同输入和授权方式可安全重试。')
     } finally {
       lock(false)
-      authorize(false)
+      authorize(undefined)
     }
   }
   return <div className="stock-analysis">
@@ -55,8 +61,13 @@ export function Analysis({token, symbol}: {token: string; symbol?: string}) {
         <label>分析范围<select value={kind} onChange={e => {reset(); setKind(e.target.value)}}>
           <option value="both">综合分析</option><option value="fundamental">基本面</option><option value="technical">技术面</option>
         </select></label>
-        <label className="permit"><input type="checkbox" checked={authorized}
-          onChange={e => authorize(e.target.checked)} />授权使用个股分析的模型解读一次，可能计费</label>
+        <label className="permit"><input type="checkbox" checked={authorized} disabled={!model}
+          onChange={e => authorize(e.target.checked && model && catalog
+            ? { model_id: model.id, model_rev: catalog.rev } : undefined)} />
+          {model ? <span>授权使用个股分析的模型解读一次，可能计费<br />
+            {model.model} · {model.provider} · {model.mode === 'desktop' ? '桌面 GPT' : '独立 DSH'}</span>
+            : '个股分析模型不可用，仍可生成本地分析'}
+        </label>
         <button className="action primary" disabled={!code.trim()}>{busy ? '处理中…' : '分析并保存文档'}</button>
       </fieldset>
     </form>

@@ -8,18 +8,23 @@ from pydantic import Field
 from ..backtest.data import fingerprint
 from ..market import SHANGHAI, parse_symbol
 from . import calendar_view, opinions, reports, verdict
+from .polling import PollingService
 from .store import Conflict
 from .theses import Input, Key
 
 
 class Grant(Input):
     authorized: bool
+    request_id: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,80}$")
 
 
 class Analyze(Grant):
-    request_id: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,80}$")
     report_id: Key
     symbol: str
+
+
+class Retry(Grant):
+    rev: int = Field(gt=0)
 
 
 def clock():
@@ -44,7 +49,7 @@ def _calendar(tx, row):
                                detail=(result["status"] + " · " + row["description"])[:1000])
 
 
-class Viewpoints:
+class Viewpoints(PollingService):
     def __init__(self, chat):
         self.store, self.chat = chat.store, chat
         self.active = {}
@@ -52,10 +57,16 @@ class Viewpoints:
         self.timer = None
 
     def start(self):
+        # Older deletions left cached quotes. Only a verified tombstone plus an
+        # absent review authorizes removal, never a missing report on its own.
+        with self.store.atomic() as tx:
+            for marker in tx.snapshot("deleted_viewpoints", skipped=set())["deleted_viewpoints"]:
+                if not tx.find("viewpoints", marker["id"]):
+                    opinions.erase_steps(tx, marker["id"])
         for row in self.store.all("viewpoints"):
             if row["status"] == "running":
                 self._fail(row["id"])
-        self.timer = asyncio.create_task(self.loop())
+        self.timer = asyncio.create_task(self.poll(clock, 300))
 
     async def close(self):
         tasks = [*self.active.values()]
@@ -79,8 +90,17 @@ class Viewpoints:
             raise Conflict("该论点已删除，如需重新分析请发起新请求")
         old = self.store.find("viewpoints", key)
         if retry:
-            if not old or old["status"] != "failed" or key in self.active:
-                raise Conflict("仅能重试失败的评审")
+            if not old:
+                raise Conflict("找不到原评审")
+            request = fingerprint(["viewpoint-retry", body.request_id])
+            digest = fingerprint([key, body.rev, old["model_id"]])
+            receipt = self.store.find("viewpoint_retries", request)
+            if receipt:
+                if receipt["digest"] != digest:
+                    raise Conflict("重试编号已用于其他评审或版本")
+                return old
+            if old["rev"] != body.rev or old["status"] != "failed" or key in self.active:
+                raise Conflict("仅能重试最新失败的评审，请刷新后确认")
             report = reports.get_active_report(self.store, old["report_id"])
             if report["digest"] != old["report_digest"]:
                 raise Conflict("报告来源已变化")
@@ -108,6 +128,9 @@ class Viewpoints:
             reports.get_active_report(tx, report["id"])
             if tx.find("deleted_viewpoints", key):
                 raise Conflict("该论点已删除")
+            if retry:
+                # Reserve once with the failed revision before scheduling paid work.
+                tx.put("viewpoint_retries", request, {"digest": digest})
             row = tx.put("viewpoints", key, item, old["rev"] if old else 0)
         task = asyncio.create_task(self._run(row, report))
         self.active[key] = task
@@ -168,11 +191,6 @@ class Viewpoints:
                 except (ValueError, OSError, Conflict):
                     continue
 
-    async def loop(self):
-        while True:
-            await self.tick(clock())
-            await asyncio.sleep(300)
-
 
 def register(app, service):
     @app.get("/api/viewpoints")
@@ -197,7 +215,7 @@ def register(app, service):
         return service.submit(body)
 
     @app.post("/api/viewpoints/{key}/retry")
-    async def retry(key: Key, body: Grant):
+    async def retry(key: Key, body: Retry):
         return service.submit(body, retry=key)
 
     @app.post("/api/viewpoints/{key}/check")

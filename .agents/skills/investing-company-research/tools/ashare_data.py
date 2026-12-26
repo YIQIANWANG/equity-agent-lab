@@ -18,7 +18,7 @@ import json
 import os
 import subprocess
 import sys
-from decimal import Decimal, ROUND_HALF_EVEN
+from decimal import Decimal
 
 _TIMEOUT = 15
 

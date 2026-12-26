@@ -1,6 +1,5 @@
 """Select every packaged Desktop preset on a disposable, network-denied DSH host."""
 import json
-import os
 from pathlib import Path
 import shutil
 import asyncio

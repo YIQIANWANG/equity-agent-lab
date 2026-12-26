@@ -33,5 +33,6 @@ class RoutineStrategyTests(ServiceCase):
                 patch("equity_agent_lab.workbench.writing.generate") as call:
             with self.assertRaisesRegex(ValueError, "授权已撤销"):
                 asyncio.run(analyze(self.app.state.chat, Analysis(request_id="test", symbol="600001.SH",
-                                    kind="technical", authorized=True), permitted=lambda: False))
+                                    kind="technical", authorized=True), model_id="a" * 32,
+                                    permitted=lambda: False))
             call.assert_not_awaited()

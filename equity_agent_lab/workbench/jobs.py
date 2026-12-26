@@ -9,6 +9,7 @@ from ..backtest.data import fingerprint
 from ..market.common import SHANGHAI
 from ..periodic import runner
 from . import screening
+from .polling import PollingService
 from .store import Conflict
 
 
@@ -46,7 +47,7 @@ def clock():
     return datetime.now(SHANGHAI)
 
 
-class Scheduler:
+class Scheduler(PollingService):
     def __init__(self, store, chat):
         self.store, self.chat = store, chat
         self.active = set()
@@ -57,7 +58,7 @@ class Scheduler:
         for row in self.store.all("runs"):
             if row["status"] == "running":
                 self.update(row, status="failed", error="服务中断，请核对结果后手动重试")
-        self.timer = asyncio.create_task(self.loop())
+        self.timer = asyncio.create_task(self.poll(clock, 15))
 
     async def close(self):
         tasks = [self.timer, *self.active] if self.timer else list(self.active)
@@ -65,11 +66,6 @@ class Scheduler:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
         self.timer = None
-
-    async def loop(self):
-        while True:
-            self.tick(clock())
-            await asyncio.sleep(15)
 
     def tick(self, now):
         now = now.astimezone(SHANGHAI)

@@ -3,11 +3,14 @@ import unittest
 from datetime import date, datetime
 from unittest.mock import patch
 
-import minute_fixture
-from equity_agent_lab import market
-from equity_agent_lab.backtest import intraday
-from equity_agent_lab.workbench import minute_feed, minute_paper as paper, minute_strategies, watch
-from equity_agent_lab.workbench.store import Conflict, Store
+from optional_deps import workbench_imports
+
+with workbench_imports():
+    import minute_fixture
+    from equity_agent_lab import market
+    from equity_agent_lab.backtest import intraday
+    from equity_agent_lab.workbench import minute_feed, minute_paper as paper, minute_strategies, watch
+    from equity_agent_lab.workbench.store import Conflict, Store
 
 
 def clock(day, hour, minute=0, second=0):
@@ -24,8 +27,8 @@ class MinutePaper(unittest.TestCase):
             watch.create_watch(self.store, watch.Quick(symbol=symbol, groups=["组合"]))
         self.spec = minute_strategies._save(self.store, minute_strategies.Definition(
             name="test", version=1, interval=1, fast=2, slow=5))
-        self.body = dict(request_id="one", group="组合", strategy_id=self.spec["id"],
-                         cash=1000000, authorized=True)
+        self.body = {"request_id": "one", "group": "组合", "confirmed_symbols": self.symbols, "strategy_id": self.spec["id"],
+                         "cash": 1000000, "authorized": True}
         self.frames = minute_fixture.sample(self.symbols, [1])[0][1]
         self.sessions = {date(2025, 1, d) for d in (6, 7, 8)}
         for target, name, effect in (
@@ -71,7 +74,9 @@ class MinutePaper(unittest.TestCase):
     def test_authorization_freeze_and_isolation(self):
         with self.assertRaises(ValueError):
             self.create(authorized=False)
-        first = self.create()
+        with self.assertRaisesRegex(ValueError, "重复"):
+            self.create(confirmed_symbols=[self.symbols[0], self.symbols[0]])
+        first = self.create(confirmed_symbols=self.symbols[::-1])
         second = self.create(request_id="two", cash=300000)
         watch.create_watch(self.store, watch.Quick(symbol="600002", groups=["组合"]))
         self.assertEqual(self.create(), first)
@@ -80,6 +85,17 @@ class MinutePaper(unittest.TestCase):
         self.assertEqual(paper.advance(self.store, first["id"], clock(6, 10))["symbols"], self.symbols)
         self.assertEqual(self.store.get("minute_paper", second["id"]), second)
         self.assertEqual(market.trading_days.call_count, 1)
+
+    def test_zero_volume_variation_does_not_commit_partial_day(self):
+        key = self.create()["id"]
+        symbol = self.symbols[0]
+        saved = paper.advance(self.store, key, clock(6, 14, 59))
+        self.assertGreater(saved["state"]["positions"][symbol]["shares"], 0)
+        bar = self.frames[239]["bars"][symbol]
+        bar.update(open=12, close=12, high=12, low=12, volume_lots=0)
+        with self.assertRaisesRegex(ValueError, "零成交量"):
+            paper.advance(self.store, key, clock(6, 16))
+        self.assertEqual(self.store.get("minute_paper", key), saved)
 
     def test_partial_activation_stop_and_holiday(self):
         row = self.create(clock(6, 9, 30, 1))

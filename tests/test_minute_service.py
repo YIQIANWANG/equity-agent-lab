@@ -18,11 +18,39 @@ class ServiceTests(ServiceCase):
         self.path = "/api/minute-paper"
         self.api.post("/api/watch/quick", json=dict(symbol="600519", groups=["分组"])).raise_for_status()
         strategy = self.api.get("/api/minute-strategies").json()[0]
-        self.body = dict(group="分组", strategy_id=strategy["id"], cash=1000000,
-                         request_id="run", authorized=True)
+        self.body = {"group": "分组", "confirmed_symbols": ["600519.SH"], "strategy_id": strategy["id"], "cash": 1000000,
+                     "request_id": "run", "authorized": True}
         self.mock = patch.object(service, "clock", return_value=day(9))
         self.time = self.mock.start()
         self.addCleanup(self.mock.stop)
+
+    def test_confirmed_members_rechecked_on_creation_but_frozen_on_replay(self):
+        routine = {"request_id": "job", "group": "分组", "confirmed_symbols": ["600519.SH"],
+                   "frequency": "hourly", "action": "refresh"}
+        paths = ((self.path, self.body), ("/api/routines", routine))
+        for path, body in paths:
+            self.assertEqual(self.api.post(path, json=body).json()["symbols"], ["600519.SH"])
+        row = self.store.all("watch")[0]
+        self.store.put("watch", row["id"], dict(row, groups=[]), row["rev"])
+        for path, body in paths:
+            self.assertEqual(self.api.post(path, json=dict(body, request_id="empty")).status_code, 409)
+        self.api.post("/api/watch/quick", json={"symbol": "000001", "groups": ["分组"]}).raise_for_status()
+        for path, body in paths:
+            # Replaying the original request must never switch the frozen list.
+            self.assertEqual(self.api.post(path, json=body).json()["symbols"], ["600519.SH"])
+            modified = dict(body, confirmed_symbols=["000001.SZ"])
+            self.assertEqual(self.api.post(path, json=modified).status_code, 409)
+            fresh = dict(body, request_id="two")
+            changed = self.api.post(path, json=fresh)
+            self.assertEqual(changed.status_code, 409)
+            for code in ["600519.SH", "000001.SZ"]:
+                self.assertIn(code, changed.json()["detail"])
+            del fresh["confirmed_symbols"]
+            self.assertIn(self.api.post(path, json=fresh).status_code, (400, 409, 422))
+            confirmed = self.api.post(path, json=dict(modified, request_id="two")).raise_for_status().json()
+            self.assertEqual(confirmed["symbols"], ["000001.SZ"])
+        self.assertEqual(len(self.store.all("minute_paper")), 2)
+        self.assertEqual(len(self.store.all("routines")), 2)
 
     def test_ranking_whole_strategy_and_priorities(self):
         def row(key, name, version, opening, profit):

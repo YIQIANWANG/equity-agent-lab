@@ -3,7 +3,7 @@ from typing import Literal
 
 from pydantic import Field, StrictBool
 
-from . import calendar_view, theses
+from . import calendar_view, opinions, theses
 from .store import Conflict
 from .theses import Input, Key
 
@@ -31,6 +31,7 @@ def _remove(tx, service, panel, kind, key, body):
         deadline = tx.find("deadlines", calendar_view.deadline_id("viewpoint", key))
         if deadline:
             tx.erase("deadlines", deadline["id"], deadline["rev"])
+        opinions.erase_steps(tx, key)
         tx.erase(table, key, row["rev"])
         # Retried requests must never recreate or charge for a deleted review.
         tx.put("deleted_viewpoints", key, {})

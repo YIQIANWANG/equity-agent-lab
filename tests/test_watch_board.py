@@ -168,7 +168,7 @@ class BoardTests(ServiceCase):
         for delete in (False, True):
             started, release = Event(), Event()
 
-            def fetch(symbol, kind):
+            def fetch(symbol, kind, started=started, release=release):
                 if started.is_set():
                     return sample("12")
                 started.set()

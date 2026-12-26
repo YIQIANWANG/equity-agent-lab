@@ -8,10 +8,13 @@ import unittest
 from datetime import date, timedelta
 from unittest.mock import patch
 
-from pypdf import PdfWriter
-from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
+from optional_deps import workbench_imports
 
-from equity_agent_lab.workbench import disclosure_research, originals
+with workbench_imports():
+    from pypdf import PdfWriter
+    from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
+
+    from equity_agent_lab.workbench import disclosure_research, originals
 
 CODE = "600001.SH"
 DAY = date(2025, 6, 11)

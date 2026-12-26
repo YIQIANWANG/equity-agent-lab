@@ -41,8 +41,9 @@ class StorageTests(unittest.TestCase):
         other = root / "other-task"
         other.mkdir()
         with patch.object(Path, "cwd", return_value=project):
+            link = os.link
             for failed in (True, False):
-                def check_stage(src, *args, **kwargs):
+                def check_stage(src, *args, failed=failed, **kwargs):
                     staged = Path(src)
                     self.assertEqual(staged.parent.parent, root)
                     self.assertEqual(staged.read_text(encoding="utf-8"), TEXT)
@@ -51,7 +52,6 @@ class StorageTests(unittest.TestCase):
                         raise OSError("simulated publication failure")
                     return link(src, *args, **kwargs)
 
-                link = os.link
                 with patch.object(storage.os, "link", side_effect=check_stage):
                     if failed:
                         with self.assertRaises(OSError):

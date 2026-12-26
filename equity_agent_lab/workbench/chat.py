@@ -283,10 +283,10 @@ class Chat:
 
         def finished(task):
             status = "cancelled" if task.cancelled() else "error" if task.exception() else "done"
-            message = {"done": "已完成", "cancelled": "已停止",
-                       "error": "DSH 运行失败，请检查服务端模型配置、连接和审批超时"}[status]
+            notice = {"done": "已完成", "cancelled": "已停止",
+                      "error": "DSH 运行失败，请检查服务端模型配置、连接和审批超时"}[status]
             if status == "error" and isinstance(task.exception(), dispatch.MissingModel):
-                message = str(task.exception())
+                notice = str(task.exception())
             extra = {}
             if automatic and status == "done":
                 extra["agent_id"] = task_state.data["dispatch"][0]["id"]
@@ -294,7 +294,8 @@ class Chat:
                 if status == "done" and task_state.data["kind"] == "strategy":
                     if task_state.data["id"] not in self.experiments:
                         # A saved version can run via MCP. A quote or a model claim is not a backtest.
-                        task_state.evidence = any(r.get("backtested") for r in evidence)
+                        task_state.evidence = experiments.confirmed_backtest(
+                            self.store, message, row.get("context"), evidence)
                         task_state.data["backtested"] = task_state.evidence
                 if status == "done" and task_state.data["kind"] == "company":
                     draft = drafts.compose(task_state.data, "".join(final_text), evidence)
@@ -312,7 +313,7 @@ class Chat:
             except (ValueError, sqlite3.Error):
                 extra["usage_error"] = True
             finally:
-                stream.emit(status, message, **extra)
+                stream.emit(status, notice, **extra)
                 stream.active = stream.task = None
 
         stream.task = asyncio.create_task(execute())

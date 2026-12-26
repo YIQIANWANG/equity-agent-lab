@@ -429,8 +429,15 @@ def register(app, chat, scheduler):
         from .service import service_status
         service = await asyncio.to_thread(service_status) if catalog.local else dict(
             state="unavailable", autostart=None, managed=False, detail="独立测试环境")
+        schedulers = {
+            "jobs": scheduler.poll_status(),
+            "routines": app.state.routines.poll_status(),
+            "viewpoints": app.state.viewpoints.poll_status(),
+            "simulation": app.state.simulation.poll_status(),
+        }
         return dict(backend=True, dsh=bool(shutil.which(os.environ.get("EAL_DSH_BIN", "dsh"))),
-                    scheduler=bool(scheduler.timer and not scheduler.timer.done()), service=service,
+                    scheduler=all(info["state"] == "running" for info in schedulers.values()),
+                    schedulers=schedulers, service=service,
                     market=catalog.market, models=catalog.checked.copy())
 
     @app.post("/api/health/market")

@@ -20,6 +20,11 @@
 .service-grid b { display: block; margin-top: 7px; font-size: 17px; font-weight: 600; color: var(--muted); }
 .service-controls { justify-content: space-between; margin-top: 14px; font-size: 13px; }
 .service-controls p { margin: 0; }
+.scheduler-status { margin-top: 12px; font-size: 13px; }
+.scheduler-status summary { color: var(--teal); cursor: pointer; }
+.scheduler-status > div { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(215px,100%),1fr)); gap: 12px; margin-top: 12px; }
+.scheduler-status > div > div { display: flex; flex-wrap: wrap; gap: 6px 12px; }
+.scheduler-status span:last-child { flex-basis: 100%; color: var(--muted); }
 .service-commands summary { cursor: pointer; color: var(--teal); }
 .service-commands[open] { width: 100%; }
 .service-commands[open] p { margin: 10px 0; }

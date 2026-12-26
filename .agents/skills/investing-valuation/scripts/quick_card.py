@@ -121,7 +121,7 @@ def check_color(value, where):
 def normalize(data):
     if not isinstance(data, dict):
         raise ValueError("卡面数据必须是 JSON 对象")
-    name = need(data, "name")
+    need(data, "name")
     for key in ("name", "code", "date", "price", "mktcap", "footer", "verdict"):
         if not isinstance(data.get(key), str) or not data[key].strip():
             raise ValueError(f"{key} 必须为非空文字")

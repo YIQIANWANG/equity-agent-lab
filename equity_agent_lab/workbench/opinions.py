@@ -69,6 +69,19 @@ def _parse(role, answer, material):
     return data
 
 
+def _step_id(key, role):
+    return fingerprint(["opinion", key, role])
+
+
+def erase_steps(tx, key):
+    """Remove only the cached opinions of this review, including partial panels."""
+    for role in _ROLES:
+        step = _step_id(key, role)
+        saved = tx.find("opinion_steps", step)
+        if saved:
+            tx.erase("opinion_steps", step, saved["rev"])
+
+
 async def review(chat, report, symbol, start, *, key, model_id, progress):
     """The caller serializes each analysis key and authorizes each explicit retry."""
     material = dict(title=report["title"], excerpt=report["excerpt"], symbol=symbol, start=start,
@@ -77,7 +90,7 @@ async def review(chat, report, symbol, start, *, key, model_id, progress):
     binding = fingerprint([model_id, report["id"], report["digest"], material])
     completed = {}
     for role, (name, _) in _ROLES.items():
-        step = fingerprint(["opinion", key, role])
+        step = _step_id(key, role)
         saved = chat.store.find("opinion_steps", step)
         if saved:
             data = saved["data"]

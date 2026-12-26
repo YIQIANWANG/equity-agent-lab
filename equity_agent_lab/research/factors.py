@@ -2,7 +2,7 @@
 
 from datetime import date
 from decimal import Decimal, ROUND_HALF_UP, localcontext
-from statistics import stdev
+from statistics import variance
 from typing import Optional
 
 from ..backtest.data import Bar
@@ -47,7 +47,8 @@ def _window(bars: list[Bar], n: int) -> dict[str, Decimal]:
     return {
         "momentum_pct": (previous - initial) * 100 / initial,
         "max_drawdown_pct": drawdown * 100,
-        "volatility_pct": stdev(returns) * Decimal(252).sqrt() * 100,
+        # Keep the two Decimal rounding steps used in the original factor fingerprints.
+        "volatility_pct": variance(returns).sqrt() * Decimal(252).sqrt() * 100,
     }
 
 

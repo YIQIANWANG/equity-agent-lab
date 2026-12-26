@@ -1,7 +1,9 @@
 """Frozen watch routines. Only the process with the workbench lifespan lock may schedule."""
+from __future__ import annotations
+
 import asyncio
 from datetime import datetime, time
-from typing import Literal, Optional
+from typing import Literal
 
 from pydantic import Field
 
@@ -9,19 +11,21 @@ from .. import market
 from ..backtest.data import fingerprint
 from . import analysis, reports, routine_strategy, watch
 from .jobs import Input, Revision, Toggle, clock
+from .polling import PollingService
 from .store import Conflict
 
 
 class Routine(Input):
     request_id: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,80}$")
-    symbol: Optional[str] = Field(default=None, min_length=1, max_length=16)
-    group: Optional[watch.Group] = None
+    symbol: str | None = Field(default=None, min_length=1, max_length=16)
+    group: watch.Group | None = None
+    confirmed_symbols: watch.ConfirmedSymbols | None = None
     frequency: Literal["hourly", "daily"]
     action: Literal["refresh", "analyze", "strategy"]
-    strategy_id: Optional[str] = Field(default=None, min_length=1, max_length=160)
-    model_id: Optional[str] = Field(default=None, pattern="^[0-9a-f]{32}$")
+    strategy_id: str | None = Field(default=None, min_length=1, max_length=160)
+    model_id: str | None = Field(default=None, pattern="^[0-9a-f]{32}$")
     authorized: bool = False
-    daily_limit: Optional[int] = Field(default=None, ge=1, le=100)
+    daily_limit: int | None = Field(default=None, ge=1, le=100)
 
 
 class Run(Revision):
@@ -62,7 +66,7 @@ def _refresh(symbols):
     return f"{day} · {source} · 涨 {up}，跌 {down}，平 {flat}，含警告 {warnings}"
 
 
-class Routines:
+class Routines(PollingService):
     def __init__(self, chat):
         self.chat, self.store = chat, chat.store
         self.active = {}
@@ -72,7 +76,7 @@ class Routines:
         for row in self.store.all("routine_runs"):
             if row["status"] == "running":
                 self._update(row, "interrupted", "服务中断，请核对结果和用量，不自动重试")
-        self.timer = asyncio.create_task(self.loop())
+        self.timer = asyncio.create_task(self.poll(clock, 30))
 
     async def close(self):
         tasks = list(self.active.values())
@@ -84,21 +88,28 @@ class Routines:
 
     def create(self, body):
         key = fingerprint(["routine", body.request_id])
-        config = body.model_dump()
-        prior = self.store.find("routines", key)
-        if prior:
-            if any(prior[k] != v for k, v in config.items()):
-                raise Conflict("任务请求编号已占用")
-            return prior
+        config = body.model_dump(exclude={"confirmed_symbols"})
         if bool(body.symbol) == bool(body.group):
             raise ValueError("请选择一个自选股或一个分组")
+        if bool(body.group) != bool(body.confirmed_symbols):
+            raise ValueError("仅自选组任务需要提交已确认的名单")
+        with self.store.atomic() as tx:
+            return self._create(tx, key, body, config)
+
+    def _create(self, tx, key, body, config):
+        prior = tx.find("routines", key)
+        if prior:
+            if (any(prior[k] != v for k, v in config.items())
+                    or body.group and prior["symbols"] != sorted(body.confirmed_symbols)):
+                raise Conflict("任务请求编号已占用")
+            return prior
         if body.symbol:
             code = market.parse_symbol(body.symbol).canonical
-            if code not in watch.group_members(self.store, "全部"):
+            if code not in watch.group_members(tx, "全部"):
                 raise ValueError("股票不在自选中")
             symbols = [code]
         else:
-            symbols = watch.group_members(self.store, body.group)
+            symbols = watch.group_members(tx, body.group, confirmed=body.confirmed_symbols)
         if len(symbols) > 30:
             raise ValueError("单个任务最多 30 只股票")
         if body.authorized:
@@ -110,10 +121,10 @@ class Routines:
         if body.action == "strategy":
             if not body.strategy_id:
                 raise ValueError("请选择策略版本")
-            routine_strategy.validate(self.store, body.strategy_id)
+            routine_strategy.validate(tx, body.strategy_id)
         elif body.strategy_id:
             raise ValueError("仅运行策略时指定版本")
-        return self.store.put("routines", key, dict(config, symbols=symbols, enabled=False, enabled_from=None))
+        return tx.put("routines", key, dict(config, symbols=symbols, enabled=False, enabled_from=None))
 
     def toggle(self, key, body):
         job = self.store.get("routines", key)
@@ -125,11 +136,6 @@ class Routines:
             self.chat.catalog.resolve(job["model_id"])
         return self.store.put("routines", key, dict(job, enabled=body.enabled,
                               enabled_from=clock().isoformat() if body.enabled else None), body.rev)
-
-    async def loop(self):
-        while True:
-            await self.tick(clock())
-            await asyncio.sleep(30)
 
     async def tick(self, now):
         now = now.astimezone(market.SHANGHAI)

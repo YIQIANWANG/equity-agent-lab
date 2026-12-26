@@ -149,7 +149,7 @@ def report(P, R):
     print(f"\n[主结果] 显性期 {P['years']} 年 · 路径 {P['g_start']:.0%}→{P['g']:.0%} · 永续 {P['g']:.0%}")
     print(f"  每股 = {m['per']:.1f} {P.get('currency','元')} | EV = {m['ev']:,.0f} "
           f"| 显性PV = {m['pv']:,.0f} | 终值PV = {m['pv_tv']:,.0f} | 终值占比 = {m['tv_share']:.0%}")
-    print(f"\n[敏感性矩阵] 行=WACC，列=永续 g（每股，结构=主口径；主 WACC 已插入）")
+    print("\n[敏感性矩阵] 行=WACC，列=永续 g（每股，结构=主口径；主 WACC 已插入）")
     print("        |" + "".join(f"{g:>10.0%}" for g in R["matrix"]["cols"]))
     for w, vals in zip(R["matrix"]["rows"], R["matrix"]["per"]):
         tag = " *" if abs(w - R["wacc"]) < 1e-6 else "  "
@@ -160,7 +160,7 @@ def report(P, R):
     print(f"  固定 WACC={R['wacc']:.2%} 求隐含 g（主口径）:   {rv['implied_g_fixed_wacc']:+.2%}")
     print(f"  固定 g={P['g']:.2%} 求隐含要求回报（主口径）: {rv['implied_wacc_fixed_g']:.2%}")
     print(f"  直接永续口径隐含 g:                    {rv['implied_g_epv']:+.2%}")
-    print(f"\n[EPV 扫描]")
+    print("\n[EPV 扫描]")
     for g, v in R["epv"].items():
         print(f"  g={g:>4} → 每股 {v:.1f}" if v is not None else f"  g={g:>4} → 不适用（WACC≤g）")
     print(f"\n[显性期长度扫描]（当前 g={P['g']:.0%}）")

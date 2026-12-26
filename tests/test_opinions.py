@@ -3,9 +3,12 @@ import json
 import tempfile
 import unittest
 
-from equity_agent_lab.workbench import models, opinions
-from equity_agent_lab.workbench.chat import Chat
-from equity_agent_lab.workbench.store import Conflict, Store
+from optional_deps import workbench_imports
+
+with workbench_imports():
+    from equity_agent_lab.workbench import models, opinions
+    from equity_agent_lab.workbench.chat import Chat
+    from equity_agent_lab.workbench.store import Conflict, Store
 
 
 class OpinionTests(unittest.IsolatedAsyncioTestCase):

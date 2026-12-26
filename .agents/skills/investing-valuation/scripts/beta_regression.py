@@ -8,7 +8,7 @@
 对标指数惯例：A股→sh000300；港股→hkHSI（美股标的首次遇及时确认）。
 注意：腾讯 qfq 对港股无效（≈未复权，收益率仍可用）；窗口按交易日近似（1年≈250）。
 """
-import argparse, json, sys, time, urllib.request
+import argparse, json, time, urllib.request
 from datetime import datetime, timedelta
 
 import numpy as np

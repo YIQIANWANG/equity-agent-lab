@@ -106,7 +106,8 @@ function Activate({token, busy, submit}: {token: string; busy: boolean; submit: 
     const fields = new FormData(event.currentTarget)
     request.current ||= crypto.randomUUID()
     authorize(false)
-    if (await submit('minute-paper', {group, strategy_id: fields.get('version'), cash: Number(fields.get('cash')),
+    if (await submit('minute-paper', {group, confirmed_symbols: members.map(s => s.symbol),
+      strategy_id: fields.get('version'), cash: Number(fields.get('cash')),
       request_id: request.current, authorized: true})) request.current = ''
   }
   return <>{strategies.fallback || watch.fallback || (!rows.length
@@ -142,6 +143,7 @@ export function MinutePaper({token, id, revision, active}: {
 }) {
   const [rows, list] = useState<Account[]>()
   const [selected, choose] = useState('')
+  const [rosterVersion, refreshRoster] = useState(0)
   const [busy, lock] = useState(false)
   const [error, fail] = useState('')
   const [notice, notify] = useState('')
@@ -194,10 +196,13 @@ export function MinutePaper({token, id, revision, active}: {
   return <section className="minute-paper">
     {!id && <div className="panel">
       <h2>分组模拟</h2>
-      <Activate token={token} busy={busy} submit={submit} />
+      <Activate key={rosterVersion} token={token} busy={busy} submit={submit} />
     </div>}
     {loadError && <p className="problem" role="alert">{loadError}</p>}
-    {error && <p className="problem" role="alert">{error}</p>}
+    {error && <p className="problem" role="alert">{error}
+      {error.startsWith('自选名单已变化') && <button type="button" className="quiet" disabled={busy}
+        onClick={() => { fail(''); refreshRoster(n => n + 1) }}>刷新名单</button>}
+    </p>}
     {notice && <p className="paper-status" role="status">{notice}</p>}
     {id && rows && !account && !loadError && <p className="problem" role="alert">找不到指定的模拟账户。</p>}
     {id && <a href="#paper">全部账户</a>}

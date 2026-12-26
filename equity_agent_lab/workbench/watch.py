@@ -69,6 +69,8 @@ class Indicators(BaseModel):
 
 
 Group = Annotated[str, Field(min_length=1, max_length=32)]
+ConfirmedSymbols = Annotated[list[Annotated[str, Field(pattern=r"^[0-9]{6}\.(SH|SZ)$")]],
+                             Field(min_length=1, max_length=30)]
 METRICS = ["price", "change_pct", "volume_lots", "high", "low"]
 
 
@@ -165,10 +167,18 @@ def create_watch(store, body):
     return store.put("watch", key, record, rev=previous["rev"] if previous else 0)
 
 
-def group_members(store, group):
+def group_members(store, group, *, confirmed=None):
     members = sorted(r["symbol"] for r in store.all("watch") if not r.get("deleted") and
                      (group == "全部" or group in r.get("groups", []) or
                       (group == "未分组" and not r.get("groups"))))
+    if confirmed is not None and sorted(confirmed) != members:
+        if len(confirmed) != len(set(confirmed)):
+            raise ValueError("确认的名单包含重复股票")
+        added = sorted(set(members) - set(confirmed))
+        removed = sorted(set(confirmed) - set(members))
+        changes = [label + " " + "、".join(codes[:5]) + (f" 等 {len(codes)} 只" if len(codes) > 5 else "")
+                   for label, codes in (("新增", added), ("移除", removed)) if codes]
+        raise Conflict("自选名单已变化，" + "，".join(changes) + "。请刷新名单后重新确认。")
     if not members:
         raise ValueError("自选组不存在或已没有股票")
     return members

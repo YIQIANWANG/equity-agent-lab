@@ -180,7 +180,7 @@ function App() {
               : page.hash === 'retrospectives' ? <Retrospectives key={token} token={token} route={hash}
                   connected={connection === 'ready'} discuss={discuss} />
               : page.hash === 'chains' ? <Chains token={token} route={hash} discuss={discuss} />
-              : page.hash === 'analysis' ? <Analysis token={token} symbol={hash.split('/')[1]} />
+              : page.hash === 'analysis' ? <Analysis token={token} catalog={chat.catalog} symbol={hash.split('/')[1]} />
               : page.hash === 'tracking-calendar' ? <CalendarView token={token} scope="stock" />
               : hash === 'events' ? <CalendarView token={token} scope="research" />
               : page.hash === 'events' ? <Events key={token} token={token} route={hash === 'events/all' ? 'events' : hash} discuss={discuss} />

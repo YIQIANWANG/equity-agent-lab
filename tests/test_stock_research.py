@@ -168,6 +168,7 @@ class ResearchTest(ServiceCase):
         self.bars["data"] = self.bars["data"][:4]
         body = dict(symbol="600001", start="2025-01-06", end="2025-01-09", strategy_id=self.ids[-1])
         report = self.api.post("/api/research/backtest", json=body).json()["sections"]["backtest"]
+        self.assertEqual((report["requested_start"], report["requested_end"]), (body["start"], body["end"]))
         self.assertEqual(report["metrics"]["fills"], 0)
         self.assertEqual(report["pending"], {"side": "buy", "signal_date": "2025-01-09"})
 

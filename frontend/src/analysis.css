@@ -1,7 +1,7 @@
 .stock-analysis { display: grid; gap: 18px; grid-template-columns: minmax(0,1fr); }
 .stock-analysis fieldset { border: 0; padding: 0; display: flex; align-items: end; gap: 18px; flex-wrap: wrap; min-width: 0; }
 .stock-analysis label { display: grid; gap: 8px; font-size: 14px; flex: 1 1 160px; }
-.stock-analysis label.permit { display: flex; align-items: center; min-height: 42px; flex-basis: 245px; }
+.stock-analysis label.permit { display: flex; align-items: center; min-height: 42px; flex-basis: 260px; overflow-wrap: anywhere; }
 .stock-analysis :is(input:not([type=checkbox]), select) { min-width: 0; width: 100%; background:white; color:inherit; padding: 10px; border-radius: 8px; border: 1px solid #cfddda; font: inherit; }
 .stock-analysis section p { line-height: 1.8; white-space: pre-wrap; margin-block: 12px; overflow-wrap: anywhere; }
 .stock-analysis section form { margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--line); }

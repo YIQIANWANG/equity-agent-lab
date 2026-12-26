@@ -99,9 +99,9 @@ def verify_market_cap(price, shares, reported_cap, currency=""):
 
     if deviation > 5:
         print(f"  ❌ 警告: 偏差 {deviation:.1f}% > 5%, 请检查:")
-        print(f"     - 股本是否为最新（回购/增发）?")
-        print(f"     - 单位是否一致（港币 vs 人民币 vs 美元）?")
-        print(f"     - 股价是否为最新?")
+        print("     - 股本是否为最新（回购/增发）?")
+        print("     - 单位是否一致（港币 vs 人民币 vs 美元）?")
+        print("     - 股价是否为最新?")
         return False
     elif deviation > 1:
         print(f"  ⚠️  偏差 {deviation:.1f}% 在可接受范围, 可能因股价波动/股本变化")
@@ -138,7 +138,7 @@ def verify_valuation(price, eps=None, bvps=None, fcf_per_share=None,
             ey = _CTX.divide(e, p) * 100
             print(f"  盈利收益率: {ey:.2f}%")
         else:
-            print(f"  PE: EPS为0, 无法计算")
+            print("  PE: EPS为0, 无法计算")
 
     if bvps is not None:
         b = exact(bvps)
@@ -360,7 +360,7 @@ def three_scenario_valuation(current_price, current_eps, shares_billion,
 
     p = exact(current_price)
     eps = exact(current_eps)
-    shares = exact(shares_billion)
+    exact(shares_billion)  # 仍校验股本，估值使用每股收益。
 
     scenarios = [
         ("乐观 (Bull)", growth_optimistic, pe_optimistic),

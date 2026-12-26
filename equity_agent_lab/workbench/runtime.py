@@ -5,12 +5,14 @@ import json
 import os
 import re
 import signal
+from datetime import date
 from tempfile import TemporaryDirectory
 from contextlib import suppress
 from pathlib import Path
 from typing import Optional
 from uuid import uuid4
 
+from ..backtest.strategy import strategy_key
 from .preset import SKILLS
 from .dsh_home import prepare, project_home
 
@@ -52,7 +54,6 @@ def _links(parts, code):
 
 
 def _originals(section, links):
-    from datetime import date
     from .disclosure_research import _title
     items = []
     for row in section.get("items", [])[:8]:
@@ -74,7 +75,29 @@ def _originals(section, links):
     return items
 
 
-def _receipt(message, symbol):
+def _backtest(section, request):
+    """Only a successful stock_backtest with consistent call and result can count."""
+    if (not request or section["status"] != "ok"
+            or section.get("source") not in ("tencent", "eastmoney")):
+        return None
+    try:
+        name, version = section["name"], section["version"]
+        if (not re.fullmatch(r"[\w.-]{1,64}", name) or type(version) is not int or version < 1
+                or request["strategy_id"] != section["strategy_id"]
+                or request["strategy_id"] != strategy_key(name, version)):
+            return None
+        # Actual trade dates can be inside a requested window with holiday endpoints.
+        start, end = date.fromisoformat(request["start"]), date.fromisoformat(request["end"])
+        if (section.get("requested_start", section["start"]) != str(start)
+                or section.get("requested_end", section["end"]) != str(end)):
+            return None
+        if start <= date.fromisoformat(section["start"]) < date.fromisoformat(section["end"]) <= end:
+            return {"strategy_id": request["strategy_id"], "start": str(start), "end": str(end)}
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def _receipt(message, symbol, *, backtest=None):
     """Project only fixed status labels, ticker and verified public locators."""
     try:
         content = message["content"]
@@ -89,8 +112,9 @@ def _receipt(message, symbol):
         if rows:
             receipt = dict(symbol=code, rows=rows, links=list(dict.fromkeys(_links(parts, code))))
             if "backtest" in parts:
-                receipt["backtested"] = (parts["backtest"]["status"] == "ok"
-                                         and parts["backtest"].get("source") in ("tencent", "eastmoney"))
+                binding = _backtest(parts["backtest"], backtest)
+                if binding:
+                    receipt["backtest"] = binding
             if "queried_at" in report and "backtest" not in parts:
                 from . import facts
                 projected = facts.project(report)
@@ -325,7 +349,8 @@ class _Client:
                         self.calls[key] = (name, args["name"])
                         return
                     if name in _RESEARCH:
-                        self.calls[key] = (name, args.get("symbol"))
+                        fields = ("symbol", "strategy_id", "start", "end") if name == "mcp__equity-lab__stock_backtest" else ("symbol",)
+                        self.calls[key] = (name, {k: args[k] for k in fields if isinstance(args.get(k), str)})
             self.emit("tool", label)
         elif kind == "tool/result":
             message = data.get("message", {})
@@ -337,7 +362,8 @@ class _Client:
                 elif name == "skill":
                     self.emit("tool", "已加载 · " + identifier)
                 elif name != "mcp__equity-lab__stock_lookup":
-                    receipt = _receipt(message, identifier)
+                    request = identifier if name == "mcp__equity-lab__stock_backtest" else None
+                    receipt = _receipt(message, identifier.get("symbol"), backtest=request)
                     if receipt:
                         self.emit("evidence", receipt)
         elif kind == "assistant/message":

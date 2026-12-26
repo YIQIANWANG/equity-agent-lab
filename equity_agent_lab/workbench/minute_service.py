@@ -6,6 +6,7 @@ from decimal import Decimal
 from ..market import SHANGHAI, DataError
 from . import minute_paper as paper
 from .jobs import Input, Revision
+from .polling import PollingService
 from .store import Conflict
 from .watch import Key
 
@@ -44,7 +45,7 @@ def leaders(accounts, now):
     return result
 
 
-class MinuteService:
+class MinuteService(PollingService):
     def __init__(self, store):
         self.store = store
         self.active = {}
@@ -55,7 +56,7 @@ class MinuteService:
     def start(self):
         # Python 3.9 binds this semaphore to the loop where it is constructed.
         self.limit = asyncio.Semaphore(2)
-        self.timer = asyncio.create_task(self.loop())
+        self.timer = asyncio.create_task(self.poll(clock, 15))
 
     async def close(self):
         if self.timer:
@@ -100,11 +101,6 @@ class MinuteService:
                     self.launch(key, now)
             except (ValueError, KeyError, TypeError):
                 self.errors[key] = (now + timedelta(minutes=2), "账户记录校验失败，已停止推进")
-
-    async def loop(self):
-        while True:
-            self.tick(clock())
-            await asyncio.sleep(15)
 
 
 def register(app, service):

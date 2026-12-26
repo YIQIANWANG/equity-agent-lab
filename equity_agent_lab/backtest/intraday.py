@@ -53,6 +53,9 @@ def _stamp(text):
 
 def _frames(frames, interval, previous, positions):
     prior = _stamp(previous) if previous else None
+    # Carry no raw candles in checkpoints. Holdings already encode their last mark.
+    closes = {code: Decimal(str(p["value"])) / p["shares"]
+              for code, p in positions.items() if p["shares"]}
     day, grid = None, {}
     for frame in frames:
         stamp = _stamp(frame.get("time"))
@@ -72,11 +75,24 @@ def _frames(frames, interval, previous, positions):
         bars = frame.get("bars")
         if not isinstance(bars, dict) or bars.keys() != positions.keys():
             raise ValueError("分钟行情与组合名单不一致")
-        yield stamp, {code: _bar(bars[code], stamp) for code in positions}
+        checked = {code: _bar(bars[code], stamp, closes.get(code)) for code in positions}
+        closes = {code: bar["close"] for code, bar in checked.items()}
+        yield stamp, checked
         prior = stamp
 
 
-def _bar(row, stamp):
+def check_zero_volume(row, previous_close):
+    """A no-trade interval can only carry forward a single unchanged price."""
+    if row["volume_lots"] != 0:
+        return
+    prices = {Decimal(str(row[key])) for key in ("open", "high", "low", "close")}
+    if previous_close is not None:
+        prices.add(Decimal(str(previous_close)))
+    if len(prices) != 1:
+        raise ValueError("零成交量周期出现变价，请核对分钟行情")
+
+
+def _bar(row, stamp, previous_close):
     if not isinstance(row, dict) or ("time" in row and _stamp(row["time"]) != stamp):
         raise ValueError("分钟行情时间不一致")
     if row.get("unsupported_action") or row.get("cash_dividend"):
@@ -93,6 +109,7 @@ def _bar(row, stamp):
     if (not low <= opening <= high or not low <= close <= high
             or (upper and high > upper) or (lower and low < lower)):
         raise ValueError("分钟价格范围或涨跌停价异常")
+    check_zero_volume(row, previous_close)
     return dict(opening=opening, upper=upper, lower=lower, close=close, active=bool(volume))
 
 

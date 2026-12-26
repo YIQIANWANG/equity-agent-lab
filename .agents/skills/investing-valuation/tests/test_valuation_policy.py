@@ -1,5 +1,4 @@
 """现行估值政策：检验错币种、无来源参数和被忽略的 g 会改变真实计算。"""
-import copy
 import importlib.util
 import json
 from pathlib import Path

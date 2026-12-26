@@ -5,6 +5,7 @@ from decimal import Decimal
 
 from .. import market
 from ..backtest.data import price_limits
+from ..backtest.intraday import check_zero_volume
 from ..market.minutes import bar_ends, get_minutes
 
 WARNING = ("按普通交易日估算涨跌停，特殊处理、上市初期和未标注公司行为可能无法识别。"
@@ -69,9 +70,12 @@ def load(symbols, days, intervals, now):
                 raise ValueError(f"{symbol} 分钟行情与请求或交易日历不一致")
             warnings.extend(raw["warnings"])
             points = []
+            previous_close = daily[max(before)]["close"]
             for row in raw["data"]:
                 stamp = row["time"]
                 day = date.fromisoformat(stamp[:10])
+                check_zero_volume(row, previous_close)
+                previous_close = row["close"]
                 if (day in daily and stamp[11:16] == "15:00"
                         and daily[day]["close"] != row["close"]):
                     raise ValueError(f"{symbol} {day} 日线收盘与分钟收盘不一致")

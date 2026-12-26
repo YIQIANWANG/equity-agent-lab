@@ -1,5 +1,6 @@
 """Deletion through the authenticated workbench API, using only isolated fixtures."""
 import asyncio
+import json
 from datetime import datetime, timedelta
 from threading import Event
 from unittest.mock import patch
@@ -72,7 +73,8 @@ class ResearchRemovals(ServiceCase):
             self.remove("viewpoint", item)
             self.remove("viewpoint", item, 409)
             self.post("viewpoints", self.grant, 409)
-            self.post(f"viewpoints/{item['id']}/retry", {"authorized": True}, 409)
+            self.post(f"viewpoints/{item['id']}/retry",
+                      {"authorized": True, "rev": item["rev"], "request_id": "deleted-retry"}, 409)
             self.assertEqual(panel.await_count, 1)
         self.calendars(deadlines[sibling["id"]])
         self.assertEqual(self.get("viewpoints"), [sibling])
@@ -112,13 +114,60 @@ class ResearchRemovals(ServiceCase):
         self.assertEqual(self.get("viewpoints"), [reviewed])
         self.remove("viewpoint", reviewed)
 
+    def reviewed(self, name):
+        async def respond(prompt, resume, emit, approve):
+            data = {"quote": "收入增长", "opinion": name}
+            if "报告五方/risk" in prompt:
+                data.update(**self.panel, hypothesis="营收稳定", support=["收入增长"],
+                            opposition=["利润下滑"], invalid_if="收入下降")
+            emit("delta", json.dumps(data, ensure_ascii=False))
+
+        with patch.object(self.app.state.chat, "run", respond):
+            return self.finish(self.post("viewpoints", dict(self.grant, request_id=name))["id"])
+
+    def test_delete_purges_only_its_steps_then_report_can_be_removed(self):
+        first = self.reviewed("first")
+        second = self.reviewed("second")
+        self.assertEqual(len(self.store.all("opinion_steps")), 10)
+        self.remove("viewpoint", first)
+        self.assertEqual([r["data"]["opinion"] for r in self.store.all("opinion_steps")], ["second"] * 5)
+        self.assertEqual(self.store.get("viewpoints", second["id"]), second)
+        self.remove("viewpoint", second)
+        key = self.doc["id"]
+        self.post(f"reports/{key}/status", {"deleted": True})
+        plan = self.post("reports/trash/preview", {"ids": [key]})
+        result = self.post("reports/trash/purge", {"ids": [key], "approval": plan["approval"], "confirmed": True})
+        self.assertEqual(result["removed"], 1)
+        for kind in ("reports", "viewpoints", "deadlines", "opinion_steps"):
+            self.assertEqual(self.store.all(kind), [])
+        self.assertEqual(len(self.store.all("deleted_viewpoints")), 2)
+
+    def test_startup_only_cleans_deleted_legacy_steps(self):
+        removed = self.reviewed("retired")
+        kept = self.reviewed("kept")
+        # Simulate pre-upgrade deletion, and a contradictory marker for a live record.
+        with self.store.atomic() as tx:
+            tx.erase("viewpoints", removed["id"], removed["rev"])
+            tx.put("deleted_viewpoints", removed["id"], {})
+            tx.put("deleted_viewpoints", kept["id"], {})
+            tx.put("opinion_steps", "unrelated", {"data": {"opinion": "other"}})
+        for _ in range(2):
+            self.api.portal.call(self.service.close)
+            self.api.portal.call(self.service.start)
+            self.assertCountEqual([r["data"]["opinion"] for r in self.store.all("opinion_steps")],
+                                  ["kept"] * 5 + ["other"])
+            self.assertEqual(self.store.get("viewpoints", kept["id"]), kept)
+
     def test_failed_delete_rolls_back_viewpoint_and_deadline(self):
-        item = self.ready()
+        item = self.reviewed("first")
+        before = self.store.all("opinion_steps")
+        self.assertEqual(len(before), 5)
         reminder, = self.store.all("deadlines")
         original = Store.put
 
         def fail(tx, kind, *args, **kwargs):
             if kind == "deleted_viewpoints":
+                self.assertEqual(tx.all("opinion_steps"), [])
                 self.assertIsNone(tx.find("viewpoints", item["id"]))
                 self.assertIsNone(tx.find("deadlines", reminder["id"]))
                 raise Conflict("模拟标记写入失败")
@@ -127,6 +176,7 @@ class ResearchRemovals(ServiceCase):
         with patch.object(Store, "put", fail):
             self.remove("viewpoint", item, 409)
         self.calendars(reminder)
+        self.assertEqual(self.store.all("opinion_steps"), before)
         self.assertEqual(self.get("viewpoints"), [item])
         self.remove("viewpoint", item)
 

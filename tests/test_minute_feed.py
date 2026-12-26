@@ -20,6 +20,35 @@ class FeedTests(TestCase):
         with self.assertRaises(ValueError):
             minute_fixture.aggregate(batches[1], 5)
 
+    def test_zero_volume_checks_previous_close_and_opening_range(self):
+        now = datetime(2025, 1, 6, 16, tzinfo=SHANGHAI)
+        prior = date(2025, 1, 3)
+        code = "600519.SH"
+        day = {"date": "2025-01-06", "close": 10.5}
+        daily = {"symbol": code, "source": "tencent", "missing_dates": [], "adjustment": "none",
+                 "data": [{"date": "2025-01-03", "close": 10}, day]}
+        bars = [{"time": t.isoformat(), "open": p, "close": p, "high": p, "low": p, "volume_lots": v}
+                for t, p, v in zip(feed.bar_ends(now.date(), 60), [9.8, 9.95, 10, 10.5], [1000, 1000, 1000, 0])]
+        minutes = {"symbol": code, "source": "tencent", "interval": 60, "adjustment": "none", "warnings": [],
+                   "truncated": False, "missing_dates": [], "data": bars}
+        with patch.object(feed.market, "trading_days", return_value={prior}), \
+                patch.object(feed.market, "get_history", return_value=daily), \
+                patch.object(feed, "get_minutes", return_value=minutes):
+            def load():
+                return feed.load([code], {now.date()}, [60], now)
+            with self.assertRaisesRegex(ValueError, "零成交量"):
+                load()
+            bars[-1].update(open=10, close=10, high=10, low=10)
+            day.update(close=10)
+            bars[0]["volume_lots"] = 0
+            with self.assertRaisesRegex(ValueError, "零成交量"):
+                load()
+            bars[0].update(open=10, high=10, close=10)
+            with self.assertRaisesRegex(ValueError, "零成交量"):
+                load()
+            bars[0]["low"] = 10
+            self.assertEqual(len(load()[0][60]), 4)
+
     def test_last_close_missing_data_and_actions(self):
         now = datetime(2025, 1, 6, 16, tzinfo=SHANGHAI)
         prior = date(2025, 1, 3)

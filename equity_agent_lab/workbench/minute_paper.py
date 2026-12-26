@@ -18,6 +18,7 @@ _DAY = timedelta(days=1)
 class Activation(watch.Input):
     request_id: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,80}$")
     group: watch.Group
+    confirmed_symbols: watch.ConfirmedSymbols
     strategy_id: watch.Key
     cash: float = Field(gt=0, le=10**12, allow_inf_nan=False)
     authorized: bool
@@ -47,14 +48,15 @@ def create(store, body, now):
     if not body.authorized:
         raise ValueError("请明确授权启用此模拟账户")
     key = fingerprint([_KIND, body.request_id])
-    signature = fingerprint(body.model_dump())
+    # The account already stores the frozen symbols. Keep old request signatures valid.
+    signature = fingerprint(body.model_dump(exclude={"confirmed_symbols"}))
     with store.atomic() as tx:
         old = tx.find(_KIND, key)
         if old:
-            if checked(old)["signature"] != signature:
+            if checked(old)["signature"] != signature or old["symbols"] != sorted(body.confirmed_symbols):
                 raise Conflict("模拟请求编号已绑定其他参数")
             return old
-        symbols = watch.group_members(tx, body.group)
+        symbols = watch.group_members(tx, body.group, confirmed=body.confirmed_symbols)
         if len(symbols) > 30:
             raise ValueError("单个账户最多 30 只股票")
         spec = minute_strategies.strategy(tx, body.strategy_id)

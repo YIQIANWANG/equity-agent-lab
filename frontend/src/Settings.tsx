@@ -6,7 +6,10 @@ import './settings.css'
 
 type Probe = { ok: boolean; detail: string; partial?: boolean }
 type LastCheck = Probe & { at: string }
+const schedulerNames = { jobs: '收盘选股', routines: '自选任务', viewpoints: '观点核验', simulation: '分组模拟' }
+const schedulerStates = { running: '运行中', retrying: '数据库异常，等待重试', stopped: '已停止' }
 type Health = {
+  schedulers?: Record<keyof typeof schedulerNames, { state: keyof typeof schedulerStates; last_success_at: string | null }>
   backend: boolean; dsh: boolean; scheduler: boolean
   service: { state: string; autostart: boolean | null; managed: boolean; detail: string }
   market: LastCheck | null; models: Record<string, LastCheck>
@@ -55,7 +58,7 @@ function Services({ health, busy, market }: { health?: Health; busy: string; mar
   const facts = [
     { icon: Server, title: '本地后端', ok: health?.backend, yes: '已连接', no: '连接异常' },
     { icon: Terminal, title: 'DSH 命令', ok: health?.dsh, yes: '可用', no: '未找到' },
-    { icon: Clock3, title: '任务调度器', ok: health?.scheduler, yes: '运行中', no: '未运行' },
+    { icon: Clock3, title: '任务调度器', ok: health?.scheduler, yes: '运行中', no: '需检查' },
     { icon: Activity, title: '行情源', ok: health?.market?.ok, partial: health?.market?.partial, yes: '上次成功', no: '上次失败' },
   ]
   return <section className="panel services">
@@ -71,6 +74,17 @@ function Services({ health, busy, market }: { health?: Health; busy: string; mar
           {partial ? '需复核' : ok == null ? (health ? '尚未检查' : '—') : ok ? yes : no}
         </b>
       </div>)}</div>
+    {health?.schedulers && <details key={String(health.scheduler)} open={!health.scheduler} className="scheduler-status">
+      <summary>调度器明细</summary>
+      <div>{(Object.keys(schedulerNames) as (keyof typeof schedulerNames)[]).map(key => {
+        const info = health.schedulers![key]
+        return <div key={key}>
+          <span>{schedulerNames[key]}</span>
+          <strong className={info.state === 'running' ? 'good' : 'bad'}>{schedulerStates[info.state]}</strong>
+          <span>上次成功检查　{info.last_success_at ? stamp(info.last_success_at) : '—'}</span>
+        </div>
+      })}</div>
+    </details>}
     {health?.market && <p>行情检查 · {stamp(health.market.at)}　{health.market.detail}</p>}
     <div className="service-controls">
       <p>{service?.detail}　登录自启{service?.autostart == null ? '状态未知' : service.autostart ? '已开启' : '已关闭'}</p>

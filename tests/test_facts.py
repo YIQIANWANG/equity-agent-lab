@@ -5,7 +5,10 @@ from datetime import date
 from pathlib import Path
 from unittest.mock import patch
 
-from equity_agent_lab.workbench import facts, stock_research
+from optional_deps import workbench_imports
+
+with workbench_imports():
+    from equity_agent_lab.workbench import facts, stock_research
 
 CODE = "600001.SH"
 DAY = "2025-01-17"

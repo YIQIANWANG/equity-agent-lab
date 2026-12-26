@@ -5,12 +5,14 @@ import io
 import unittest
 from unittest.mock import MagicMock, patch
 
+from optional_deps import workbench_imports
 from equity_agent_lab.workbench import extract
 
 
 def pdf(text):
-    from pypdf import PdfWriter
-    from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject as Name
+    with workbench_imports():
+        from pypdf import PdfWriter
+        from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject as Name
 
     writer = PdfWriter()
     page = writer.add_blank_page(640, 480)
