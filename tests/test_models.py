@@ -56,9 +56,55 @@ class Models(unittest.TestCase):
         if expected == 200:
             return json.loads(self.api.get("/api/" + path + "/events").text.splitlines()[-1])
 
-    def test_role_default_pins_resume_and_charges_each_request_once(self):
+    def test_agent_defaults_validate_all_bindings_and_allow_reset(self):
         defaults = self.catalog["defaults"]
-        self.post("models/defaults", rev=0, defaults=dict(defaults, stock=self.stock_id))
+        self.assertEqual(set(defaults), {row["id"] for row in self.api.get("/api/agents").json()["items"]})
+        self.assertEqual(defaults["investment-assistant"], self.desktop_id)
+        self.assertEqual(sum(model is None for model in defaults.values()), 6)
+        for bad in ({**defaults, "investment-assistant": None}, {**defaults, "job": self.stock_id},
+                    {k: v for k, v in defaults.items() if k != "valuation"}):
+            self.post("models/defaults", 400, rev=0, defaults=bad)
+        self.post("models/defaults", 409, rev=0, defaults=dict(defaults, valuation="0"*32))
+        self.post("models/defaults", rev=0, defaults=dict(defaults, valuation=self.stock_id))
+        loaded = models.Catalog(self.store)
+        self.assertEqual(loaded.model_for("valuation"), self.stock_id)
+        self.assertEqual(loaded.model_for("risk-review"), self.desktop_id)
+        self.post("models/defaults", rev=1, defaults=defaults)
+        self.assertEqual(models.Catalog(self.store).model_for("valuation"), self.desktop_id)
+        self.assertFalse(self.calls)
+
+    def test_legacy_defaults_migrate_without_writes_or_changes_to_bound_jobs(self):
+        old = dict(chat=self.desktop_id, stock=self.stock_id, strategy=self.desktop_id, job="a"*32)
+        saved = self.store.put("settings", "models", dict(defaults=old))
+        job = self.store.put("jobs", "existing", dict(model_id=old["job"]))
+        loaded = models.Catalog(self.store)
+        self.assertEqual(self.store.get("settings", "models"), saved)
+        expected = {**self.catalog["defaults"], "equity-research": self.stock_id}
+        self.assertEqual(loaded.defaults, expected)
+        loaded.save(loaded.rev, loaded.routes, loaded.defaults)
+        self.assertEqual(self.store.get("settings", "models")["defaults"], expected)
+        self.assertEqual(self.store.get("jobs", "existing"), job)
+        self.assertFalse(self.calls)
+
+    def test_active_conversation_blocks_removal_of_its_specialist_model(self):
+        self.post("models/add", rev=0, model="gpt-extra", contextWindow=4096, maxTokens=300)
+        added = next(r.id for r in self.app.state.chat.catalog.routes.values() if r.source == "user")
+        defaults = self.catalog["defaults"]
+        self.post("models/defaults", rev=1, defaults=dict(defaults, valuation=added))
+        self.post("models/remove", 409, rev=2, id=added)
+        self.store.put("sessions", "active", dict(title="会话", model_id=self.desktop_id,
+                                                  auto_dispatch=True, agent_models={"valuation": added}))
+        self.api.get("/api/sessions/active/events").raise_for_status()
+        stream = self.app.state.chat.streams["active"]
+        stream.active = "turn"
+        self.post("models/defaults", rev=2, defaults=defaults)
+        self.post("models/remove", 409, rev=3, id=added)
+        stream.active = None
+        self.post("models/remove", rev=3, id=added)
+
+    def test_assistant_default_pins_resume_and_charges_each_request_once(self):
+        defaults = self.catalog["defaults"]
+        self.post("models/defaults", rev=0, defaults={**defaults, "investment-assistant": self.stock_id})
         old = self.post("sessions", title="研究", role="stock")["id"]
         first = self.send(old)["usage"]
         self.assertEqual((first["role"], first["cost_usd"], first["estimated"]), ("stock", .0002, True))
@@ -143,7 +189,7 @@ class Models(unittest.TestCase):
         watch = self.post("watch", symbol="600001.SH", reason="新增产能", metrics=["price"], invalid_if="延期")
         source = dict(kind="watch", id=watch["id"], rev=watch["rev"])
         body = dict(title="讨论", context=source, auto_dispatch=True)
-        self.post("models/defaults", rev=0, defaults=dict(self.catalog["defaults"], stock=self.stock_id))
+        self.post("models/defaults", rev=0, defaults={**self.catalog["defaults"], "investment-assistant": self.stock_id})
         self.assertEqual(self.post("sessions/preview", **body)["model_id"], self.stock_id)
         old = self.post("sessions", **body)
         self.file.unlink()
@@ -161,7 +207,7 @@ class Models(unittest.TestCase):
         chosen = self.post("sessions", **body, model_id=self.desktop_id)
         self.assertEqual(chosen["model_id"], self.desktop_id)
         self.assertEqual(chosen["context"], old["context"])
-        self.assertEqual(self.app.state.chat.catalog.defaults["stock"], self.stock_id)
+        self.assertEqual(self.app.state.chat.catalog.model_for(), self.stock_id)
 
     def test_fixed_agent_backtest_error_points_to_strategy_shortcut(self):
         legacy = self.post("sessions", title="财报", agent_id="financial-analysis")
@@ -177,7 +223,7 @@ class Models(unittest.TestCase):
         catalog = models.Catalog(self.store)
         promoted = next(r for r in catalog.routes.values() if r.source == "builtin")
         self.assertEqual((promoted.spec.maxTokens, promoted.spec.output_rate), (800, 4))
-        self.assertNotIn(catalog.defaults["chat"], catalog.routes)
+        self.assertNotIn(catalog.defaults["investment-assistant"], catalog.routes)
 
     def test_sensitive_or_ambiguous_configuration_fails_closed(self):
         for row in (dict(model="sk-forbidden"), dict(model="lab", token="private-value"),
@@ -204,7 +250,7 @@ class Models(unittest.TestCase):
             catalog = models.Catalog(self.store, local=True)
         self.assertEqual(len(catalog.routes), 1)
         self.assertNotIn(home, str(catalog.public()))
-        self.assertEqual(catalog.resolve(catalog.defaults["strategy"]).spec.input_rate, 1)
+        self.assertEqual(catalog.resolve(catalog.model_for("strategy-research")).spec.input_rate, 1)
 
     def test_health_and_probes_are_explicit_and_redacted(self):
         with patch.object(stock_research, "_quote", return_value={"status": "partial"}) as quote:

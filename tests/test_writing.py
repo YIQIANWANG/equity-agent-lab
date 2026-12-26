@@ -18,7 +18,8 @@ class WritingTests(unittest.IsolatedAsyncioTestCase):
         catalog = models.Catalog(self.store)
         for role in ("stock", "chat"):
             catalog._register(models.FileModel(provider="synthetic", model=role), "file")
-        catalog.defaults.update({r.model: r.id for r in catalog.routes.values()})
+        routes = {r.model: r.id for r in catalog.routes.values()}
+        catalog.defaults.update({"investment-assistant": routes["chat"], "equity-research": routes["stock"]})
         self.chat = Chat(self.store, None, catalog)
 
     async def call(self, **changes):
@@ -35,7 +36,7 @@ class WritingTests(unittest.IsolatedAsyncioTestCase):
             emit("delta", " private-")
             emit("delta", "output ")
 
-        route = self.chat.catalog.resolve(self.chat.catalog.defaults["stock"])
+        route = self.chat.catalog.resolve(self.chat.catalog.defaults["equity-research"])
         with patch.object(route, "runner", return_value=run) as runner:
             self.assertEqual(await self.call(), "private-output")
             runner.assert_called_once_with(review=True)
@@ -62,7 +63,7 @@ class WritingTests(unittest.IsolatedAsyncioTestCase):
             emit("delta", "ok")
 
         self.chat.run = AsyncMock(side_effect=run)
-        override = self.chat.catalog.defaults["chat"]
+        override = self.chat.catalog.defaults["investment-assistant"]
         replies = await asyncio.gather(self.call(model_id=override), self.call(), return_exceptions=True)
         self.assertEqual(replies[0], "ok")
         self.assertIsInstance(replies[1], Conflict)

@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Activity, Check, CircleCheck, Clock3, Copy, Cpu, Plus, RefreshCw, Server, Terminal, Trash2 } from 'lucide-react'
-import { api, modelLabel, modelRoles as roles, type ModelCatalog, type ModelOption, type ModelRole, type Usage } from './api'
-import { cacheCount, count, dollars, rate, UsageDetails } from './Usage'
+import { api, modelLabel, type AgentCatalog, type ModelCatalog, type ModelOption, type Usage } from './api'
+import { cacheCount, count, dollars, rate, UsageDetails, usageModels } from './Usage'
 import './settings.css'
 
 type Probe = { ok: boolean; detail: string; partial?: boolean }
@@ -11,8 +11,13 @@ type Health = {
   service: { state: string; autostart: boolean | null; managed: boolean; detail: string }
   market: LastCheck | null; models: Record<string, LastCheck>
 }
-type Props = { token: string; catalog: ModelCatalog; connected: boolean; refresh: () => Promise<void> }
-const usageRoles = { ...roles, test: '连接测试', review: '投研评审', dashboard: '首页解读' }
+type Props = {
+  token: string; catalog: ModelCatalog; agents?: AgentCatalog; connected: boolean; refresh: () => Promise<void>
+}
+const usageRoles = {
+  chat: '研究对话', stock: '个股研究', strategy: '策略研究', job: '定时任务',
+  test: '连接测试', review: '投研评审', dashboard: '首页解读',
+}
 const states = { done: '完成', error: '失败', cancelled: '已取消' }
 const commands = { status: '查看状态', start: '后台启动', stop: '停止服务', restart: '重启服务', enable: '开启登录自启', disable: '关闭登录自启', configure: '重设启动配置' }
 const sources = { builtin: '启动配置', file: '本地文件', user: '工作台添加' }
@@ -131,28 +136,41 @@ function ModelRow({ option, label, last, busy, act }: {
   </div>
 }
 
-function Defaults({ catalog, busy, save }: { catalog: ModelCatalog; busy: boolean; save: (values: object) => void }) {
+function AgentModels({ catalog, agents, busy, save }: {
+  catalog: ModelCatalog; agents?: AgentCatalog; busy: boolean; save: (values: object) => void
+}) {
   const [defaults, edit] = useState(catalog.defaults)
-  const fields = Object.keys(roles) as ModelRole[]
-  const valid = fields.every(key => catalog.models.some(item => item.id === defaults[key]))
-  const dirty = fields.some(key => catalog.defaults[key] !== defaults[key])
+  const fields = agents?.items.filter(({ id }) => Object.hasOwn(defaults, id))
+  if (!agents || !fields?.some(item => item.id === agents.default) || fields.length !== Object.keys(defaults).length) {
+    return <section className="panel role-models">
+      <h2>Agent 模型</h2><p className="caution">角色与模型配置未对齐，请重新连接工作台。</p>
+    </section>
+  }
+  const available = (value: string | null) => catalog.models.some(item => item.id === value)
+  const valid = fields.every(({ id }) => (id !== agents.default && defaults[id] === null) || available(defaults[id]))
+  const dirty = fields.some(({ id }) => catalog.defaults[id] !== defaults[id])
   return <section className="panel role-models">
-    <h2>默认模型</h2>
-    <p>新对话默认使用研究模型，由投研助手分派任务。各用途可共用同一型号，已有会话保持原绑定。</p>
-    {fields.map(key => <label key={key}>{roles[key]}
-      <select aria-label={roles[key]} disabled={busy || !catalog.models.length} value={defaults[key] ?? ''}
-        onChange={e => edit({ ...defaults, [key]: e.target.value })}>
-        {!catalog.models.some(m => m.id === defaults[key]) &&
-          <option disabled value={defaults[key] ?? ''}>{defaults[key] ? '模型不可用，请重新选择' : '未配置'}</option>}
-        {catalog.models.map(m => <option key={m.id} value={m.id}>{modelLabel(m, catalog.models)}</option>)}
-      </select>
-    </label>)}
+    <h2>Agent 模型</h2>
+    <p>所有新对话由投研助手接收。子 Agent 默认跟随当前会话的模型，也可单独指定。已有会话保留原绑定。</p>
+    <div className="agent-fields">
+      {fields.map(({ id, label }) => <label key={id} className={id === agents.default ? 'lead-model' : undefined}>
+        {label}{id === agents.default && ' · 主 Agent'}
+        <select aria-label={label + '模型'} disabled={busy} value={defaults[id] ?? ''}
+          onChange={e => edit({ ...defaults, [id]: e.target.value || null })}>
+          {id !== agents.default && <option value="">跟随投研助手</option>}
+          {(defaults[id] || id === agents.default) && !available(defaults[id]) &&
+            <option disabled value={defaults[id] ?? ''}>{defaults[id] ? '模型不可用，请重新选择' : '请选择模型'}</option>}
+          {catalog.models.map(m => <option key={m.id} value={m.id}>{modelLabel(m, catalog.models)}</option>)}
+        </select>
+      </label>)}
+    </div>
+    <p>指定其他提供方时，受派的子 Agent 会将相关会话内容发送给该提供方。</p>
     <button className="primary action" disabled={busy || !dirty || !valid}
-      onClick={() => save({ defaults })}>保存默认模型</button>
+      onClick={() => save({ defaults })}>保存 Agent 模型</button>
   </section>
 }
 
-function UsagePanel({ items }: { items: Usage[] }) {
+function UsagePanel({ items, agents }: { items: Usage[]; agents?: AgentCatalog }) {
   function sum(field: 'input_tokens' | 'output_tokens' | 'cost_usd'
       | 'uncached_input_tokens' | 'cache_read_tokens' | 'cache_write_tokens' | 'non_hit_input_tokens') {
     const values = items.flatMap(item => item[field] == null ? [] : [item[field]])
@@ -189,8 +207,8 @@ function UsagePanel({ items }: { items: Usage[] }) {
         <thead><tr>{['时间（上海）', '用途', '模型 / 提供方', '结果', '总耗时', '首字延迟',
           '输入合计', '未缓存输入', '缓存读取', '缓存写入', '输出', '费用（美元）', '读取占比', '未命中输入'].map(s => <th key={s}>{s}</th>)}</tr></thead>
         <tbody>{items.map((row, i) => <tr key={row.at + i}>
-          <td>{stamp(row.at)} <UsageDetails row={row} /></td><td>{usageRoles[row.role]}</td>
-          <td>{row.model} · {row.provider}</td>
+          <td>{stamp(row.at)} <UsageDetails row={row} agents={agents} /></td><td>{usageRoles[row.role]}</td>
+          <td>{usageModels(row, true)}</td>
           <td>{states[row.status]}</td><td>{row.duration_ms} ms</td>
           <td>{row.first_text_ms == null ? '—' : row.first_text_ms + ' ms'}</td>
           <td>{count(row.input_tokens)}</td><td>{count(row.uncached_input_tokens)}</td>
@@ -208,7 +226,7 @@ function UsagePanel({ items }: { items: Usage[] }) {
   </section>
 }
 
-export function Settings({ token, catalog, connected, refresh }: Props) {
+export function Settings({ token, catalog, agents, connected, refresh }: Props) {
   const [health, setHealth] = useState<Health>()
   const [usage, setUsage] = useState<Usage[]>()
   const [adding, add] = useState(false)
@@ -269,8 +287,8 @@ export function Settings({ token, catalog, connected, refresh }: Props) {
           busy={busy || (catalog.disabled ? 'disabled' : '')} act={path => act(path, { id: m.id })} />)}
       </section>
       {catalog.models.length > 0 && !catalog.disabled &&
-        <Defaults key={catalog.rev} catalog={catalog} busy={!!busy} save={values => act('models/defaults', values)} />}
+        <AgentModels key={catalog.rev} catalog={catalog} agents={agents} busy={!!busy} save={values => act('models/defaults', values)} />}
     </div>
-    {usage && <UsagePanel items={usage} />}
+    {usage && <UsagePanel items={usage} agents={agents} />}
   </div>
 }

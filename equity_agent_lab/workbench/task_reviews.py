@@ -35,7 +35,7 @@ def _preview(panel, key, body, *, replay=False):
     thesis = saved["saved"]["thesis"]
     if not replay:
         require_active(chat.store, thesis)
-    route = chat.catalog.resolve(body.model_id or chat.catalog.defaults.get("stock"))
+    route = chat.catalog.resolve(body.model_id or chat.catalog.model_for("equity-research"))
     result = dict(thesis_id=thesis, material=reviews._material(chat.store,thesis,records.now()),
                   model=dict(id=route.id,provider=route.provider,model=route.model),
                   roles=["多头","空头","行业","财务","风险"],limit=5)

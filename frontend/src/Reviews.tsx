@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { ArrowLeft, ArrowUpRight, ChevronRight, MessageCircle, Plus, RefreshCw, ShieldCheck, Users } from 'lucide-react'
-import { api, modelLabel, type ModelCatalog } from './api'
+import { agentModel, api, modelLabel, type ModelCatalog } from './api'
 import { useResource } from './Results'
 import { sides, type Thesis } from './Theses'
 import './reviews.css'
@@ -102,7 +102,7 @@ export function Materials({ item }: { item: Material }) {
 function Start({ token, catalog, connected, selected }: Access & { catalog: ModelCatalog; selected?: string }) {
   const theses = useResource<{ items: Thesis[] }>('theses', token)
   const reviews = useResource<Summary[]>('reviews', token)
-  const [model, choose] = useState(catalog.defaults.stock ?? '')
+  const [model, choose] = useState(agentModel(catalog, 'equity-research') ?? '')
   const [request] = useState(() => crypto.randomUUID())
   const [busy, pending] = useState(false)
   const [error, fail] = useState('')

@@ -94,7 +94,7 @@ export function SourceImport({token, close, open}: {
             <label>选择文件<input key={kind} ref={field} type="file" required onChange={changed}
               accept={kind === 'pdf' ? 'application/pdf' : 'image/png,image/jpeg'} /></label>}
           <p>{kind === 'web' ? '请勿提供带登录凭据或访问令牌的链接。' :
-            '支持 PDF、PNG 和 JPEG，单个文件上限 8 MiB。'} 提取文字不会调用研究模型。</p>
+            '支持 PDF、PNG 和 JPEG，单个文件上限 8 MiB。'} 提取文字不会调用模型。</p>
           <button className="primary action">{busy ? '提取中…' : '提取文字'}</button>
         </> : <>
           <div className="report-bar"><strong>{preview.source}</strong>
@@ -107,10 +107,10 @@ export function SourceImport({token, close, open}: {
             onChange={e => {show({...preview, text:e.target.value}); changed()}} /></label>
           <div className="archive-consent">
             <label><input type="checkbox" checked={authorized} onChange={e => { authorize(e.target.checked); review(false) }} />
-              授权研究模型整理一次</label>
+              授权使用投研助手的模型整理一次</label>
             <p>请先校对上方文字并清除敏感内容。生成时会将标题与核对后的文字发送到模型，可能产生费用。来源和整理结果将保存到研究文档。</p>
             <label><input type="checkbox" disabled={!authorized} checked={analyze} onChange={e => review(e.target.checked)} />
-              另授权对生成的文档进行五方评审，最多再调用五次研究模型</label>
+              另授权对生成的文档进行五方评审，最多再调用五次投研助手的模型</label>
             {analyze && <label>评审标的<input value={symbol} required maxLength={9} placeholder="沪深股票代码"
               onChange={e => setSymbol(e.target.value)} /></label>}
           </div>

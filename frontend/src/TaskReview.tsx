@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
-import { api, modelLabel, sessionPath, type ModelCatalog } from './api'
+import { agentModel, api, modelLabel, sessionPath, type ModelCatalog } from './api'
 import { useResource } from './Results'
 import { Materials, type Material } from './Reviews'
 
@@ -28,7 +28,7 @@ function ReviewDialog({ token, sessionId, epoch, taskId, thesisId, close }: Prop
   const [authorized, consent] = useState(false)
   const [request] = useState(() => crypto.randomUUID())
   const base = sessionPath(sessionId) + '/review/'
-  const model = !catalog?.disabled && catalog?.models.find(m => m.id === (override || catalog.defaults.stock))
+  const model = !catalog?.disabled && catalog?.models.find(m => m.id === (override || agentModel(catalog, 'equity-research')))
 
   useEffect(() => { dialog.current?.showModal() }, [])
   useEffect(() => {

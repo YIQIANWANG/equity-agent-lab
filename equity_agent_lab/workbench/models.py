@@ -7,19 +7,18 @@ import os
 import re
 import shutil
 import time
+from dataclasses import dataclass, field
 from decimal import Decimal
 from functools import partial
 from pathlib import Path
-from typing import Literal, Optional
+from typing import Optional
 from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from . import preset, runtime
+from . import agents, preset, runtime
 from .dsh_home import legacy_home, project_home
 from .store import Conflict, now
-
-ROLES = ("chat", "stock", "strategy", "job")
 
 
 class Input(BaseModel):
@@ -75,7 +74,24 @@ class Remove(Selection):
 
 class Defaults(Input):
     rev: int = Field(ge=0)
-    defaults: dict[Literal["chat", "stock", "strategy", "job"], str]
+    defaults: dict[str, Optional[str]]
+
+
+def _agent_defaults(saved, builtin):
+    """Read old preferences without rewriting the database or existing bindings."""
+    root = agents.DEFAULT_AGENT
+    children = agents.catalog()[root]["children"]
+    if not saved:
+        return {root: builtin, **dict.fromkeys(children)}
+    if root in saved:
+        return {name: saved.get(name) for name in [root, *children]}
+    # Preserve intentional differences. Old jobs already carry their own model.
+    main = saved.get("chat")
+    result = {root: main, **dict.fromkeys(children)}
+    for role, agent_id in (("stock", "equity-research"), ("strategy", "strategy-research")):
+        if agent_id in children and saved.get(role) != main:
+            result[agent_id] = saved.get(role)
+    return result
 
 
 class Route:
@@ -123,7 +139,7 @@ class Catalog:
         if not self.disabled:
             self._load(flag)
         builtin = next((r.id for r in self.routes.values() if r.source == "builtin"), None)
-        self.defaults = state.get("defaults") or dict.fromkeys(ROLES, builtin)
+        self.defaults = _agent_defaults(state.get("defaults"), builtin)
         if self.pin:
             for item in state.get("added", []):
                 spec = GPT(**item)
@@ -191,6 +207,13 @@ class Catalog:
         return dict(models=[r.public() for r in self.routes.values()], rev=self.rev,
                     defaults=self.defaults, disabled=self.disabled, desktop=self.pin is not None)
 
+    def model_for(self, agent_id=agents.DEFAULT_AGENT):
+        """Return the configured ID for a new task. Callers validate it with resolve."""
+        if agent_id not in self.defaults:
+            raise ValueError("研究角色不可用")
+        key = self.defaults[agent_id]
+        return self.defaults[agents.DEFAULT_AGENT] if key is None else key
+
     def resolve(self, key):
         route = self.routes.get(key)
         if route is None:
@@ -229,8 +252,24 @@ def _usage_counts(usage):
     return dict(runtime.token_counts(usage, limit=10**12), attempts=attempts)
 
 
-def measured(route, role, started, status, usage):
-    counts = _usage_counts(usage)
+@dataclass
+class Invocation:
+    """One executor, potentially with multiple attempts and cumulative SDK updates."""
+    route: Route
+    agent_id: str
+    phase: str
+    usage: dict = field(default_factory=dict)
+    status: str = "error"
+
+    def summary(self):
+        counts = _usage_counts(self.usage)
+        cost, estimated = _price(self.route, self.usage, counts)
+        return dict(agent_id=self.agent_id, phase=self.phase, status=self.status,
+                    provider=self.route.provider, model=self.route.model,
+                    cost_usd=cost, estimated=estimated, **counts)
+
+
+def _price(route, usage, counts):
     incoming, outgoing = counts["input_tokens"], counts["output_tokens"]
     cost, estimated = usage.get("cost_usd"), False
     if type(cost) not in (int, float) or not 0 <= cost <= 10**12 or not math.isfinite(cost):
@@ -240,19 +279,51 @@ def measured(route, role, started, status, usage):
         cost = float((incoming * Decimal(str(spec.input_rate))
                       + outgoing * Decimal(str(spec.output_rate))) / 1000000)
         estimated = True
+    return cost, estimated
+
+
+def measured(route, role, started, status, usage, *, breakdown=None):
+    if breakdown:
+        # Sum prices after applying the individual rates. Never reprice an
+        # incomplete total at the answering model's rate.
+        combined = runtime.combined_usage(breakdown)
+        counts = _usage_counts(combined)
+        cost = combined["cost_usd"]
+        estimated = cost is not None and any(part["estimated"] for part in breakdown)
+        counts["breakdown"] = breakdown
+    else:
+        counts = _usage_counts(usage)
+        cost, estimated = _price(route, usage, counts)
     return dict(provider=route.provider, model=route.model, role=role, at=now(), status=status,
                 duration_ms=max(0, round((time.monotonic() - started) * 1000)),
                 first_text_ms=_meter_count(usage.get("first_text_ms")),
                 cost_usd=cost, estimated=estimated, **counts)
 
 
-def record(catalog, route, role, started, status, usage, key):
-    row = measured(route, role, started, status, usage)
+def record(catalog, route, role, started, status, usage, key, *, calls=None):
+    breakdown = [call.summary() for call in calls] if calls else None
+    if calls:
+        route = calls[-1].route
+    row = measured(route, role, started, status, usage, breakdown=breakdown)
     catalog.store.put("usage", key, row)
-    if status != "cancelled":
-        ok = status == "done"
-        catalog.checked[route.id] = dict(ok=ok, at=row["at"], detail="响应成功" if ok else "调用失败，请核对路由、权限和网络")
+    results = [(c.route.id, c.status) for c in calls] if calls else [(route.id, status)]
+    for route_id, result in results:
+        if result != "cancelled":
+            ok = result == "done"
+            catalog.checked[route_id] = dict(ok=ok, at=row["at"],
+                                             detail="响应成功" if ok else "调用失败，请核对路由、权限和网络")
     return row
+
+
+def _public_usage(row):
+    fields = ("provider", "model", "status", "cost_usd", "estimated")
+    metadata = (*fields, "role", "at", "duration_ms", "first_text_ms")
+    result = dict({k: row[k] for k in metadata if k in row}, **_usage_counts(row))
+    if isinstance(row.get("breakdown"), list):
+        detail = (*fields, "agent_id", "phase")
+        result["breakdown"] = [dict({k: p[k] for k in detail if k in p}, **_usage_counts(p))
+                               for p in row["breakdown"] if isinstance(p, dict)]
+    return result
 
 
 async def probe(chat, route):
@@ -298,10 +369,13 @@ def register(app, chat, scheduler):
 
     @app.post("/api/models/defaults")
     async def defaults(body: Defaults):
-        if set(body.defaults) != set(ROLES):
-            raise ValueError("请为每个角色选择模型")
+        if body.defaults.keys() != catalog.defaults.keys():
+            raise ValueError("请核对投研助手和专业子 Agent 的模型设置")
+        if body.defaults[agents.DEFAULT_AGENT] is None:
+            raise ValueError("请为投研助手选择模型")
         for key in body.defaults.values():
-            catalog.resolve(key)
+            if key is not None:
+                catalog.resolve(key)
         return catalog.save(body.rev, catalog.routes, body.defaults)
 
     @app.post("/api/models/add")
@@ -329,13 +403,13 @@ def register(app, chat, scheduler):
         if app.state.reviews.uses_model(body.id):
             raise Conflict("该模型正在执行投研评审")
         if body.id in catalog.defaults.values() or body.id in catalog.testing:
-            raise Conflict("请先更换默认模型或等待测试结束")
+            raise Conflict("请先更换 Agent 绑定的模型或等待测试结束")
         if any(j.get("model_id") == body.id for j in catalog.store.all("jobs")):
             raise Conflict("请先更换关联任务的模型")
         if any(r.get("model_id") == body.id and r["status"] == "running" for r in catalog.store.all("runs")):
             raise Conflict("该模型仍用于选股任务，请等待本次执行结束")
-        if any(s["active"] and s["model_id"] == body.id
-               for s in (chat.describe(row) for row in chat.store.all("sessions"))):
+        if any((row.get("model_id") == body.id or body.id in row.get("agent_models", {}).values())
+               and chat.describe(row)["active"] for row in chat.store.all("sessions")):
             raise Conflict("该模型仍在使用中")
         return catalog.save(body.rev, {k: v for k, v in catalog.routes.items() if k != body.id},
                             catalog.defaults)
@@ -348,8 +422,7 @@ def register(app, chat, scheduler):
     def usage():
         items = catalog.store.all("usage", limit=100)
         # Recover missing cache totals in older rows on read, never rewrite the ledger.
-        metadata = ("provider", "model", "role", "at", "status", "duration_ms", "first_text_ms", "cost_usd", "estimated")
-        return {"items": [dict({k: r[k] for k in metadata if k in r}, **_usage_counts(r)) for r in items]}
+        return {"items": [_public_usage(r) for r in items]}
 
     @app.get("/api/health")
     async def health():

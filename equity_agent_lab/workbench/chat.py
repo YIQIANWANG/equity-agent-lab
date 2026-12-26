@@ -79,14 +79,17 @@ class Chat:
         return dict(id=row["id"], title=row["title"], context=row.get("context"),
                     auto_dispatch=row.get("auto_dispatch", False),
                     agent_id=agents.DEFAULT_AGENT if row.get("auto_dispatch") else row.get("agent_id"),
-                    model_id=row.get("model_id"), role=row.get("role", "chat"),
+                    model_id=row.get("model_id"), agent_models=row.get("agent_models", {}),
+                    role=row.get("role", "chat"),
                     owner=row.get("owner", "web"), epoch=row.get("epoch", 1),
                     sent=bool(sent or row.get("resume") or (stream and (stream.active or stream.events))),
                     archived=row.get("archived", False), active=stream.active if stream else None,
                     seq=len(stream.events) if stream else 0)
 
     def choose(self, role, model_id=None, *, preview=False):
-        key = self.catalog.defaults[role] if model_id is None else model_id
+        # A material's business category is only for provenance and reporting.
+        agent = "strategy-research" if role == "job" else agents.DEFAULT_AGENT
+        key = self.catalog.model_for(agent) if model_id is None else model_id
         # Material previews can open without a usable default. Never silently switch models.
         if preview and model_id is None and key not in self.catalog.routes:
             return None
@@ -95,7 +98,7 @@ class Chat:
         return self.catalog.resolve(key).id
 
     def create(self, title, context=None, *, model_id=None, role=None, agent_id=agents.DEFAULT_AGENT,
-               request_id=None, preview=False, auto_dispatch=False):
+               request_id=None, preview=False, auto_dispatch=False, model_rev=None):
         session_id = uuid4().hex
         if request_id and not preview:
             session_id = fingerprint(["new-session", request_id])[:32]
@@ -105,6 +108,10 @@ class Chat:
                 if prior.get("create_digest") != digest or prior.get("deleted") or prior.get("archived"):
                     raise Conflict("会话请求已使用，请新建会话")
                 return self.describe(prior)
+        if model_rev is not None and model_rev != self.catalog.rev:
+            raise Conflict("模型配置已变更，请前往「模型与服务」刷新设置，确认后再发送")
+        if context and role != "job":
+            auto_dispatch = True
         if agent_id not in (dispatch.roster() if auto_dispatch else agents.catalog()):
             raise ValueError("研究角色不可用")
         if auto_dispatch:
@@ -129,6 +136,10 @@ class Chat:
                             "watch": "stock"}.get((context or {}).get("kind"), "chat")
             body = dict(title=title, context=context, role=role, agent_id=agent_id,
                         auto_dispatch=auto_dispatch, model_id=self.choose(role, model_id, preview=preview))
+            if auto_dispatch:
+                # Absence means inherit this conversation, never a later global default.
+                body["agent_models"] = {name: key for name, key in self.catalog.defaults.items()
+                                        if key and name != agents.DEFAULT_AGENT}
             if preview:
                 return self.describe(dict(body, id=""), False)
             if request_id:
@@ -249,7 +260,7 @@ class Chat:
                 fixed = row.get("agent_id") or agents.DEFAULT_AGENT
                 labels = {fixed: agents.catalog()[fixed]["label"]}
             team = dispatch.InvestmentAssistant(labels, row, task_state, stream.events, preferred, route,
-                                                self.pool, self.run, emit, stream.approve)
+                                                self.pool, self.run, emit, stream.approve, self.catalog)
 
         async def execute():
             request_text = content
@@ -274,6 +285,8 @@ class Chat:
             status = "cancelled" if task.cancelled() else "error" if task.exception() else "done"
             message = {"done": "已完成", "cancelled": "已停止",
                        "error": "DSH 运行失败，请检查服务端模型配置、连接和审批超时"}[status]
+            if status == "error" and isinstance(task.exception(), dispatch.MissingModel):
+                message = str(task.exception())
             extra = {}
             if automatic and status == "done":
                 extra["agent_id"] = task_state.data["dispatch"][0]["id"]
@@ -292,12 +305,10 @@ class Chat:
             except (ValueError, sqlite3.Error):
                 extra["progress_error"] = True
             try:
-                if route:
-                    if team:
-                        usage.update(team.usage())
+                if route and (not team or team.calls):
                     usage["first_text_ms"] = first_text
-                    extra["usage"] = record(self.catalog, route, row.get("role", "chat"),
-                                            started, status, usage, token)
+                    extra["usage"] = record(self.catalog, route, row.get("role", "chat"), started,
+                                            status, usage, token, calls=team.calls if team else None)
             except (ValueError, sqlite3.Error):
                 extra["usage_error"] = True
             finally:

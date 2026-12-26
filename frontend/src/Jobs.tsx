@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { ArrowUpRight, CalendarClock, Clock3, MessageCircle, Pause, Play, Plus, RefreshCw } from 'lucide-react'
-import { api, modelLabel, type ModelCatalog } from './api'
+import { agentModel, api, modelLabel, type ModelCatalog } from './api'
 import { Routines } from './Routines'
 import './jobs.css'
 
@@ -45,7 +45,7 @@ function JobForm({ token, done, cancel, catalog }: {
   const [error, fail] = useState('')
   const [loaded, setLoaded] = useState(false)
   const [analyze, enable] = useState(false)
-  const [model, choose] = useState(catalog.defaults.job ?? '')
+  const [model, choose] = useState(agentModel(catalog, 'strategy-research') ?? '')
   useEffect(() => {
     let stale = false
     api<object>('validation/plan', token).then(data => {

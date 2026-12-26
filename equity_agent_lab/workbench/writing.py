@@ -4,22 +4,23 @@ import sqlite3
 import time
 
 from ..backtest.data import fingerprint
-from . import models
+from . import agents, models
 from .store import Conflict
 
 _TIMEOUT = 180
 _LIMIT = 32000
 _PREFIX = "投研评审："
+_WRITERS = {"chat": agents.DEFAULT_AGENT, "stock": "equity-research", "strategy": "strategy-research"}
 
 
 async def generate(chat, *, role, key, prompt, authorized, model_id=None) -> str:
     """The caller supplies a stable key per authorization, including HTTP retries."""
     if authorized is not True:
         raise ValueError("请先核对材料并授权本次模型调用")
-    if (role not in ("chat", "stock", "strategy") or not isinstance(key, str) or not key.strip()
+    if (role not in _WRITERS or not isinstance(key, str) or not key.strip()
             or not isinstance(prompt, str) or not prompt.removeprefix(_PREFIX).strip()):
         raise ValueError("请核对用途、请求编号和待分析材料")
-    route = chat.catalog.resolve(chat.catalog.defaults[role] if model_id is None else model_id)
+    route = chat.catalog.resolve(chat.catalog.model_for(_WRITERS[role]) if model_id is None else model_id)
     # Both the runtime and the DSH hook validate this prefix and the exact input.
     if not prompt.startswith(_PREFIX):
         prompt = _PREFIX + prompt

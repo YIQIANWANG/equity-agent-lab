@@ -95,7 +95,7 @@ class Viewpoints:
                 if (old["report_id"], old["symbol"]) != (report["id"], symbol):
                     raise Conflict("请求编号已绑定其他报告或标的")
                 return old
-            route = self.chat.catalog.resolve(self.chat.catalog.defaults["chat"])
+            route = self.chat.catalog.resolve(self.chat.catalog.model_for())
             item = dict(report_id=report["id"], title=report["title"], symbol=symbol,
                         start=clock().date().isoformat(), status="running", opinions={},
                         report_digest=report["digest"], model_id=route.id)

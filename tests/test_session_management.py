@@ -25,13 +25,15 @@ class SessionManagement(ServiceCase):
         self.post(status=409, **dict(req, title="更改"))
         self.assertEqual(len(self.store.all("sessions")), 1)
 
-    def test_routes_bind_defaults_and_old_bindings_survive(self):
+    def test_material_entry_points_share_assistant_model_and_preserve_legacy_bindings(self):
         catalog = self.app.state.chat.catalog
         for role in ("stock", "chat", "strategy"):
             catalog._register(FileModel(provider="fixture", model=role), "file")
-        catalog.defaults.update({route.model: route.id for route in catalog.routes.values()})
+        models = {route.model: route.id for route in catalog.routes.values()}
+        catalog.defaults.update({"investment-assistant": models["chat"], "equity-research": models["stock"],
+                                 "strategy-research": models["strategy"]})
         self.store.put("sessions", "legacy", dict(title="旧会话", role="stock",
-                                                   model_id=catalog.defaults["stock"], resume="not-public"))
+                                                   model_id=models["stock"], resume="not-public"))
         with patch("equity_agent_lab.workbench.chat.resolve", return_value=("材料", {"rev": 1})):
             for kind, role in (("watch", "stock"), ("thesis", "chat"), ("report", "chat"),
                                ("review", "chat"), ("chain", "chat"), ("retrospective", "chat"),
@@ -40,11 +42,13 @@ class SessionManagement(ServiceCase):
                 if kind == "watch":
                     context["rev"] = 1
                 for path in ("/preview", ""):
-                    row = self.post(path, title="研究", context=context)
-                    self.assertEqual((row["role"], row["model_id"]), (role, catalog.defaults[role]))
+                    row = self.post(path, title="研究", context=context, agent_id="valuation")
+                    self.assertTrue(row["auto_dispatch"])
+                    self.assertEqual((row["role"], row["model_id"], row["agent_id"]),
+                                     (role, models["chat"], "investment-assistant"))
         rows = self.api.get("/api/sessions").json()
         old = next(r for r in rows if r["id"] == "legacy")
-        self.assertEqual(old["model_id"], catalog.defaults["stock"])
+        self.assertEqual(old["model_id"], models["stock"])
         self.assertTrue(old["sent"])
         self.assertNotIn("not-public", str(rows))
 

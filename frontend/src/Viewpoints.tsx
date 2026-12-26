@@ -177,7 +177,7 @@ export function Viewpoints({ token, report, index }: { token: string; report?: R
     void send('viewpoints', { report_id: report.id, symbol: code, request_id: request.current.id, authorized: true })
   }
   function retry(row: Viewpoint) {
-    if (window.confirm('授权研究模型重试未完成的步骤？保留已完成的评审，最多调用五次，可能产生费用。')) {
+    if (window.confirm('授权沿用本次评审原先绑定的模型，重试未完成的步骤？保留已完成的评审，最多调用五次，可能产生费用。')) {
       void send('viewpoints/' + encodeURIComponent(row.id) + '/retry', { authorized: true })
     }
   }
@@ -251,7 +251,7 @@ export function Viewpoints({ token, report, index }: { token: string; report?: R
       <label><input type="checkbox" aria-label="授权五方评审" checked={consent} disabled={blocked || running}
         onChange={e => authorize(e.target.checked)} />授权五方评审</label>
       <button className="action primary" disabled={blocked || running || !consent || !symbol.trim()}>分析报告</button>
-      <p>本次将把此版本的报告和标的交给研究模型，最多调用五次，可能产生费用。观点生成后自动加入事件日历并定期核验。</p>
+      <p>本次将把此版本的报告和标的交给投研助手的模型，最多调用五次，可能产生费用。观点生成后自动加入事件日历并定期核验。</p>
     </form>}
     {(readError || error) && <p role="alert" className="problem">{readError || error}</p>}
     {!rows && !readError && <p role="status">正在读取观点…</p>}

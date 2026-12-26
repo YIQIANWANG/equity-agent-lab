@@ -16,7 +16,7 @@ class ResearchRemovals(ServiceCase):
         self.service = self.app.state.viewpoints
         catalog = self.app.state.chat.catalog
         catalog._register(models.FileModel(provider="synthetic", model="review"), "file")
-        catalog.defaults["chat"] = next(iter(catalog.routes))
+        catalog.defaults["investment-assistant"] = next(iter(catalog.routes))
         self.now = datetime.now(SHANGHAI)
         self.today = self.now.date().isoformat()
         self.due = (self.now.date() + timedelta(days=8)).isoformat()

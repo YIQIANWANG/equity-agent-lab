@@ -27,7 +27,7 @@ class TaskReviews(ServiceCase):
         for name in ("one", "two"):
             self.chat.catalog._register(models.FileModel(provider="fixture", model=name), "file")
         self.model, self.other = list(self.chat.catalog.routes)[-2:]
-        self.chat.catalog.defaults["stock"] = self.model
+        self.chat.catalog.defaults["equity-research"] = self.model
         self.key = self.post("/api/sessions", dict(title="合成归档", model_id=self.model))["id"]
         self.path = "/api/sessions/" + self.key
         self.post(self.path + "/turns", dict(request_id="request", message="分析合成公司600001"))
@@ -209,7 +209,7 @@ class TaskReviews(ServiceCase):
         self.query.pop("model_id")
         preview, body = self.prepare()
         self.assertEqual(preview["model"]["id"], self.model)
-        self.chat.catalog.defaults["stock"] = self.other
+        self.chat.catalog.defaults["equity-research"] = self.other
         self.start(body, 409)
         self.post(self.path + "/review/preview", dict(self.query, model_id="0" * 32), 409)
         self.assertFalse(self.calls)

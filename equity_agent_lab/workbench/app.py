@@ -42,6 +42,7 @@ class Session(Input):
     title: str = Field(min_length=1, max_length=100)
     context: Optional[Reference] = None
     model_id: Optional[Key] = None
+    model_rev: Optional[int] = Field(default=None, ge=0, strict=True)
     role: Optional[Literal["chat", "stock", "strategy"]] = None
 
 

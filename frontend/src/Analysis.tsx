@@ -56,7 +56,7 @@ export function Analysis({token, symbol}: {token: string; symbol?: string}) {
           <option value="both">综合分析</option><option value="fundamental">基本面</option><option value="technical">技术面</option>
         </select></label>
         <label className="permit"><input type="checkbox" checked={authorized}
-          onChange={e => authorize(e.target.checked)} />授权股票模型解读一次，可能计费</label>
+          onChange={e => authorize(e.target.checked)} />授权使用个股分析的模型解读一次，可能计费</label>
         <button className="action primary" disabled={!code.trim()}>{busy ? '处理中…' : '分析并保存文档'}</button>
       </fieldset>
     </form>

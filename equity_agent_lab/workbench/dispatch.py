@@ -4,7 +4,8 @@ import json
 import re
 
 from ..providers import unique_fields
-from . import agents, runtime
+from . import agents, models
+from .store import Conflict
 
 MAX_SPECIALISTS = 3
 ROOT = agents.DEFAULT_AGENT
@@ -177,11 +178,16 @@ def _parse(raw, labels, preferred):
     return _team(names, preferred)
 
 
+class MissingModel(Conflict):
+    """A selected specialist has an unavailable binding in this session."""
+
+
 class InvestmentAssistant:
-    def __init__(self, labels, row, task, events, preferred, route, pool, override, emit, approve):
+    def __init__(self, labels, row, task, events, preferred, route, pool, override, emit, approve, catalog):
         self.labels = labels
         self.row, self.task = row, task
-        self.route, self.pool, self.override = route, pool, override
+        self.routes = {ROOT: route}
+        self.catalog, self.pool, self.override = catalog, pool, override
         self.emit, self.approve = emit, approve
         self.events = events
         self.preferred = None if preferred == ROOT else preferred
@@ -189,25 +195,34 @@ class InvestmentAssistant:
         self.text_only = task.data["tool_limit"] == 0
         self.calls = []
 
-    def usage(self):
-        return runtime.combined_usage(self.calls)
-
     async def _run(self, name, text, resume=None, *, primary=False):
         """Only the answering role can publish prose or a resumable session ID."""
         data = self.task.data
         remaining = data["model_limit"] - data["model_calls"]
         if remaining <= 0:
             raise ValueError("本轮模型预算已用完")
-        report, parts = {}, []
-        self.calls.append(report)
+        agent = name or ROOT
+        phase = "plan" if name is None else "answer" if primary else "assist"
+        call = models.Invocation(self.routes[agent], agent, phase)
+        self.calls.append(call)
+        try:
+            result = await self._invoke(call, name, text, resume, primary, remaining)
+        except asyncio.CancelledError:
+            call.status = "cancelled"
+            raise
+        call.status = "done"
+        return result
 
+    async def _invoke(self, call, name, text, resume, primary, remaining):
+        data = self.task.data
+        parts = []
         pending_session = None
 
         def relay(kind, value):
             nonlocal pending_session
             if kind == "usage":
-                report.clear()
-                report.update(value)
+                call.usage.clear()
+                call.usage.update(value)
             elif primary and kind == "session":
                 pending_session = value
             elif primary:
@@ -231,14 +246,14 @@ class InvestmentAssistant:
 
             async def deny(_):
                 return False
-            run = self.override or self.route.runner(review=True)
+            run = self.override or call.route.runner(review=True)
             await asyncio.wait_for(run(text, None, relay, deny), 45)
         else:
             # Each SDK host also enforces the remaining allowance before dispatch.
             # A helper must leave room for synthesis and cannot spend the entire turn.
             tools = data["tool_limit"] - data["tool_calls"]
             relay.limits = (remaining, tools) if primary else (min(4, remaining - 1), min(6, tools))
-            run = self.override or self.route.runner(agent_id=name, pool=self.pool)
+            run = self.override or call.route.runner(agent_id=name, pool=self.pool)
             await run(text, resume, relay, self.approve)
             # A failed switch must not replace the previous resumable preset.
             if pending_session:
@@ -274,6 +289,15 @@ class InvestmentAssistant:
         main = names[0]
         self.task.data["dispatch"] = describe(names, self.labels)
         self.task.update()
+        # Validate the entire plan before exposing any material to a helper.
+        # Legacy sessions have no overrides and retain their original model.
+        overrides = self.row.get("agent_models", {})
+        for name in names:
+            key = overrides.get(name) if name != ROOT else None
+            try:
+                self.routes[name] = self.catalog.resolve(key) if key is not None else self.routes[ROOT]
+            except Conflict:
+                raise MissingModel(f"{self.labels[name]}绑定的模型不可用，请检查「模型与服务」并新建会话") from None
         self.emit("tool", "主答 · " + self.labels[main])
         history = history_prompt(self.previous)
         notes = []

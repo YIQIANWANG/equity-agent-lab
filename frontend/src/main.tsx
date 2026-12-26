@@ -170,7 +170,7 @@ function App() {
         <div className="page-scroll" key={hash}>
           <div className="page">
             {record ? <RecordDetail token={token} id={record} discuss={discuss} />
-              : page.hash === 'settings' && chat.catalog ? <Settings token={token} catalog={chat.catalog}
+              : page.hash === 'settings' && chat.catalog ? <Settings token={token} catalog={chat.catalog} agents={chat.agents}
                 connected={connection === 'ready'} refresh={chat.refreshModels} />
               : page.hash === 'jobs' && chat.catalog ? <Jobs token={token} open={open} choose={choose} catalog={chat.catalog} initialId={jobId} />
               : page.hash === 'reports' ? <Reports token={token} id={reportId} discuss={discuss} />

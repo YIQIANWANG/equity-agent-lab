@@ -42,7 +42,7 @@ export function apply(ctx) {
       model: {provider, id, name:id}, stream: request => fixture.stream(id, request),
     }),
     async *stream(id, request) {
-      const limit = id === "dispatch" ? 6 : id === "timing" ? 4 : 2;
+      const limit = id.startsWith("dispatch") ? 6 : id === "timing" ? 4 : 2;
       if (++calls > limit) throw new Error("Unexpected step");
       if (id === "probe" || id === "review") {
         const [user] = request.messages;
@@ -75,7 +75,7 @@ export function apply(ctx) {
         yield {type:"finish", reason:{kind:"tool-calls"}};
         return;
       }
-      const text = id === "dispatch" ? dispatch(request) : id === "probe" ? "EAL_a1b2c3d4" : "离线固定回复。";
+      const text = id.startsWith("dispatch") ? dispatch(id, request) : id === "probe" ? "EAL_a1b2c3d4" : "离线固定回复。";
       yield {type:"block-start", index:0, blockType:"text"};
       yield {type:"text-delta", index:0, text:text.slice(0,2)};
       yield {type:"text-delta", index:0, text:text.slice(2)};
@@ -93,7 +93,7 @@ export function apply(ctx) {
 # Only counts and fixture markers leave the adapter. Never log model payloads.
 DISPATCH = r"""
 import {appendFileSync, readFileSync} from "node:fs";
-function dispatch(request) {
+function dispatch(model, request) {
   const {turn, question} = JSON.parse(readFileSync(new URL("./turn.json", import.meta.url)));
   const tools = (request.tools || []).map(t => t.name).sort();
   const system = request.messages.filter(m => m.role === "system").map(m => m.content);
@@ -109,8 +109,9 @@ function dispatch(request) {
   }
   const content = JSON.stringify(history);
   const input = JSON.stringify([request.system, system, history, request.tools]);
-  const row = {role, pid:process.pid, chars:[...input].length,
+  const row = {role, model, pid:process.pid, chars:[...input].length,
                anchors:content.split("青竹4835").length - 1, firstAnswer:content.includes("答复1"),
+               third:content.split("答复3").length - 1, sixth:content.includes("答复6"),
                combined:user.text.includes("财务结论甲") && user.text.includes("估值结论乙")};
   appendFileSync(new URL("./calls.ndjson", import.meta.url), JSON.stringify(row) + "\n");
   if (planner) return JSON.stringify({agents:["financial-analysis", "valuation"]});
@@ -296,13 +297,18 @@ export async function apply(ctx) {
 async def check_dispatch(root):
     """Check continuity and metering through Chat, including a two-specialist handoff."""
     from equity_agent_lab.workbench.chat import Chat
-    from equity_agent_lab.workbench.models import Catalog
+    from equity_agent_lab.workbench.models import Catalog, FileModel
     from equity_agent_lab.workbench.store import Store
 
     os.environ["EAL_DSH_MODEL"] = "dispatch"
     store = Store(root)
     chat = Chat(store, None, Catalog(store, local=True))
     main = agents.DEFAULT_AGENT
+    # Three distinct models: global default, session override and finance override.
+    for name in ("dispatch-session", "dispatch-finance"):
+        chat.catalog._register(FileModel(provider="eal-offline-fixture", model=name), "file")
+    ids = {r.model: r.id for r in chat.catalog.routes.values()}
+    chat.catalog.defaults["financial-analysis"] = ids["dispatch-finance"]
     questions = (
         ("请记住本轮研究代号为青竹4835。整理一份研究提纲。", None),
         ("整理已有材料，再列出两项待核问题。", None),
@@ -310,11 +316,14 @@ async def check_dispatch(root):
         ("请判断它当前估值是否合理。", "valuation"),
         ("根据前文，复述最初的研究代号。", None),
         ("请同时核对财务表现和估值假设，综合给出结论。", None),
+        ("根据刚才的结论继续检查现金流。", "financial-analysis"),
     )
     log = root / "calls.ndjson"
     direct, main_sessions = [], set()
     try:
-        sid = chat.create("离线多轮验证", auto_dispatch=True)["id"]
+        sid = chat.create("离线多轮验证", auto_dispatch=True, model_id=ids["dispatch-session"])["id"]
+        chat.catalog.defaults["financial-analysis"] = None
+        totals = [0, 0, 0]
         stream = chat.session(sid)
         for index, (question, preferred) in enumerate(questions, 1):
             log.write_text("")
@@ -331,6 +340,19 @@ async def check_dispatch(root):
                     or usage.get("input_tokens") != 7 * len(rows) or usage.get("output_tokens") != 8 * len(rows)
                     or len(usage.get("attempts", [])) != len(rows) or len(store.all("usage")) != index):
                 raise RuntimeError(f"第 {index} 轮回复或计量异常")
+            routes = [(r["role"], r["model"]) for r in rows]
+            expected = [(r["role"], "dispatch-finance" if r["role"] == "financial-analysis"
+                         else "dispatch-session") for r in rows]
+            billed = [("planner" if p["phase"] == "plan" else p["agent_id"], p["model"])
+                      for p in usage.get("breakdown", [])]
+            if routes != expected or routes != billed:
+                raise RuntimeError(f"第 {index} 轮实际型号与会话绑定或账单不符")
+            totals[0] += len(rows)
+            totals[1] += usage["input_tokens"]
+            totals[2] += usage["output_tokens"]
+            chat.send(sid, str(index), question, preferred=preferred)
+            if stream.active or len(stream.events) != offset + len(events):
+                raise RuntimeError("重复提交触发了额外执行")
             if not preferred:
                 main_sessions.add(store.get("sessions", sid)["resume"])
             if index < 6:
@@ -338,6 +360,10 @@ async def check_dispatch(root):
                         or rows[0]["anchors"] != 1 or rows[0]["firstAnswer"] != (index > 1)):
                     raise RuntimeError(f"第 {index} 轮路由或上下文异常")
                 direct.extend(rows)
+            elif index == 7:
+                if (len(rows) != 1 or rows[0]["role"] != preferred or rows[0]["third"] != 1
+                        or rows[0]["anchors"] != 1 or not rows[0]["sixth"]):
+                    raise RuntimeError("协作后未恢复原专家上下文或重复注入历史")
             elif ([r["role"] for r in rows] != ["planner", "financial-analysis", "valuation", main]
                   or any(r["anchors"] != 1 or not r["firstAnswer"] for r in rows[1:])
                   or not rows[-1]["combined"]):
@@ -345,7 +371,8 @@ async def check_dispatch(root):
         if direct[0]["pid"] != direct[1]["pid"] or len(main_sessions) != 1:
             raise RuntimeError("同角色续聊未复用宿主或切换后未恢复主助手会话")
         print(f"五轮续聊共 {len(direct)} 次模型调用，消息与工具定义按 JSON 统计共 {sum(r['chars'] for r in direct)} 字符"
-              "（不代表计费 Token）。另已验证双专家协作、汇总及计量。")
+              "（不代表计费 Token）。")
+        print(f"共七轮，含双专家协作及切回。{totals[0]} 次调用，离线固定计量输入 {totals[1]}、输出 {totals[2]}。")
     finally:
         await chat.close()
 

@@ -45,7 +45,7 @@ class JobModels(unittest.TestCase):
         self.body = dict(name="合成复核", at="16:00", window_days=30, analyze=True,
                          plan=portfolio()["plan"])
         catalog = self.api.get("/api/models").json()
-        self.pin = catalog["defaults"]["chat"]
+        self.pin = catalog["defaults"]["investment-assistant"]
         self.other = next(m["id"] for m in catalog["models"] if m["provider"] == "fixture")
 
     def start(self):
@@ -77,9 +77,9 @@ class JobModels(unittest.TestCase):
             time.sleep(.01)
         self.fail("任务未完成")
 
-    def test_role_default_explicit_override_and_invalid_options(self):
+    def test_strategy_default_explicit_override_and_invalid_options(self):
         original = self.api.get("/api/models").json()
-        defaults = dict(original["defaults"], job=self.other)
+        defaults = {**original["defaults"], "strategy-research": self.other}
         self.post("models/defaults", rev=original["rev"], defaults=defaults)
         self.post("models/defaults", 409, rev=original["rev"], defaults=original["defaults"])
         task = self.create()

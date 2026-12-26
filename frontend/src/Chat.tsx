@@ -9,7 +9,7 @@ import { ContextStrip } from './Results'
 import { ArchiveDialog } from './Reports'
 import { Materials } from './Materials'
 import { ResearchTask } from './ResearchTask'
-import { dollars, UsageDetails, UsageSummary } from './Usage'
+import { dollars, UsageDetails, usageModels, UsageSummary } from './Usage'
 import { modelLabel, safeEvidenceUrl, type ChatEvent, type Original } from './api'
 
 const starters = [
@@ -66,16 +66,16 @@ export function Motif() {
 
 type Chat = ReturnType<typeof useChat>
 
-function TurnUsage({ event }: { event: ChatEvent }) {
+function TurnUsage({ event, agents }: { event: ChatEvent; agents: Chat['agents'] }) {
   const u = event.usage
   if (event.usage_error) return <small className="turn-usage">用量暂未记录</small>
   if (!u) return null
   const cost = u.cost_usd == null ? '费用 —' : (u.estimated ? '估算 ' : '') + '$' + dollars(u.cost_usd)
   return <small className="turn-usage">
-    <span>{u.model} · 总耗时 {(u.duration_ms / 1000).toFixed(1)} 秒</span>
+    <span>{usageModels(u)} · 总耗时 {(u.duration_ms / 1000).toFixed(1)} 秒</span>
     <span>首字 {u.first_text_ms == null ? '—' : u.first_text_ms + ' ms'}</span>
     <span>{cost}</span>
-    <UsageDetails row={u} />
+    <UsageDetails row={u} agents={agents} />
     <UsageSummary row={u} />
   </small>
 }
@@ -195,11 +195,11 @@ function Transcript({ chat }: { chat: Chat }) {
         if (type === 'done') {
           const last = chat.rows[i - 1]
           if (last?.type === 'delta' && last.turn === turn && last.text.trim()) {
-            return <div className="turn-summary" key={key}><TurnUsage event={event} />
+            return <div className="turn-summary" key={key}><TurnUsage event={event} agents={chat.agents} />
               <button className="archive-answer" onClick={() => setArchive({ turn, answer: last.text })}>
                 <Archive />归档回答</button></div>
           }
-          return <div key={key} className="notice"><Check />{text || '已完成'}<TurnUsage event={event} /></div>
+          return <div key={key} className="notice"><Check />{text || '已完成'}<TurnUsage event={event} agents={chat.agents} /></div>
         }
         if (type === 'delta') return <div className="response" key={key}>{researchAnswer(text, sources.get(turn))}</div>
         if (type === 'evidence') {
@@ -233,7 +233,7 @@ function Transcript({ chat }: { chat: Chat }) {
         const Icon = type === 'tool' ? Wrench : type === 'decision' ? ShieldCheck
           : type === 'error' ? CircleAlert : Square
         return <div key={key} className={'notice ' + type}><Icon />
-          {type === 'tool' ? toolLabels.get(text) ?? text : text}<TurnUsage event={event} /></div>
+          {type === 'tool' ? toolLabels.get(text) ?? text : text}<TurnUsage event={event} agents={chat.agents} /></div>
       })}
       {chat.active && latest?.type !== 'approval' && latest?.type !== 'delta' &&
         <div role="status" className="notice"><LoaderCircle className="spin" />处理中…</div>}
@@ -243,6 +243,22 @@ function Transcript({ chat }: { chat: Chat }) {
   </div>
 }
 
+
+function SpecialistModels({ chat }: { chat: Chat }) {
+  const { agents, catalog, session, autoDispatch } = chat
+  if (!autoDispatch || !agents || !catalog) return null
+  const bindings = session ? (session.agent_models ?? {}) : catalog.defaults
+  const assigned = agents.items.filter(({ id }) => id !== agents.default && bindings[id])
+  if (!assigned.length) return null
+  return <details className="specialist-models">
+    <summary>{assigned.length} 个子 Agent 已单独指定模型</summary>
+    {assigned.map(({ id, label }) => {
+      const option = catalog.models.find(m => m.id === bindings[id])
+      return <span key={id}>{label} · {option ? modelLabel(option, catalog.models) + '（' + option.provider + '）' : '模型不可用'}</span>
+    })}
+    {assigned.length < agents.items.length - 1 && <span>其他子 Agent 跟随当前会话的模型。</span>}
+  </details>
+}
 
 export function ChatView({ chat, open }: { chat: Chat; open: (id: string) => void }) {
   const { active, busy, connection, session, context, observing, agents, agent, legacyAgent } = chat
@@ -285,6 +301,7 @@ export function ChatView({ chat, open }: { chat: Chat; open: (id: string) => voi
           {session && !active && <Materials key={`materials:${session.id}`} token={chat.token}
             session={session} refresh={() => reloadArchive(n => n+1)} />}
           <ResearchTask key={`task:${session?.id ?? 'new'}`} archiveRevision={archiveRevision} chat={chat} />
+          <SpecialistModels key={session?.id} chat={chat} />
           <form className="composer" onSubmit={event => { event.preventDefault(); void chat.send() }}>
             <textarea ref={input} aria-label="消息" rows={1} value={chat.draft} readOnly={busy} disabled={observing}
               placeholder={observing ? '工作台接手后可继续提问…'

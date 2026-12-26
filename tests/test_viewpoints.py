@@ -12,7 +12,7 @@ class ViewpointTests(ServiceCase):
         super().setUp()
         catalog = self.app.state.chat.catalog
         catalog._register(models.FileModel(provider="synthetic", model="review"), "file")
-        catalog.defaults["chat"] = next(iter(catalog.routes))
+        catalog.defaults["investment-assistant"] = next(iter(catalog.routes))
         doc = reports.create_document(self.store, request_id="demo", title="测试样例",
                                       excerpt="营业收入同比增加", summary="收入增长", source="样例",
                                       evidence_date="2025-01-01", symbol="600519.SH")

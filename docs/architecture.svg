@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1680" height="1144" viewBox="0 0 1680 1144" role="img" aria-labelledby="title desc" lang="zh-CN">
   <title id="title">Equity Agent Lab · 系统架构</title>
-  <desc id="desc">Web 工作台按来源预选模型，研究对话直接选择实际型号。投研助手是唯一的主 Agent，负责常规问答、任务分派和汇总。六个专业子 Agent 分别负责行业、财务、风险、估值、个股和策略分析，每轮最多选三位。明确的专项问题直接交给对应专家。各主答角色独立恢复 DSH 会话，跨角色传递有限的问答摘录。规划、明确禁用工具的普通问答和五方评审在隔离环境运行。个股分析或授权整理的公开网页、截图和 PDF 形成研究文档。五方评审产出可核验的观点，由程序核验并与事件日历同步。盘中历史验证与分组模拟共享分钟撮合引擎，按交易周期计算，独立日结。首页按需汇总自选股、策略榜和总日历。自选定时任务与账户更新独立。SQLite 保存文档、规则、交易结果和必要的检查点，原始市场数据按需获取。</desc>
+  <desc id="desc">工作台所有页面都从投研助手发起研究对话。专业子 Agent 单独指定型号或继承会话主型号，每轮按角色和实际型号计量。投研助手是唯一的主 Agent，负责常规问答、任务分派和汇总。六个专业子 Agent 分别负责行业、财务、风险、估值、个股和策略分析，每轮最多选三位。明确的专项问题直接交给对应专家。各主答角色独立恢复 DSH 会话，跨角色传递有限的问答摘录。规划、明确禁用工具的普通问答和五方评审在隔离环境运行。个股分析或授权整理的公开网页、截图和 PDF 形成研究文档。五方评审产出可核验的观点，由程序核验并与事件日历同步。盘中历史验证与分组模拟共享分钟撮合引擎，按交易周期计算，独立日结。首页按需汇总自选股、策略榜和总日历。自选定时任务与账户更新独立。SQLite 保存文档、规则、交易结果和必要的检查点，原始市场数据按需获取。</desc>
   <defs>
     <style>
       text { font-family: "PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif; fill:#262932; font-size:21px; text-anchor:middle; }
@@ -67,12 +67,12 @@
       <g>
         <rect class="node" x="306" y="354" width="220" height="84" rx="10"/>
         <text class="label" x="416" y="388">专业子 Agent</text>
-        <text class="sub" x="416" y="420">每轮最多三位专家</text>
+        <text class="sub" x="416" y="420">独立选型或跟随主型号</text>
       </g>
       <g>
         <rect class="node" x="542" y="354" width="220" height="84" rx="10"/>
         <text class="label" x="652" y="388">共享预算</text>
-        <text class="sub" x="652" y="420">逐次用量与缓存占比</text>
+        <text class="sub" x="652" y="420">按角色与型号计量</text>
       </g>
     </g>
     <g id="business">

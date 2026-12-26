@@ -705,10 +705,10 @@ async function main() {
       if (noteRequests.length === 1) return route.abort()
       await route.fulfill({response})
     })
-    await page.getByLabel(/授权股票模型/).check()
+    await page.getByLabel(/授权使用个股分析的模型/).check()
     await by('分析并保存文档').click()
     await page.locator('.stock-analysis [role=alert]').waitFor()
-    await page.getByLabel(/授权股票模型/).check()
+    await page.getByLabel(/授权使用个股分析的模型/).check()
     await by('分析并保存文档').click()
     await show('样本指标变化，待进一步验证')
     assert.equal(noteRequests.length, 2)
@@ -1270,11 +1270,11 @@ async function main() {
     await page.route('**/api/sources/extract', r => r.fulfill({json:{text:'需求影响销量',source:'样本材料',warnings:[]}}))
     await by('提取文字').click()
     await input('文档标题').fill('测试行业需求')
-    await input('授权研究模型整理一次').check()
+    await input('授权使用投研助手的模型整理一次').check()
     await input('提取内容').fill('需求影响销量。需核对库存。')
     assert(await by('生成研究文档').isDisabled())
-    await input('授权研究模型整理一次').check()
-    await input('另授权对生成的文档进行五方评审，最多再调用五次研究模型').check()
+    await input('授权使用投研助手的模型整理一次').check()
+    await input('另授权对生成的文档进行五方评审，最多再调用五次投研助手的模型').check()
     await input('评审标的').fill('600001.SH')
     await by('整理并分析').click()
     await page.locator('.report-graph svg polygon').first().waitFor()
@@ -1576,8 +1576,13 @@ async function main() {
     assert.deepEqual(followupActions, ['paper', 'watch', 'job'])
     assert.equal(launches, 1)
     await by('模型与服务').click()
-    await page.locator('.role-models select').nth(3).waitFor()
-    assert.deepEqual(await page.locator('.role-models option:checked').allTextContents(), Array(4).fill('gpt-fixture'))
+    const fields = page.locator('.role-models select')
+    await fields.nth(6).waitFor()
+    assert.deepEqual(await fields.evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label'))),
+      bindings.map(([name]) => name + '模型'))
+    assert.deepEqual(await page.locator('.role-models option:checked').allTextContents(),
+      ['gpt-fixture', ...Array(6).fill('跟随投研助手')])
+    assert.equal(await input('投研助手模型').locator('option[value=""]').count(), 0)
     assert.equal(await page.locator('.model-row strong').filter({hasText:'gpt-fixture'}).innerText(), 'gpt-fixture')
     await by('添加 GPT').click()
     await input('模型 ID').fill('gpt-second')
@@ -1594,17 +1599,86 @@ async function main() {
       await select.selectOption(id)
       return id
     }
-    const secondId = await option('研究模型（通用）', 'gpt-second')
-    const stockId = await option('股票模型', 'offline')
-    await by('保存默认模型').click()
-    await page.waitForFunction(() => [...document.querySelectorAll('button')].some(el => el.textContent==='保存默认模型' && el.disabled))
+    const secondId = await option('投研助手模型', 'gpt-second')
+    const stockId = await option('个股分析模型', 'offline')
+    await option('财务分析模型', 'offline')
+    await option('策略分析模型', 'gpt-fixture')
+    const saveModels = async () => {
+      const saved = page.waitForResponse('**/api/models/defaults')
+      await by('保存 Agent 模型').click()
+      assert((await saved).ok())
+      await show('已保存模型设置')
+      assert(await by('保存 Agent 模型').isDisabled())
+      return (await saved).request().postDataJSON().defaults
+    }
+    const assignedModels = {
+      'equity-research': stockId, 'financial-analysis': stockId, 'strategy-research': initialModel,
+    }
+    assert.deepEqual(await saveModels(), {
+      'investment-assistant': secondId, 'industry-research': null, 'risk-review': null, valuation: null,
+      ...assignedModels,
+    })
     await by('检查行情源').click()
     await show('单源或异时快照')
     page.once('dialog', d => d.accept())
     await by('测试 gpt-second').click()
     await show('响应成功')
     await show('连接测试')
+    // A strategy result starts with the assistant. Only the dispatched specialists use overrides.
+    const nextSession = () => page.waitForResponse(r => r.url().endsWith('/api/sessions') && r.request().method() === 'POST')
+    await page.goto(record)
+    const previewed = page.waitForResponse('**/api/sessions/preview')
+    await by('讨论此结果').click()
+    await page.waitForURL('**/#chat')
+    const fromRecord = await (await previewed).json()
+    assert.equal(fromRecord.model_id, secondId)
+    assert.equal(fromRecord.agent_id, 'investment-assistant')
+    assert.equal(fromRecord.auto_dispatch, true)
+    assert.deepEqual(fromRecord.agent_models, assignedModels)
+    assert.equal(await chatModel.inputValue(), secondId)
+    assert.equal(await shortcuts.count(), 0)
+    await page.locator('.specialist-models summary').click()
+    await page.locator('.specialist-models').getByText(/财务分析 · offline/).waitFor()
+    const mixedQuestion = '协作验证，财务分析并独立审查风险。'
+    // An out-of-date tab must not silently send its draft to a different provider.
+    await page.route('**/api/sessions', async route => {
+      if (route.request().method() !== 'POST') return route.continue()
+      const body = route.request().postDataJSON()
+      assert(Number.isInteger(body.model_rev))
+      return route.continue({postData: JSON.stringify({...body, model_rev: body.model_rev + 1})})
+    })
+    const rejected = nextSession()
+    await send(mixedQuestion)
+    assert.equal((await rejected).status(), 409)
+    await show('模型配置已变更')
+    await page.unroute('**/api/sessions')
+    assert.equal(await input('消息').inputValue(), mixedQuestion)
+    const accepted = nextSession()
+    const delegated = page.waitForRequest('**/api/sessions/*/turns')
+    await by('发送').click()
+    assert.equal((await delegated).postDataJSON().preferred_agent, undefined)
+    const mixedSession = await (await accepted).json()
+    assert.equal(mixedSession.model_id, secondId)
+    assert.equal(mixedSession.agent_id, 'investment-assistant')
+    assert.deepEqual(mixedSession.agent_models, assignedModels)
+    const mixedUsage = page.locator('.turn-usage').last()
+    await mixedUsage.getByRole('button', {name:'逐次用量'}).click()
+    assert.match(await mixedUsage.textContent(), /gpt-second、offline/)
+    assert.match(await mixedUsage.textContent(), /累计输入 400 Token/)
+    const operations = page.getByRole('table', {name:'Agent 用量'}).locator('tbody tr')
+    assert.deepEqual(await operations.evaluateAll(rows => rows.map(r =>
+      [r.cells[0].textContent, r.cells[1].textContent, r.cells[2].textContent.split(' · ')[0]])), [
+      ['投研助手', '分派', 'gpt-second'], ['财务分析', '协作', 'offline'],
+      ['风险分析', '协作', 'gpt-second'], ['投研助手', '主答', 'gpt-second'],
+    ])
+    await by('关闭逐次用量').click()
+    await by('模型与服务').click()
+    await input('财务分析模型').selectOption('')
+    assert.equal((await saveModels())['financial-analysis'], null)
+    await by('研究对话').click()
+    await page.locator('.specialist-models summary').filter({hasText:'3 个子 Agent'}).waitFor()
     await by('新建会话').click()
+    await page.locator('.specialist-models summary').filter({hasText:'2 个子 Agent'}).waitFor()
     assert.equal(await input('对话模型').inputValue(), secondId)
     // Different backend defaults must not override either a chosen model or the preferred specialist.
     await shortcut('个股分析').click()
@@ -1616,7 +1690,6 @@ async function main() {
     assert.equal(await shortcut('策略分析').getAttribute('aria-pressed'), 'true')
     await input('消息').clear()
     await assertAutomatic()
-    const nextSession = () => page.waitForResponse(r => r.url().endsWith('/api/sessions') && r.request().method() === 'POST')
     const createChat = nextSession()
     await send('报告样例 · 初稿')
     const normalSession = await (await createChat).json()
@@ -1624,6 +1697,7 @@ async function main() {
     assert.equal(normalSession.role, 'chat')
     assert.equal(normalSession.model_id, secondId)
     assert.equal(normalSession.auto_dispatch, true)
+    assert.deepEqual(normalSession.agent_models, {'equity-research': stockId, 'strategy-research': initialModel})
     await show('模拟净值存在波动。')
     await show('估算 $0.000124')
     // A model switch carries the selected session's draft without replacing a separate new one.
@@ -1653,7 +1727,7 @@ async function main() {
     await by('交给桌面端').waitFor()
     await by('模型与服务').click()
     await page.locator('table[aria-label="模型调用明细"] tbody tr').filter({hasText:'gpt-second'})
-      .filter({hasText:'研究模型（通用）'}).getByText('估算 0.000124', {exact:true}).waitFor()
+      .filter({hasText:'研究对话'}).getByText('估算 0.000124', {exact:true}).waitFor()
     await by('研究对话').click()
     await page.reload()
     await show('估算 $0.000124')
@@ -1787,7 +1861,7 @@ async function main() {
     await page.locator('.agenda-grid button').nth(30).waitFor()
     assert.equal(await page.locator('.agenda-row').filter({hasText:'跨月检查单独的观察计划'}).count(),0)
     assert.deepEqual(errors, [])
-    console.log('工作台浏览器回放通过，覆盖型号显示、品牌键盘焦点、跨年待办、年月与事件筛选、历史会话、投研助手与六个专业角色、多轮分派与用量、丢失回执、材料跳转、策略搜索与选取、验证与模拟、本地快照、文档渲染、回收站保护与永久清除、论点筛选与复盘、论点和事件删除、评审、任务和服务状态')
+    console.log('工作台浏览器回放通过，覆盖主从模型绑定、子页分派与过期设置保护、分项计量、型号显示、品牌键盘焦点、跨年待办、年月与事件筛选、历史会话、投研助手与六个专业角色、多轮分派与用量、丢失回执、材料跳转、策略搜索与选取、验证与模拟、本地快照、文档渲染、回收站保护与永久清除、论点筛选与复盘、论点和事件删除、评审、任务和服务状态')
   } catch (e) {
     for (const p of browser.contexts().flatMap(c=>c.pages())) {
       console.log((await p.locator('body').innerText()).slice(-640))

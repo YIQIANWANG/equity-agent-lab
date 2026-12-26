@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { api, events, sessionPath, type AgentCatalog, type ChatEvent, type Session, type ModelCatalog } from './api'
+import { agentModel, api, events, sessionPath, type AgentCatalog, type ChatEvent, type Session, type ModelCatalog } from './api'
 
 const terminal = new Set(['done', 'cancelled', 'error'])
 type Connection = 'loading' | 'ready' | 'reconnecting' | 'offline'
@@ -59,7 +59,7 @@ export function useChat() {
   const agentId = autoDispatch ? agents?.default : session?.agent_id
   const agent = agents?.items.find(item => item.id === agentId)
   const legacyAgent = !autoDispatch && session?.agent_id == null
-  const selected = session ? session.model_id : override || (preview ? preview.model_id : catalog?.defaults.chat)
+  const selected = session ? session.model_id : override || (catalog && agentModel(catalog))
   const model = catalog?.models.find(m => m.id === selected)
   const active = session?.active
   const observing = !!current && session?.owner !== 'web'
@@ -261,7 +261,7 @@ export function useChat() {
       let epoch = session?.epoch
       if (!id) {
         const context = source && { kind: source.kind, id: source.id, rev: source.rev }
-        const binding = { model_id: model.id, agent_id: agentId, auto_dispatch: true, context }
+        const binding = { model_id: model.id, model_rev: catalog?.rev, agent_id: agentId, auto_dispatch: true, context }
         // A lost response to creation must not create another session on retry.
         const spec = JSON.stringify(binding)
         if (creating.current?.spec !== spec) {

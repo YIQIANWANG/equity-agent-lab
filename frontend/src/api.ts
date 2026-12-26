@@ -1,6 +1,5 @@
 export type SessionContext = { kind: 'strategy' | 'record' | 'watch' | 'report' | 'thesis' | 'chain' | 'brief' | 'lab' | 'pool' | 'review' | 'retrospective'; id: string; label: string; rev?: number }
-export const modelRoles = { chat: '研究模型（通用）', stock: '股票模型', strategy: '策略模型', job: '定时任务' } as const
-export type ModelRole = keyof typeof modelRoles
+export type ModelRole = 'chat' | 'stock' | 'strategy' | 'job'
 export type AgentCatalog = {
   default: string
   items: { id: string; label: string; tools: string[]; children: string[] }[]
@@ -10,9 +9,13 @@ export type ModelOption = {
   source: 'builtin' | 'file' | 'user'; input_rate: number | null; output_rate: number | null
 }
 export type ModelCatalog = {
-  models: ModelOption[]; defaults: Record<ModelRole, string | null>; rev: number
+  models: ModelOption[]; defaults: Record<string, string | null>; rev: number
   desktop: boolean; disabled: boolean
 }
+export function agentModel(catalog: ModelCatalog, id = 'investment-assistant') {
+  return catalog.defaults[id] ?? catalog.defaults['investment-assistant']
+}
+
 export function modelLabel(option: ModelOption, models: ModelOption[]) {
   const others = models.filter(m => m.model === option.model && m.id !== option.id)
   if (!others.length) return option.model
@@ -31,10 +34,15 @@ export type Usage = TokenUsage & {
   model: string; provider: string; role: ModelRole | 'test' | 'review' | 'dashboard'
   status: 'done' | 'error' | 'cancelled'; at: string; duration_ms: number
   first_text_ms: number | null; cost_usd: number | null; estimated: boolean
+  breakdown?: (TokenUsage & {
+    agent_id: string; phase: 'plan' | 'assist' | 'answer'; model: string; provider: string
+    status: Usage['status']; cost_usd: number | null; estimated: boolean
+  })[]
   attempts?: (TokenUsage & { step: number | null; retry: number | null; status: 'done' | 'failed' | 'unknown' })[]
 }
 export type Session = {
   id: string; title: string; seq: number; active: string | null; context?: SessionContext | null
+  agent_models?: Record<string, string>
   model_id?: string | null; role?: ModelRole; agent_id: string | null; auto_dispatch?: boolean
   owner: 'web' | 'desktop'; epoch: number; sent: boolean; archived: boolean
 }

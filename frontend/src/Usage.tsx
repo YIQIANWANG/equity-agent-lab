@@ -1,10 +1,20 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
-import type { TokenUsage, Usage } from './api'
+import type { AgentCatalog, TokenUsage, Usage } from './api'
 import './usage.css'
 
-const states = { done: '完成', failed: '失败', unknown: '未知' }
+const states = { done: '完成', failed: '失败', unknown: '未知', error: '失败', cancelled: '已取消' }
+const phases = { plan: '分派', assist: '协作', answer: '主答' }
+type Details = { row: Usage; agents?: AgentCatalog }
+
+export function usageModels(row: Usage, providers = false) {
+  const records = row.breakdown?.length ? row.breakdown : [row]
+  const routes = new Set(records.map(item => item.model + ' · ' + item.provider))
+  if (providers) return [...routes].join('、')
+  const names = new Set(records.map(item => item.model))
+  return routes.size > names.size ? [...routes].join('、') : [...names].join('、')
+}
 export const count = (value?: number | null) => value == null ? '—' : value.toLocaleString('zh-CN')
 export const dollars = (value: number) => value > 0 && value < 0.000001 ? '<0.000001'
   : value.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 6 })
@@ -42,7 +52,7 @@ function Sources({ row }: { row: TokenUsage }) {
   return <>读取{source(row.cache_read_tokens, row.cache_read_inferred)} · 写入{source(row.cache_write_tokens, row.cache_write_inferred)}</>
 }
 
-function UsageDialog({ row, close }: { row: Usage; close: () => void }) {
+function UsageDialog({ row, agents, close }: Details & { close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   useEffect(() => { dialog.current?.showModal() }, [])
   return <dialog ref={dialog} className="draft-dialog usage-dialog" aria-label="逐次用量" onClose={close}>
@@ -52,10 +62,24 @@ function UsageDialog({ row, close }: { row: Usage; close: () => void }) {
     </header>
     <div className="draft-body">
       <div className="usage-context">
-        <strong>{row.model} · {new Date(row.at).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' })}（上海时间）</strong>
+        <strong>{usageModels(row)} · {new Date(row.at).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' })}（上海时间）</strong>
         <UsageSummary row={row} />
         <span><Sources row={row} /></span>
       </div>
+      {!!row.breakdown?.length && <div className="usage-calls" tabIndex={0}>
+        <table aria-label="Agent 用量">
+          <thead><tr>{['Agent', '环节', '模型 / 提供方', '输入', '缓存读取', '读取占比', '输出', '费用（美元）', '结果']
+            .map(s => <th key={s}>{s}</th>)}</tr></thead>
+          <tbody>{row.breakdown.map((step, i) => <tr key={i}>
+            <td>{agents?.items.find(item => item.id === step.agent_id)?.label ?? step.agent_id}</td>
+            <td>{phases[step.phase]}</td><td>{step.model} · {step.provider}</td>
+            <td>{count(step.input_tokens)}</td><td>{cacheCount(step.cache_read_tokens, step.cache_read_inferred)}</td>
+            <td>{rate(step.cache_hit_pct)}</td><td>{count(step.output_tokens)}</td>
+            <td>{step.cost_usd == null ? '—' : (step.estimated ? '估算 ' : '') + dollars(step.cost_usd)}</td>
+            <td>{states[step.status]}</td>
+          </tr>)}</tbody>
+        </table>
+      </div>}
       <p>每次调用都会计入所带的历史上下文，输入总量累加了这些重复内容。单次输入峰值取本轮最大的一次输入，单位为 Token。</p>
       {row.attempts?.length ? <div className="usage-calls" tabIndex={0}>
         <table aria-label="逐次用量">
@@ -75,10 +99,10 @@ function UsageDialog({ row, close }: { row: Usage; close: () => void }) {
   </dialog>
 }
 
-export function UsageDetails({ row }: { row: Usage }) {
+export function UsageDetails({ row, agents }: Details) {
   const [open, show] = useState(false)
   return <>
     <button type="button" className="usage-details" aria-haspopup="dialog" onClick={() => show(true)}>逐次用量</button>
-    {open && createPortal(<UsageDialog row={row} close={() => show(false)} />, document.body)}
+    {open && createPortal(<UsageDialog row={row} agents={agents} close={() => show(false)} />, document.body)}
   </>
 }
