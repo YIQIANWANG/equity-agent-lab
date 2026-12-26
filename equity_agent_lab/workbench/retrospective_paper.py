@@ -6,8 +6,7 @@ from math import isfinite
 from ..backtest.data import _day, fingerprint
 from ..market import SHANGHAI
 from .paper import _CLOSE
-from .pool_links import _account, _INVALID
-
+from .pool_links import _INVALID, _account
 
 _BLOCKED = {"suspended": "停牌", "no_volume": "零成交量"}
 _REJECTED = {
@@ -123,11 +122,11 @@ def _window(row, dates, cancel):
         if pending != ((live["signal_date"], live["side"]) if live is not None else None):
             raise ValueError
     digest = fingerprint([row["id"], row["strategy_sha256"], row["source"], dates, signals, attempts])
-    return dict(id=row["id"], name=row["name"], version=row["version"], signals=len(signals),
-                filled=counts["filled"], rejected=counts["rejected"], deferred=counts["deferred"],
-                cancelled=counts["cancelled"], pending=pending is not None and pending[0] >= first,
-                reasons=[dict(status=s, reason=r, count=n) for (s, r), n in sorted(reasons.items())],
-                input_sha256=digest)
+    return {"id": row["id"], "name": row["name"], "version": row["version"], "signals": len(signals),
+            "filled": counts["filled"], "rejected": counts["rejected"], "deferred": counts["deferred"],
+            "cancelled": counts["cancelled"], "pending": pending is not None and pending[0] >= first,
+            "reasons": [{"status": s, "reason": r, "count": n} for (s, r), n in sorted(reasons.items())],
+            "input_sha256": digest}
 
 
 def summarize(store, key, symbol, started, now, dates):

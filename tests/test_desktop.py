@@ -4,8 +4,8 @@ import tempfile
 import time
 from pathlib import Path
 
-from lab_case import ServiceCase
-from fastapi.testclient import TestClient
+from lab_case import ServiceCase, TestClient
+
 from equity_agent_lab.workbench import desktop, mcp
 from equity_agent_lab.workbench.app import create_app
 
@@ -43,18 +43,18 @@ class Desktop(ServiceCase):
                 self.assertEqual(keyfile.stat().st_mode & 0o777, 0o600)
                 auth = {"X-Lab-Desktop": desktop.read_token(keyfile)}
                 client.headers["X-Lab-Token"] = client.get("/api/bootstrap").json()["token"]
-                sid = client.post("/api/sessions",json=dict(title="研究")).json()["id"]
+                sid = client.post("/api/sessions",json={"title": "研究"}).json()["id"]
                 path = "/api/sessions/" + sid
                 remote = "/api/desktop/sessions/" + sid
                 self.assertEqual(client.get("/api/desktop/sessions").status_code, 403)
                 self.assertEqual(client.get("/api/desktop/sessions",headers=auth).json(), [])
-                body = dict(request_id="new",message="request",epoch=1)
+                body = {"request_id": "new","message": "request","epoch": 1}
                 self.assertEqual(client.post(remote+"/turns",json=body,headers=auth).status_code,409)
-                client.post(path+"/handoff",json=dict(owner="desktop",epoch=1)).raise_for_status()
+                client.post(path+"/handoff",json={"owner": "desktop","epoch": 1}).raise_for_status()
                 body["epoch"] = 2
                 client.post(remote+"/turns",json=body,headers=auth).raise_for_status()
-                self.assertEqual(client.post(path+"/cancel",json=dict(turn="new",epoch=2)).status_code,409)
-                self.assertEqual(client.post(path+"/handoff",json=dict(owner="web",epoch=1)).status_code,409)
+                self.assertEqual(client.post(path+"/cancel",json={"turn": "new","epoch": 2}).status_code,409)
+                self.assertEqual(client.post(path+"/handoff",json={"owner": "web","epoch": 1}).status_code,409)
                 for _ in range(100):
                     state = client.post(remote+"/status",json={"epoch":2},headers=auth).json()
                     if state["awaiting_user"]:
@@ -63,16 +63,16 @@ class Desktop(ServiceCase):
                 self.assertTrue(state["awaiting_user"])
                 self.assertNotIn("approval_id", state)
                 stream = client.app.state.chat.streams[sid]
-                data = dict(turn="new",approval_id=stream.pending[0],allow=True,epoch=2)
+                data = {"turn": "new","approval_id": stream.pending[0],"allow": True,"epoch": 2}
                 self.assertEqual(client.post(path+"/approval",json=data).status_code,409)
-                client.post(path+"/handoff",json=dict(owner="web",epoch=2)).raise_for_status()
-                self.assertEqual(client.post(remote+"/cancel",json=dict(turn="new",epoch=2),headers=auth).status_code,409)
+                client.post(path+"/handoff",json={"owner": "web","epoch": 2}).raise_for_status()
+                self.assertEqual(client.post(remote+"/cancel",json={"turn": "new","epoch": 2},headers=auth).status_code,409)
                 client.post(path+"/approval",json=dict(data,epoch=3)).raise_for_status()
                 events = [json.loads(line)["type"] for line in client.get(path+"/events").iter_lines()]
                 self.assertEqual(events, ["user","approval","decision","done"])
-                client.post(path+"/handoff",json=dict(owner="desktop",epoch=3)).raise_for_status()
+                client.post(path+"/handoff",json={"owner": "desktop","epoch": 3}).raise_for_status()
                 client.post(remote+"/release",json={"epoch":4},headers=auth).raise_for_status()
-                client.post(path+"/handoff",json=dict(owner="desktop",epoch=5)).raise_for_status()
+                client.post(path+"/handoff",json={"owner": "desktop","epoch": 5}).raise_for_status()
             self.assertFalse(keyfile.exists())
             with TestClient(create_app(tmp, runtime, bridge=False), base_url="http://127.0.0.1") as client:
                 client.headers["X-Lab-Token"] = client.get("/api/bootstrap").json()["token"]

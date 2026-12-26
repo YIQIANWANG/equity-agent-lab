@@ -1,8 +1,8 @@
 """Additional edge regressions for the eight reviewed defects; synthetic only (独立维护版副本)."""
-from decimal import Decimal, localcontext
-from fractions import Fraction
 import json
 import unittest
+from decimal import Decimal, localcontext
+from fractions import Fraction
 
 from test_valuation_model import fixture, load_model
 
@@ -77,7 +77,7 @@ class TestCashPeriodAnchors(unittest.TestCase):
         data['cash_base'].update(basis='reconstructed_all_mean', period='FY2020–FY2025',
                                  reason='synthetic all-period reconstruction')
         result = load_model().calculate(data)
-        self.assertEqual(Decimal(result['cash_base']), Decimal('100'))
+        self.assertEqual(Decimal(result['cash_base']), Decimal(100))
         self.assertEqual(result['cash_base_period'], 'FY2020–FY2025')
 
     def test_explicit_cash_variant_keeps_its_meaning_and_selection_reason_on_card(self):
@@ -127,7 +127,7 @@ class TestCommitmentPeriods(unittest.TestCase):
         data = fixture()
         data['payout'].update(period='ongoing policy', committed_pct='99', years=history())
         result = load_model().calculate(data)
-        self.assertEqual(Decimal(result['payout_pct']), Decimal('10'))
+        self.assertEqual(Decimal(result['payout_pct']), Decimal(10))
         self.assertEqual(result['payout_basis'], '近3年财年股息支付率算术均值')
         self.assertTrue(result['warnings'])
 
@@ -137,7 +137,7 @@ class TestCommitmentPeriods(unittest.TestCase):
             data['payout'].update(period=period, years=history())
             with self.subTest(period=period):
                 result = load_model().calculate(data)
-                self.assertEqual(Decimal(result['payout_pct']), Decimal('50'))
+                self.assertEqual(Decimal(result['payout_pct']), Decimal(50))
                 self.assertEqual(result['payout_basis'], '有效承诺股息支付率')
 
 

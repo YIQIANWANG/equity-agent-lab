@@ -124,7 +124,7 @@ class StrategyTest(unittest.TestCase):
             for value in [True, -1, 0.0000001, float("inf"), Decimal("NaN"), "0"]:
                 with self.subTest(field=field, value=value), self.assertRaises(ValueError):
                     parse_strategy(config(costs={**fees, field: value}))
-        for invalid in [dict(slippage_bps=10000), dict(commission_bps=9995),
-                        dict(minimum_commission=0.001), dict(minimum_commission=10**12 + 1)]:
+        for invalid in [{"slippage_bps": 10000}, {"commission_bps": 9995},
+                        {"minimum_commission": 0.001}, {"minimum_commission": 10**12 + 1}]:
             with self.assertRaises(ValueError):
                 parse_strategy(config(costs={**fees, **invalid}))

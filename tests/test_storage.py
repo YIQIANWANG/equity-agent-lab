@@ -14,7 +14,6 @@ from equity_agent_lab import storage
 from equity_agent_lab.backtest import run_backtest
 from equity_agent_lab.research import screen
 
-
 ROOT = Path(__file__).resolve().parents[1]
 METHOD, DIGEST = "test-v1", "a" * 64
 TEXT = '{"result": "合成结果"}\n'
@@ -172,7 +171,7 @@ class StorageTests(unittest.TestCase):
         self.assertEqual(target.read_text(encoding="utf-8"), TEXT)
 
     def test_filtered_records_preserve_input_and_serialized_format(self):
-        backtest = run_backtest(load("strategies/three-down.json"), load("tests/fixtures/backtest.json"))
+        backtest = run_backtest(load("examples/strategies/three-down.json"), load("tests/fixtures/backtest.json"))
         selection = screen(load("examples/screen.json"), data=load("tests/fixtures/research.json"))
         holdout = {"method": "holdout-v1", "run_sha256": DIGEST, "selection": selection}
         for result, record, save, sorted_keys in (

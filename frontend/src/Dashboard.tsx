@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { ArrowUpRight, ChevronDown, RefreshCw } from 'lucide-react'
 import type { Board } from './Watch'
 import { CalendarAgenda, useCalendar, type CalendarData } from './CalendarView'
-import { useResource } from './Results'
+import { useResource } from './useResource'
 import './dashboard.css'
 
 function ReturnValue({ value }: { value: number | null }) {

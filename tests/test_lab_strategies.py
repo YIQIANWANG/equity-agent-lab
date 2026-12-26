@@ -9,8 +9,12 @@ from equity_agent_lab.periodic import read_record, run_job
 from equity_agent_lab.providers import read_json
 from equity_agent_lab.storage import backtest_record, research_record
 from equity_agent_lab.workbench.store import Conflict, Store
-from equity_agent_lab.workbench.strategies import create_strategy, matches, strategies, strategy
-
+from equity_agent_lab.workbench.strategies import (
+    create_strategy,
+    matches,
+    strategies,
+    strategy,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -21,7 +25,7 @@ class StrategyVersions(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
         self.store = Store(self.root)
-        self.one = parse_strategy(read_json(ROOT / "strategies/one-down.json")).to_dict()
+        self.one = parse_strategy(read_json(ROOT / "examples/strategies/one-down.json")).to_dict()
 
     def test_seeds_are_immutable_and_public_fields_are_canonical(self):
         with self.assertRaises(Conflict):

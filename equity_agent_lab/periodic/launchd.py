@@ -60,7 +60,7 @@ def _launchctl(command, *args):
         proc = subprocess.run(
             ["/bin/launchctl", command, *args], stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE if command == "print" else subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL, timeout=15, encoding="utf-8", errors="replace",
+            stderr=subprocess.DEVNULL, check=False, timeout=15, encoding="utf-8", errors="replace",
         )
     except (OSError, subprocess.TimeoutExpired):
         raise ValueError(f"无法完成 launchctl {command}，请检查图形登录会话和调度状态") from None
@@ -78,7 +78,7 @@ def _status(raw, output):
         result.update(at=f"{interval['Hour']:02d}:{interval['Minute']:02d}",
                       weekday=interval.get("Weekday"), save="--save" in config["ProgramArguments"])
     # print is human-readable, not a stable API. Only expose an unambiguous integer.
-    matches = re.findall(r"^[ \t]*last exit code[ \t]*=[ \t]*(-?[0-9]{1,10})[ \t]*$", output, re.M)
+    matches = re.findall(r"^[ \t]*last exit code[ \t]*=[ \t]*(-?[0-9]{1,10})[ \t]*$", output, re.MULTILINE)
     if len(matches) == 1:
         result["last_exit_code"] = int(matches[0])
     return result

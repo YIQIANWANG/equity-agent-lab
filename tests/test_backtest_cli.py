@@ -13,9 +13,8 @@ from unittest.mock import patch
 
 from equity_agent_lab.__main__ import main
 
-
 ROOT = Path(__file__).resolve().parents[1]
-STRATEGY = ROOT / "strategies/three-down.json"
+STRATEGY = ROOT / "examples/strategies/three-down.json"
 HISTORY = (ROOT / "tests/fixtures/backtest.json").read_text(encoding="utf-8")
 
 
@@ -29,7 +28,7 @@ class BacktestCliTests(unittest.TestCase):
         return subprocess.run(
             [sys.executable, "-B", "-m", "equity_agent_lab", "backtest",
              "--strategy", str(strategy), "--stdin", *args],
-            text=True, capture_output=True, input=data, cwd=self.work,
+            text=True, capture_output=True, check=False, input=data, cwd=self.work,
             env=dict(os.environ, PYTHONPATH=str(ROOT)),
         )
 
@@ -73,7 +72,7 @@ class BacktestCliTests(unittest.TestCase):
         config = self.work / "invalid.json"
         config.write_text('{"schema_version": 0}', encoding="utf-8")
         self.assertEqual(self.cli("--save", strategy=config).returncode, 2)
-        self.assertFalse((self.work / "results").exists())
+        self.assertFalse((self.work / "data/results").exists())
 
     @patch("equity_agent_lab.market.get_history")
     def test_direct_fetch_requests_unadjusted_m1_data(self, get_history):

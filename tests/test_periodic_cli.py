@@ -12,7 +12,6 @@ from unittest.mock import patch
 
 from equity_agent_lab.__main__ import main
 
-
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLES = ROOT / "examples"
 FIXTURES = ROOT / "tests/fixtures"
@@ -52,8 +51,8 @@ class PeriodicCliTests(unittest.TestCase):
 
     def validate(self, data=BUNDLE):
         return self.cli("validate", "--plan", EXAMPLES / "screen.json", "--stdin", "--save",
-                        "--strategy", ROOT / "strategies/one-down.json",
-                        "--strategy", ROOT / "strategies/three-down.json",
+                        "--strategy", ROOT / "examples/strategies/one-down.json",
+                        "--strategy", ROOT / "examples/strategies/three-down.json",
                         "--train-end", "2025-01-17", "--end", "2025-01-24", stdin=data)
 
     def test_offline_jobs_reuse_manual_results_and_omit_raw_fields(self):
@@ -66,7 +65,7 @@ class PeriodicCliTests(unittest.TestCase):
         for row in holdout["selection"]["ranking"]:
             self.assertEqual(set(row), {"rank", "symbol"})
         manual = self.validate()
-        saved = Path("results") / f"holdout-v1-{manual['run_sha256']}.json"
+        saved = Path("data/results") / f"holdout-v1-{manual['run_sha256']}.json"
         self.assertEqual(json.loads(saved.read_text(encoding="utf-8")), holdout)
         self.assertEqual(self.cli("analyze", "--selection", saved, "--brief", FIXTURES / "analysis.json",
                                   "--data", FIXTURES / "disclosures.json", "--save"), review)
@@ -116,7 +115,7 @@ class PeriodicCliTests(unittest.TestCase):
         path.write_text('{"source": "online", "source": "PRIVATE_RESPONSE"}', encoding="utf-8")
         self.cli("run", "--job", path, error=True)
         self.cli("schedule", "preview", "--job", path, "--at", "16:00", error=True)
-        self.assertFalse(Path("results").exists())
+        self.assertFalse(Path("data/results").exists())
         self.cli("run", "--job", path, "--save", error=True)
         listing = self.cli("history", "--method", "failure-v1")
         self.assertEqual(listing["total"], 1)
@@ -154,4 +153,4 @@ class PeriodicCliTests(unittest.TestCase):
         self.assertEqual(status.exception.code, 1)
         self.assertIn("gaps", err.getvalue())
         self.assertEqual(json.loads(out.getvalue())["companies"][0]["status"], "partial")
-        self.assertFalse(Path("results").exists())
+        self.assertFalse(Path("data/results").exists())

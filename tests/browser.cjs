@@ -2,6 +2,44 @@
 const {chromium} = require('playwright')
 const assert = require('node:assert/strict')
 
+// Check the production assets requested by a cold tab, not just generated file sizes.
+async function checkPageChunks(page) {
+  const button = name => page.getByRole('button', {name, exact: true})
+  const heading = name => page.getByRole('heading', {name, level: 1, exact: true})
+  const scripts = () => page.evaluate(() => performance.getEntriesByType('resource')
+    .filter(entry => entry.name.endsWith('.js'))
+    .map(entry => ({file: new URL(entry.name).pathname.split('/').pop(), bytes: entry.decodedBodySize})))
+  await page.goto('http://127.0.0.1:18765/')
+  await heading('首页').waitFor()
+  await page.locator('.agenda-grid').waitFor()
+  const home = await scripts()
+  const bytes = home.reduce((n, script) => n + script.bytes, 0)
+  assert(home.some(s => s.file.startsWith('index-')))
+  assert(bytes > 0 && bytes < 500000, '首页脚本总量超出预算')
+  assert(!home.some(s => /^(Chat|Reports|ReportText|Validation|Paper|Settings|Watch|Jobs|Strategies)-/.test(s.file)))
+  await button('研究对话').click()
+  const message = page.getByLabel('消息', {exact: true})
+  await message.fill('未发送的草稿')
+  const chat = await scripts()
+  assert(chat.some(s => s.file.startsWith('Chat-')))
+  assert(!chat.some(s => /^(Reports|ReportText|Validation|Reviews|Settings)-/.test(s.file)))
+  await button('策略与回测').click()
+  await button('历史验证').click()
+  await heading('历史验证').waitFor()
+  assert((await scripts()).some(s => s.file.startsWith('Validation-')))
+
+  // Simulate an open tab requesting a retired chunk after a rebuild.
+  await page.route('**/assets/Settings-*.js', route => route.abort(), {times: 1})
+  await button('模型与服务').click()
+  await page.getByRole('alert').filter({hasText: '页面加载失败'}).waitFor()
+  await button('研究对话').click()
+  assert.equal(await message.inputValue(), '未发送的草稿')
+  await button('模型与服务').click()
+  await button('刷新页面').click()
+  await heading('模型与服务').waitFor()
+  console.log('分包回放通过，首页脚本共 ' + bytes + ' 字节，按需加载、草稿保留和资源失效恢复正常')
+}
+
 async function main() {
   if (process.platform === 'darwin' && process.env.CHROME) {
     const os = require('node:os')
@@ -22,6 +60,7 @@ async function main() {
       errors.push('意外访问外部站点')
       return route.abort()
     })
+    await checkPageChunks(page)
     const by = name => page.getByRole('button', { name, exact: true })
     const input = name => page.getByLabel(name,{exact:true})
     const show = name => page.getByText(name, {exact: false}).last().waitFor()
@@ -221,11 +260,22 @@ async function main() {
     for (const snippet of ['[早于证据]', '[未核实]', '![图片]', '[不可点击]', '<img src=']) {
       assert(plain.includes(snippet))
     }
+    // An unavailable reports page must not be needed for archiving a reply.
+    const unavailable = '**/assets/Reports-*.js'
+    let reportLoads = 0
+    const blockReports = route => { reportLoads++; return route.abort() }
+    await page.route(unavailable, blockReports)
+    await input('消息').fill('归档时保留草稿')
     await by('归档回答').last().click()
     const excerpt = await page.getByLabel('最终摘录').inputValue()
     assert(excerpt.startsWith('### 财务摘要\n|期间|营业总收入|归母净利|加权 ROE|\n'
       + '|---|---:|---:|---:|\n|样例期|1111.52|120.31|7.58%|\n\n**已核对合成数据**\n[年报](' + report + ')'))
     await by('关闭归档').click()
+    await by('归档回答').last().click()
+    await by('关闭归档').click()
+    assert.equal(reportLoads, 0)
+    assert.equal(await input('消息').inputValue(), '归档时保留草稿')
+    await page.unroute(unavailable, blockReports)
     await send('跨轮引用')
     await show('[其他轮次]')
     await log.getByRole('cell', {name:'样本数量'}).waitFor()
@@ -1283,7 +1333,27 @@ async function main() {
     await input('授权使用投研助手的模型整理一次').check()
     await input('另授权对生成的文档进行五方评审，最多再调用五次投研助手的模型').check()
     await input('评审标的').fill('600001.SH')
+    // Keep the organize response in flight while unmounting the import form.
+    // The server must already own the review, without a second browser POST.
+    let releaseImport
+    const importGate = new Promise(resolve => { releaseImport = resolve })
+    await page.route('**/api/sources/organize', async route => {
+      const response = await route.fetch()
+      await importGate
+      await route.fulfill({response})
+    }, {times: 1})
+    const composing = page.waitForRequest('**/api/sources/organize')
+    const organized = page.waitForResponse('**/api/sources/organize')
     await by('整理并分析').click()
+    const granted = (await composing).postDataJSON()
+    assert.equal(granted.model_id, initialModel)
+    assert(Number.isInteger(granted.model_rev))
+    assert.deepEqual(granted.review, {authorized: true, symbol: '600001.SH'})
+    await by('首页').click()
+    await page.locator('.agenda-grid').waitFor()
+    releaseImport()
+    const imported = await (await organized).json()
+    await page.goto('http://127.0.0.1:18765/#reports/' + imported.id)
     await page.locator('.report-graph svg polygon').first().waitFor()
     assert.equal(await page.locator('.report-graph li').count(), 1)
     const previewText = page.locator('.report-excerpt')

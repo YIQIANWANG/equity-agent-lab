@@ -5,6 +5,7 @@ import time
 
 from ..backtest.data import fingerprint
 from . import agents, models
+from .external import ProviderFailure, private_result
 from .store import Conflict
 
 _TIMEOUT = 180
@@ -50,9 +51,12 @@ async def generate(chat, *, role, key, prompt, authorized, model_id=None) -> str
         elif kind != "session":
             raise ValueError
 
-    try:
+    async def invoke():
         run = chat.run or route.runner(review=True)
         await asyncio.wait_for(run(prompt, None, emit, deny), timeout=_TIMEOUT)
+
+    try:
+        await private_result(invoke())
         result = "".join(parts).strip()
         if not result:
             raise ValueError
@@ -63,7 +67,7 @@ async def generate(chat, *, role, key, prompt, authorized, model_id=None) -> str
         raise
     except asyncio.TimeoutError:
         raise ValueError("调用超时，请核对用量，不会自动重发") from None
-    except Exception:
+    except (ProviderFailure, ValueError, TypeError):
         raise ValueError("模型调用失败或输出无效，请核对用量与材料") from None
     finally:
         try:

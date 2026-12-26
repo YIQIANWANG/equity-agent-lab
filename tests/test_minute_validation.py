@@ -1,11 +1,13 @@
 from datetime import date, datetime
 from unittest.mock import patch
 
-from lab_case import ServiceCase
 import minute_fixture
+from lab_case import ServiceCase
+
 from equity_agent_lab import market
 from equity_agent_lab.backtest import intraday
-from equity_agent_lab.workbench import minute_feed, minute_validation as validation
+from equity_agent_lab.workbench import minute_feed
+from equity_agent_lab.workbench import minute_validation as validation
 
 
 class MinuteComparison(ServiceCase):
@@ -18,8 +20,8 @@ class MinuteComparison(ServiceCase):
         self.addCleanup(offline.stop)
         self.specs = self.api.get("/api/minute-strategies").json()
         self.versions = [s["id"] for s in self.specs]
-        self.payload = dict(symbol="600519", source="online", strategies=self.versions, cash=1000000,
-                            start="2025-01-06", end="2025-01-08")
+        self.payload = {"symbol": "600519", "source": "online", "strategies": self.versions, "cash": 1000000,
+                        "start": "2025-01-06", "end": "2025-01-08"}
         self.now = datetime(2025, 1, 8, 15, 30, tzinfo=market.SHANGHAI)
         self.days = {date(2025, 1, d) for d in (6, 7, 8)}
         for mock in (patch.object(market, "trading_days", return_value=self.days),
@@ -60,7 +62,7 @@ class MinuteComparison(ServiceCase):
         result = self.check_independent(self.payload, ["600519.SH"])
         self.assertEqual(result["source"], "online")
         for symbol in ("600519", "000001"):
-            self.api.post("/api/watch/quick", json=dict(symbol=symbol, groups=["样例"])).raise_for_status()
+            self.api.post("/api/watch/quick", json={"symbol": symbol, "groups": ["样例"]}).raise_for_status()
         group = dict(self.payload, group="样例", strategies=self.versions[::-1])
         del group["symbol"]
         result = self.check_independent(group, ["000001.SZ", "600519.SH"])
@@ -69,11 +71,11 @@ class MinuteComparison(ServiceCase):
         self.assertFalse(self.store.all("charts"))
 
     def test_block_ambiguous_or_invalid_inputs(self):
-        for case in (dict(group="全部"), dict(symbol=None), dict(symbol=None, group="不存在"),
-                     dict(symbol="invalid"), dict(strategies=self.versions * 2), dict(strategies=[]),
-                     dict(strategies=self.ids), dict(strategies=self.versions * 5), dict(cash=False),
-                     dict(cash=1.001), dict(cash=0), dict(start=None), dict(source="sample"),
-                     dict(source="online", start="2025-01-07", end="2025-01-06"), dict(save=True)):
+        for case in ({"group": "全部"}, {"symbol": None}, {"symbol": None, "group": "不存在"},
+                     {"symbol": "invalid"}, {"strategies": self.versions * 2}, {"strategies": []},
+                     {"strategies": self.ids}, {"strategies": self.versions * 5}, {"cash": False},
+                     {"cash": 1.001}, {"cash": 0}, {"start": None}, {"source": "sample"},
+                     {"source": "online", "start": "2025-01-07", "end": "2025-01-06"}, {"save": True}):
             with self.subTest(change=case):
                 response = self.api.post(self.url, json=dict(self.payload, **case))
                 self.assertIn(response.status_code, (400, 422))
@@ -94,8 +96,8 @@ class MinuteComparison(ServiceCase):
                 validation.compare(self.store, body, now=self.now)
 
     def test_rejection_and_warmup_are_distinct(self):
-        last = self.api.post("/api/minute-strategies", json=dict(
-            name="慢线", version=1, interval=60, fast=1, slow=500)).json()
+        last = self.api.post("/api/minute-strategies", json={
+            "name": "慢线", "version": 1, "interval": 60, "fast": 1, "slow": 500}).json()
         result = self.call(dict(self.payload, cash=10, strategies=[self.versions[0], last["id"]]))
         warnings = str(result["warnings"])
         self.assertIn("预热", warnings)

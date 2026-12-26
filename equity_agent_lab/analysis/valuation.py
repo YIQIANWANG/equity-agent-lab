@@ -1,10 +1,9 @@
 """Reproducible CNY valuation from explicitly supplied facts and assumptions."""
 
 from datetime import date
-from decimal import Decimal, DecimalException, ROUND_HALF_UP, localcontext
+from decimal import ROUND_HALF_UP, Decimal, DecimalException, localcontext
 
 from ..backtest.data import fingerprint
-
 
 _COMMON = {"model", "currency", "period", "sources", "terminal_growth_pct", "sensitivity_pp"}
 _DCF = {"fcff_ttm", "net_debt", "minority_interest", "shares", "years", "growth_pct", "wacc_pct"}
@@ -89,7 +88,7 @@ def value_company(spec: dict, company_type: str, *, as_of: str, period: str) -> 
     sources = _sources(spec["sources"], end, cutoff)
     values = {k: _number(spec[k], k) for k in sorted(set(spec) - {"model", "currency", "period",
                                                                   "sources", "sustainable"})}
-    assumptions = dict(company_type=company_type, period=period, as_of=as_of, currency="CNY")
+    assumptions = {"company_type": company_type, "period": period, "as_of": as_of, "currency": "CNY"}
     assumptions.update({k: float(v) for k, v in values.items() if k.endswith(("_pct", "_pp"))})
     if dcf:
         if company_type != "non_financial" or values["fcff_ttm"] <= 0:

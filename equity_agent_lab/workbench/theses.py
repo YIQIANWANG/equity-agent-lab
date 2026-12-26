@@ -1,7 +1,9 @@
 """User-confirmed, append-only research judgments with Shanghai end-of-day replay."""
+from __future__ import annotations
+
 import re
 from datetime import date, datetime
-from typing import Annotated, Literal, Optional
+from typing import Annotated, Literal
 
 from fastapi import Query
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
@@ -37,7 +39,7 @@ class Evidence(Input):
 
 class Thesis(Input):
     request_id: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,80}$")
-    previous_id: Optional[Key] = None
+    previous_id: Key | None = None
     origin: Origin
     title: str = Field(min_length=1, max_length=100)
     hypothesis: str = Field(min_length=1, max_length=1000)
@@ -133,10 +135,10 @@ def _draft(store, ref):
                 check_research_text(text, source)
             except ValueError:
                 continue
-            suggestions.append(dict(text=text, source=source, date=day))
-    return dict(origin=origin, today=at.date().isoformat(), title=title[:100],
-                hypothesis=_prefill(hypothesis, 1000), invalid_if=_prefill(invalid, 500),
-                suggestions=suggestions)
+            suggestions.append({"text": text, "source": source, "date": day})
+    return {"origin": origin, "today": at.date().isoformat(), "title": title[:100],
+            "hypothesis": _prefill(hypothesis, 1000), "invalid_if": _prefill(invalid, 500),
+            "suggestions": suggestions}
 
 
 def _key(series, version):
@@ -245,9 +247,10 @@ def register(app, store):
         return _save(store, body)
 
     @app.get("/api/theses")
-    def versions(as_of: Optional[str] = None):
+    def versions(as_of: str | None = None):
         at = _local(records.now())
         cutoff = _day(as_of) if as_of is not None else at.date()
         if cutoff > at.date():
             raise ValueError("回看日期不能晚于上海今天")
-        return dict(today=at.date().isoformat(), as_of=cutoff.isoformat(), items=visible_theses(store, at, cutoff, historical=as_of is not None))
+        return {"today": at.date().isoformat(), "as_of": cutoff.isoformat(),
+                "items": visible_theses(store, at, cutoff, historical=as_of is not None)}

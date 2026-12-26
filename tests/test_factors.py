@@ -7,7 +7,6 @@ from decimal import Decimal, localcontext
 from equity_agent_lab.backtest.data import Bar
 from equity_agent_lab.research.factors import FINANCIAL_FACTORS, calculate_factors
 
-
 DAY = date(2025, 6, 12)
 WINDOW = {"momentum_pct", "max_drawdown_pct", "volatility_pct"}
 

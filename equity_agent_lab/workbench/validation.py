@@ -1,5 +1,7 @@
 """Explicitly saved chart projections share M2/M3 experiment identifiers."""
-from typing import Literal, Optional
+from __future__ import annotations
+
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
@@ -16,10 +18,10 @@ from .strategies import strategy
 
 def plan_template():
     """Only the plan schema and editable factor settings. Never invent historical membership."""
-    return dict(schema_version=1, history_start="", as_of="",
-                universe=dict(source="", known_on="", expected_count=1,
-                              members=[dict(symbol="", since="")]),
-                lookback=3, filters={}, rank_by=[dict(factor="momentum_pct", order="desc")], top_n=1)
+    return {"schema_version": 1, "history_start": "", "as_of": "",
+            "universe": {"source": "", "known_on": "", "expected_count": 1,
+                         "members": [{"symbol": "", "since": ""}]},
+            "lookback": 3, "filters": {}, "rank_by": [{"factor": "momentum_pct", "order": "desc"}], "top_n": 1}
 
 
 class Experiment(BaseModel):
@@ -28,12 +30,12 @@ class Experiment(BaseModel):
     source: Literal["online"]
     strategies: list[str] = Field(min_length=1)
     save: StrictBool = False
-    symbol: Optional[str] = None
-    start: Optional[str] = None
-    end: Optional[str] = None
-    plan: Optional[dict] = None
-    train_end: Optional[str] = None
-    benchmark: Optional[str] = None
+    symbol: str | None = None
+    start: str | None = None
+    end: str | None = None
+    plan: dict | None = None
+    train_end: str | None = None
+    benchmark: str | None = None
 
 
 def _compute(store, req):
@@ -54,9 +56,9 @@ def _compute(store, req):
         result = run_backtest(parsed, history)
         curve = [{"date": p["date"], "nav": p["equity"] / spec["initial_cash"]}
                  for p in result["equity_curve"]]
-        trace = dict(phase="single", name=spec["name"], version=spec["version"],
-                     metrics=result["metrics"], curve=curve,
-                     orders=[dict(o, symbol=result["symbol"]) for o in result["orders"]])
+        trace = {"phase": "single", "name": spec["name"], "version": spec["version"],
+                 "metrics": result["metrics"], "curve": curve,
+                 "orders": [dict(o, symbol=result["symbol"]) for o in result["orders"]]}
         return storage.backtest_record(result), [trace]
     traces = []
     result = validate(req.plan, specs, train_end=req.train_end, end=req.end,
@@ -71,14 +73,14 @@ def experiment(store, req):
     key = summary["run_sha256"]
     if req.save:
         save = storage.save_backtest if req.mode == "single" else storage.save_research
-        save(summary, store.root / "results")
+        save(summary, store.root / storage.RESULTS)
         digest = fingerprint([key, traces])
         try:
-            store.put("charts", key, dict(traces=traces, digest=digest))
+            store.put("charts", key, {"traces": traces, "digest": digest})
         except Conflict:
             if store.get("charts", key)["digest"] != digest:
                 raise Conflict("已有同编号实验的曲线不一致")
-    return dict(id=key, saved=req.save, summary=summary, traces=traces)
+    return {"id": key, "saved": req.save, "summary": summary, "traces": traces}
 
 
 def register(app, store):

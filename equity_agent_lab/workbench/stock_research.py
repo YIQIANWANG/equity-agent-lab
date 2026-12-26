@@ -1,4 +1,6 @@
 """Read-only research. Raw provider responses never cross the MCP boundary."""
+from __future__ import annotations
+
 import math
 import re
 from concurrent.futures import ThreadPoolExecutor
@@ -6,7 +8,7 @@ from dataclasses import asdict
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from functools import partial
-from typing import Annotated, Literal, Optional
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -35,9 +37,9 @@ class Lookup(Input):
 class Research(Input):
     symbol: str
     scope: Literal["brief", "overview", "quote", "history", "financials", "announcements", "originals", "news", "valuation"]
-    start: Optional[Day] = None
-    end: Optional[Day] = None
-    period: Optional[Day] = None
+    start: Day | None = None
+    end: Day | None = None
+    period: Day | None = None
 
 
 class Backtest(Input):
@@ -92,13 +94,13 @@ def _quote(symbol):
     check = {"matched": "腾讯与新浪快照价格相同，时间以各源为准",
              "different_times": "两源时点及价格不同，采用较新一份",
              "single": "只有一份有效快照，无法交叉核对"}[snapshot["price_check"]]
-    return dict(status="partial" if warnings else "ok", warnings=warnings,
-                name=data["name"] if re.fullmatch(r"[\w*ＡＢ－-]{1,24}", data["name"]) else None,
-                price=float(_price(data["price"])), change_pct=data["change_pct"],
-                quote_time=data["quote_time"], source=source, source_times=times,
-                session=snapshot["session"], freshness=snapshot["freshness"], price_check=check,
-                reference_at=snapshot["reference_at"],
-                fetched_at=snapshot["fetched_at"], age_seconds=snapshot["age_seconds"])
+    return {"status": "partial" if warnings else "ok", "warnings": warnings,
+            "name": data["name"] if re.fullmatch(r"[\w*ＡＢ－-]{1,24}", data["name"]) else None,
+            "price": float(_price(data["price"])), "change_pct": data["change_pct"],
+            "quote_time": data["quote_time"], "source": source, "source_times": times,
+            "session": snapshot["session"], "freshness": snapshot["freshness"], "price_check": check,
+            "reference_at": snapshot["reference_at"],
+            "fetched_at": snapshot["fetched_at"], "age_seconds": snapshot["age_seconds"]}
 
 
 def _daily(symbol, first, end, strategy=None):
@@ -159,10 +161,10 @@ def _valuation(quote, financials):
         warnings.append("当年上一年度年报未核实，采用更早年度 EPS")
     complete = len(warnings) == 1 and quote["status"] == financials["status"] == "ok"
     multiple = _price(quote["price"]) / _price(eps)
-    return dict(status="ok" if complete else "partial",
-                annual_period=period, basic_eps=eps, price=quote["price"], quote_time=quote["quote_time"],
-                static_pe=float(round(multiple, 4)), basis="最新快照价 / 已披露年报基本每股收益，非滚动市盈率",
-                warnings=warnings)
+    return {"status": "ok" if complete else "partial",
+            "annual_period": period, "basic_eps": eps, "price": quote["price"], "quote_time": quote["quote_time"],
+            "static_pe": float(round(multiple, 4)), "basis": "最新快照价 / 已披露年报基本每股收益，非滚动市盈率",
+            "warnings": warnings}
 
 
 def _window(start, end, limit):
@@ -179,8 +181,8 @@ def _closed(day, now):
 def _response(symbol, sections):
     states = {row["status"] for row in sections.values()}
     status = "ok" if states == {"ok"} else "unavailable" if states == {"unavailable"} else "partial"
-    return dict(symbol=symbol, currency="CNY", timezone="Asia/Shanghai", status=status,
-                queried_at=datetime.now(SHANGHAI).isoformat(timespec="seconds"), sections=sections)
+    return {"symbol": symbol, "currency": "CNY", "timezone": "Asia/Shanghai", "status": status,
+            "queried_at": datetime.now(SHANGHAI).isoformat(timespec="seconds"), "sections": sections}
 
 
 def research(body: Research):
@@ -261,11 +263,11 @@ def backtest(store, body: Backtest):
         if history["missing_dates"]:
             return _failure("日线缺行，不能自动作为停牌回测")
         result = run_backtest(parsed, history)
-        return dict(status="ok", strategy_id=body.strategy_id, name=spec["name"], version=spec["version"],
-                    requested_start=first.isoformat(), requested_end=end.isoformat(),
-                    start=result["start"], end=result["end"], metrics=result["metrics"],
-                    source=result["source"], method=result["method"], run_sha256=result["run_sha256"],
-                    pending=result["pending"], warnings=result["warnings"], saved=False)
+        return {"status": "ok", "strategy_id": body.strategy_id, "name": spec["name"], "version": spec["version"],
+                "requested_start": first.isoformat(), "requested_end": end.isoformat(),
+                "start": result["start"], "end": result["end"], "metrics": result["metrics"],
+                "source": result["source"], "method": result["method"], "run_sha256": result["run_sha256"],
+                "pending": result["pending"], "warnings": result["warnings"], "saved": False}
     return _response(symbol, {"backtest": _checked(simulate)})
 
 

@@ -63,8 +63,15 @@
 }
 .empty-block > .lucide { width: 36px; height: 36px; stroke-width: 1.3; color: #70a39a; margin-bottom: 8px; }
 .empty-block strong { font-size: 16px; }
-.empty-block p { color: var(--muted); font-size: 13px; line-height: 1.7; }
+.page .empty-block p { color: var(--muted); font-size: 13px; line-height: 1.7; }
 .empty-block button { margin-top: 10px; }
+.segments { display: inline-flex; gap: 3px; padding: 4px; background: #eff4f3; border-radius: 10px; }
+.segments button { padding: 8px 16px; color: #576d70; font-weight: 550; font-size: 13px; }
+.segments button[aria-pressed=true] { color: var(--teal); background: white; box-shadow: 0 1px 4px #24433e1a; border-radius: 7px; }
+@media (max-width: 540px) {
+  .segments { flex: auto; }
+  .segments button { flex: 1; padding: 8px; }
+}
 .load-feedback { margin: 24px 0; color: var(--muted); display: flex; gap: 10px; font-size: 13px; }
 .row-content { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .row-content strong { font-weight: 550; line-height: 1.65; }

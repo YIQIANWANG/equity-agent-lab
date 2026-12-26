@@ -12,13 +12,12 @@ from unittest.mock import patch
 
 from equity_agent_lab.__main__ import main
 
-
 ROOT = Path(__file__).resolve().parents[1]
 PLAN = ROOT / "examples/screen.json"
 BUNDLE = (ROOT / "tests/fixtures/research.json").read_text(encoding="utf-8")
 VALIDATION = (
-    "--strategy", str(ROOT / "strategies/one-down.json"),
-    "--strategy", str(ROOT / "strategies/three-down.json"),
+    "--strategy", str(ROOT / "examples/strategies/one-down.json"),
+    "--strategy", str(ROOT / "examples/strategies/three-down.json"),
     "--train-end", "2025-01-17", "--end", "2025-01-24",
 )
 
@@ -96,7 +95,7 @@ class ResearchCliTests(unittest.TestCase):
             args = (command, "--stdin", "--save")
             data = json.dumps(bundle)
             report = self.cli(*args, plan=plan, data=data)
-            path = Path("results") / f"{report['method']}-{report['run_sha256']}.json"
+            path = Path("data/results") / f"{report['method']}-{report['run_sha256']}.json"
             expected_paths.add(path)
             text = path.read_text(encoding="utf-8")
             self.assertEqual(report, self.cli(*args, plan=plan, data=data))
@@ -107,7 +106,7 @@ class ResearchCliTests(unittest.TestCase):
             for field in ("938615729", "PRIVATE_RESPONSE", "TOTALOPERATEREVE", "volume_lots",
                           '"close"', '"histories"', '"financials"', '"equity_curve"'):
                 self.assertNotIn(field, text)
-        self.assertEqual(set(Path("results").iterdir()), expected_paths)
+        self.assertEqual(set(Path("data/results").iterdir()), expected_paths)
 
     def test_missing_or_conflicting_mode_and_invalid_stdin_never_fetch_or_save(self):
         # A last-key-wins parser would turn this back into a fully valid input.
@@ -118,4 +117,4 @@ class ResearchCliTests(unittest.TestCase):
             for data in ("", "null", "{}", "PRIVATE_RESPONSE", duplicate):
                 self.cli(command, "--stdin", "--save", data=data, error=True)
         self.cli("validate", "--stdin", "--benchmark", "000001.SH", "--save", error=True)
-        self.assertFalse(Path("results").exists())
+        self.assertFalse(Path("data/results").exists())

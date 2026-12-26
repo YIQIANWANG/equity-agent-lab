@@ -7,23 +7,22 @@ from pathlib import Path
 from unittest.mock import patch
 
 import uvicorn
-from paper_fixture import paper_fixture
 from job_fixture import sample_screen
+from minute_fixture import sample
+from paper_fixture import paper_fixture
 from review_fixture import review_reply
+from validation_fixture import portfolio, validation_fixture
 
 from equity_agent_lab.market import SHANGHAI
-from equity_agent_lab.workbench import validation
-from equity_agent_lab.workbench.strategies import strategies
-from minute_fixture import sample
-from validation_fixture import portfolio, validation_fixture
-from equity_agent_lab.workbench import minute_feed, minute_paper
+from equity_agent_lab.workbench import minute_feed, minute_paper, validation
 from equity_agent_lab.workbench.app import create_app
+from equity_agent_lab.workbench.strategies import strategies
 
 
 async def fixture_run(message, resume, emit, approve):
     emit("session", "offline-test")
-    counts = dict(input_tokens=100, output_tokens=50, uncached_input_tokens=10,
-                  cache_read_tokens=70, cache_write_tokens=20)
+    counts = {"input_tokens": 100, "output_tokens": 50, "uncached_input_tokens": 10,
+              "cache_read_tokens": 70, "cache_write_tokens": 20}
     emit("usage", dict(**counts, cost_usd=None, attempts=[dict(**counts, step=1, retry=0, status="done")]))
     if message.startswith("投研评审：研究对话任务分派"):
         plan = json.loads(message.splitlines()[-1])
@@ -38,21 +37,21 @@ async def fixture_run(message, resume, emit, approve):
         return
     if message.startswith("投研评审：报告五方/"):
         material = json.loads(message.splitlines()[-1])
-        opinion = dict(opinion="核实销量变化", quote=material["excerpt"][:4])
+        opinion = {"opinion": "核实销量变化", "quote": material["excerpt"][:4]}
         if message.splitlines()[0].endswith("risk"):
             due = date.fromisoformat(material["start"]) + timedelta(days=6)
             opinion.update(hypothesis="上穿均线后维持强势", support=["需求增加"],
                            opposition=["库存压力"], invalid_if="收盘跌回均线下方",
-                           rule=dict(kind="ma", direction="up", period=20,
-                                     trigger_by=due.isoformat(), horizon=5))
+                           rule={"kind": "ma", "direction": "up", "period": 20,
+                                 "trigger_by": due.isoformat(), "horizon": 5})
         emit("delta", json.dumps(opinion))
         return
     if message.startswith("投研评审：文档整理"):
-        emit("delta", json.dumps(dict(summary="关注测试行业需求。", body=(
+        emit("delta", json.dumps({"summary": "关注测试行业需求。", "body": (
              "## 行业需求\n\n行业需求上升。需要留意**库存**。\n\n"
              "| 观察项 | 状态 |\n| --- | --- |\n| 需求 | 上升 |\n\n"
              "![示意](https://example.org/image.png) [不可点击](javascript:alert)\n"),
-             edges=[dict(from_name="需求", to_name="销量", relation="影响", evidence="需求影响销量", inferred=True)])))
+             "edges": [{"from_name": "需求", "to_name": "销量", "relation": "影响", "evidence": "需求影响销量", "inferred": True}]}))
         return
     if message.startswith("投研评审：个股简评"):
         emit("delta", "样本指标变化，待进一步验证。")
@@ -72,15 +71,15 @@ async def fixture_run(message, resume, emit, approve):
         emit("delta", "请核对策略草稿，尚未执行回测。")
         return
     if message.startswith("帮我分析合成公司 600001"):
-        emit("evidence", dict(symbol="600001.SH", rows=[dict(label="公告原件", state="ok", text="已取得")],
-             facts=[dict(kind="originals",text="合成公告已定位第 1 页",source="合成公告第 1 页",
-                         date="2025-01-15",url=None,state="ok"),
-                    dict(kind="financials",text="合成样本盈利改善",source="合成财务摘要",
-                         date="2025-01-16",url=None,state="ok"),
-                    dict(kind="financials",text="合成样本现金流下降",source="合成对照",
-                         date="2025-01-16",url=None,state="ok"),
-                    dict(kind="news",text="合成新闻线索",source="待核实",
-                         date="2025-01-16",url=None,state="partial")]))
+        emit("evidence", {"symbol": "600001.SH", "rows": [{"label": "公告原件", "state": "ok", "text": "已取得"}],
+             "facts": [{"kind": "originals","text": "合成公告已定位第 1 页","source": "合成公告第 1 页",
+                        "date": "2025-01-15","url": None,"state": "ok"},
+                    {"kind": "financials","text": "合成样本盈利改善","source": "合成财务摘要",
+                     "date": "2025-01-16","url": None,"state": "ok"},
+                    {"kind": "financials","text": "合成样本现金流下降","source": "合成对照",
+                     "date": "2025-01-16","url": None,"state": "ok"},
+                    {"kind": "news","text": "合成新闻线索","source": "待核实",
+                     "date": "2025-01-16","url": None,"state": "partial"}]})
         emit("delta", "研究论点：合成公司盈利改善\n支持依据：合成财报显示利润上升\n"
              "反方证据：现金流尚未同向改善\n失效条件：连续两期利润下滑\n"
              "产业链：材料 | 生产 | 价格传导 | 成本待核")
@@ -96,23 +95,23 @@ async def fixture_run(message, resume, emit, approve):
         filing = "https://static.cninfo.com.cn/finalpage/2025-01-15/100001.pdf"
         correction = "https://static.cninfo.com.cn/finalpage/2025-01-17/100002.pdf"
         originals = [
-            dict(title="合成公司年度报告", date="2025-01-15", url=filing, pages=[2, 7],
-                 state="verified", sha256="a" * 64, correction=False),
-            dict(title="合成公司年度报告更正", date="2025-01-17", url=correction, pages=[],
-                 state="conflict", sha256=None, correction=True),
-            dict(title="合成公司公告索引", date="2025-01-16", url=filing.replace("100001", "100003"),
-                 pages=[], state="index_only", sha256=None, correction=False),
-            dict(title="外站链接不作原件", date="2025-01-16", url=news, pages=[1],
-                 state="verified", sha256="b" * 64, correction=False),
+            {"title": "合成公司年度报告", "date": "2025-01-15", "url": filing, "pages": [2, 7],
+             "state": "verified", "sha256": "a" * 64, "correction": False},
+            {"title": "合成公司年度报告更正", "date": "2025-01-17", "url": correction, "pages": [],
+             "state": "conflict", "sha256": None, "correction": True},
+            {"title": "合成公司公告索引", "date": "2025-01-16", "url": filing.replace("100001", "100003"),
+             "pages": [], "state": "index_only", "sha256": None, "correction": False},
+            {"title": "外站链接不作原件", "date": "2025-01-16", "url": news, "pages": [1],
+             "state": "verified", "sha256": "b" * 64, "correction": False},
         ]
-        emit("evidence", dict(symbol="600001.SH", links=[report, news, filing, correction, *unsafe],
-                              originals=originals, rows=[
-            dict(label="行情快照", state="ok", text="已取得"),
-            dict(label="日线走势", state="partial", text="需复核"),
-            dict(label="财务数据", state="ok", text="已取得"),
-            dict(label="估值", state="partial", text="需复核"),
-            dict(label="公司公告", state="ok", text="已取得"),
-            dict(label="新闻线索", state="unavailable", text="未取得")]))
+        emit("evidence", {"symbol": "600001.SH", "links": [report, news, filing, correction, *unsafe],
+                          "originals": originals, "rows": [
+            {"label": "行情快照", "state": "ok", "text": "已取得"},
+            {"label": "日线走势", "state": "partial", "text": "需复核"},
+            {"label": "财务数据", "state": "ok", "text": "已取得"},
+            {"label": "估值", "state": "partial", "text": "需复核"},
+            {"label": "公司公告", "state": "ok", "text": "已取得"},
+            {"label": "新闻线索", "state": "unavailable", "text": "未取得"}]})
         emit("delta", "### 财务摘要\n|期间|营业总收入|归母净利|加权 ROE|\n"
              "|---|---:|---:|---:|\n|样例期|1111.52|120.31|7.58%|\n\n**已核对")
         emit("delta", f"合成数据**\n[年报]({report}) · **[新闻]({news})**\n"
@@ -137,10 +136,11 @@ async def fixture_run(message, resume, emit, approve):
 
 
 def sample_quote(code):
-    return dict(kind="quote", symbol=code, source="tencent", reference_at="2025-01-17T15:00:00+08:00", fetched_at="2025-01-17T15:32:00+08:00",
-                freshness="last_session", warnings=[],
-                data=dict(quote_time="2025-01-17T15:00:00+08:00", price=10.8,
-                          change_pct=1.2, volume_lots=1000, high=11, low=10))
+    return {"kind": "quote", "symbol": code, "source": "tencent",
+            "reference_at": "2025-01-17T15:00:00+08:00", "fetched_at": "2025-01-17T15:32:00+08:00",
+            "freshness": "last_session", "warnings": [],
+            "data": {"quote_time": "2025-01-17T15:00:00+08:00", "price": 10.8,
+                     "change_pct": 1.2, "volume_lots": 1000, "high": 11, "low": 10}}
 
 
 def scheduled_screen(*args):
@@ -167,17 +167,17 @@ if __name__ == "__main__":
             patch("equity_agent_lab.workbench.minute_service.clock", return_value=settlement), \
             patch("equity_agent_lab.periodic.runner.latest_close", return_value=date(2025, 1, 9)), \
             patch("equity_agent_lab.workbench.screening.compute", side_effect=scheduled_screen), \
-            patch("equity_agent_lab.workbench.watch.snapshot", return_value=dict(
-                as_of="2025-01-17", values=[dict(label="样本指标", value="12")],
-                warnings=[], source="eastmoney")), \
+            patch("equity_agent_lab.workbench.watch.snapshot", return_value={
+                "as_of": "2025-01-17", "values": [{"label": "样本指标", "value": "12"}],
+                "warnings": [], "source": "eastmoney"}), \
             patch("equity_agent_lab.market.get_quote", side_effect=sample_quote), \
             patch("equity_agent_lab.workbench.stock_research._quote", return_value={"status": "partial"}):
         models = Path(root) / "data"
         models.mkdir(exist_ok=True)
         (models / "desktop-gpt.json").write_text(json.dumps(
-            dict(id="gpt-fixture", contextWindow=8192, maxTokens=512)))
+            {"id": "gpt-fixture", "contextWindow": 8192, "maxTokens": 512}))
         (models / "models.json").write_text(json.dumps([
-            dict(provider="lab", model="offline", input_rate=1, output_rate=2)]))
+            {"provider": "lab", "model": "offline", "input_rate": 1, "output_rate": 2}]))
         app = create_app(root, fixture_run, bridge=True)
         store = app.state.store
         validation.experiment(store, validation.Experiment(**portfolio(), save=True,

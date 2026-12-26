@@ -9,6 +9,7 @@ except (ModuleNotFoundError, RuntimeError) as exc:
 
 from equity_agent_lab.workbench.app import create_app
 
+
 class ServiceCase(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()

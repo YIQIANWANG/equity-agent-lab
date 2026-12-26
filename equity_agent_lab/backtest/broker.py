@@ -1,9 +1,10 @@
 """Deterministic opening fills for one long position, without market data access."""
+from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
-from decimal import Decimal, ROUND_HALF_UP
-from typing import TYPE_CHECKING, Optional
+from decimal import ROUND_HALF_UP, Decimal
+from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from .strategy import Strategy
@@ -20,11 +21,11 @@ def _money(value: Decimal) -> Decimal:
 @dataclass(frozen=True)
 class Fill:
     status: str
-    reason: Optional[str]
+    reason: str | None
     cash_after: Decimal
     shares_after: int
     quantity: int = 0
-    price: Optional[Decimal] = None
+    price: Decimal | None = None
     commission: Decimal = _ZERO
     transfer_fee: Decimal = _ZERO
     sell_tax: Decimal = _ZERO
@@ -35,9 +36,9 @@ class Fill:
         return self.commission + self.transfer_fee + self.sell_tax
 
 
-def execute(*, side: str, day: date, bought_on: Optional[date], cash: Decimal,
-            shares: int, opening: Decimal, upper: Optional[Decimal],
-            lower: Optional[Decimal], star: bool, strategy: "Strategy") -> Fill:
+def execute(*, side: str, day: date, bought_on: date | None, cash: Decimal,
+            shares: int, opening: Decimal, upper: Decimal | None,
+            lower: Decimal | None, star: bool, strategy: Strategy) -> Fill:
     """Buy from flat or liquidate on an open session. Limits are supplied by the caller."""
     if side not in ("buy", "sell"):
         raise ValueError("仅支持 buy 或 sell")

@@ -10,17 +10,22 @@ from unittest.mock import patch
 from equity_agent_lab import market
 from equity_agent_lab.backtest import run_backtest
 from equity_agent_lab.market.common import SHANGHAI
-from equity_agent_lab.periodic import compare_records, list_records, read_record, run_job, schedule
+from equity_agent_lab.periodic import (
+    compare_records,
+    list_records,
+    read_record,
+    run_job,
+    schedule,
+)
 from equity_agent_lab.periodic.runner import JobError, latest_close
 from equity_agent_lab.research import screen
 from equity_agent_lab.storage import backtest_record, save_research
-
 
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLES = ROOT / "examples"
 FIXTURES = ROOT / "tests/fixtures"
 JOBS = FIXTURES / "jobs"
-STRATEGY = ROOT / "strategies/three-down.json"
+STRATEGY = ROOT / "examples/strategies/three-down.json"
 
 
 def read(path):
@@ -179,7 +184,7 @@ class PeriodicTest(unittest.TestCase):
 
     def test_online_backtest_and_price_summary_use_m1_and_preserve_gaps(self):
         history = read(FIXTURES / "backtest.json")
-        options = dict(symbol=history["symbol"], start="2025-01-06", source="online", date_mode="latest_close")
+        options = {"symbol": history["symbol"], "start": "2025-01-06", "source": "online", "date_mode": "latest_close"}
         with patch("equity_agent_lab.periodic.runner.latest_close", return_value=date(2025, 1, 17)), \
                 patch.object(market, "get_history", return_value=history) as fetch:
             result = run_job(self.write("backtest", strategy=STRATEGY, **options))

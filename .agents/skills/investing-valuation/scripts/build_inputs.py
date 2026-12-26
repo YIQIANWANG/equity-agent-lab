@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
 """事实包 → 三引擎输入 + 共享字段门禁（严格模式）。
 
 - 只做字段映射与一致性断言；不取数、不推断金融数据。
@@ -14,6 +13,7 @@ import json
 import pathlib
 import sys
 from decimal import Decimal, InvalidOperation
+
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import valuation_policy
 
@@ -94,9 +94,9 @@ def build(pack):
     tax_effective = dec(need(wacc, "tax_effective", "wacc"), "wacc.tax_effective")
     we = dec(need(wacc, "we", "wacc"), "wacc.we")
     wd = dec(need(wacc, "wd", "wacc"), "wacc.wd")
-    if abs(we + wd - Decimal("1")) > TOL_WEIGHT:
+    if abs(we + wd - Decimal(1)) > TOL_WEIGHT:
         raise GateError(f"市值权重合计不等于 1：{we + wd}")
-    if not (Decimal("0") < rf < Decimal("0.2")):
+    if not (Decimal(0) < rf < Decimal("0.2")):
         raise GateError("WACC 的无风险利率超出合理区间（0–20%）")
 
     dcf = need(pack, "dcf", "pack")
@@ -123,7 +123,7 @@ def build(pack):
     pen = need(pack, "penetration", "pack")
     pen_rf = need(pen, "rf", "penetration")
     pen_rf_pct = dec(need(pen_rf, "pct", "penetration.rf"), "penetration.rf.pct")
-    if not (Decimal("0") < pen_rf_pct < Decimal("20")):
+    if not (Decimal(0) < pen_rf_pct < Decimal(20)):
         raise GateError("①门槛 Rf（百分数点）超出合理区间")
     if str(need(pen, "profit", "penetration")["period"]).startswith("FY") is False:
         raise GateError("穿透利润必须使用 FY 财年口径")

@@ -12,7 +12,6 @@ from unittest.mock import patch
 
 from equity_agent_lab.__main__ import main
 
-
 ROOT = Path(__file__).resolve().parents[1]
 BRIEF = ROOT / "tests/fixtures/analysis.json"
 DATA = ROOT / "tests/fixtures/disclosures.json"
@@ -69,11 +68,11 @@ class AnalysisCliTests(unittest.TestCase):
 
     def test_saved_holdout_and_each_single_pipe_reproduce_screen_review(self):
         holdout = json.loads(self.cli(
-            "validate", *PLAN_ARGS, "--strategy", ROOT / "strategies/one-down.json",
-            "--strategy", ROOT / "strategies/three-down.json", "--train-end", "2025-01-17",
+            "validate", *PLAN_ARGS, "--strategy", ROOT / "examples/strategies/one-down.json",
+            "--strategy", ROOT / "examples/strategies/three-down.json", "--train-end", "2025-01-17",
             "--end", "2025-01-24", "--save", stdin=RESEARCH,
         ))
-        path = Path("results") / f"holdout-v1-{holdout['run_sha256']}.json"
+        path = Path("data/results") / f"holdout-v1-{holdout['run_sha256']}.json"
         expected = json.loads(self.analyze())
         for brief, data, stdin in ((BRIEF, DATA, ""), ("-", DATA, BRIEF.read_text(encoding="utf-8")),
                                    (BRIEF, "-", DATA.read_text(encoding="utf-8"))):
@@ -82,7 +81,7 @@ class AnalysisCliTests(unittest.TestCase):
 
     def test_save_idempotent_without_source_documents_or_input_values(self):
         report = json.loads(self.analyze(save=True))
-        path = Path("results") / f"joint-review-v1-{report['run_sha256']}.json"
+        path = Path("data/results") / f"joint-review-v1-{report['run_sha256']}.json"
         text = path.read_text(encoding="utf-8")
         self.assertEqual(json.loads(text), report)
         self.assertEqual(json.loads(self.analyze(save=True)), report)
@@ -114,4 +113,4 @@ class AnalysisCliTests(unittest.TestCase):
             duplicate = valid.replace("{", '{"' + key + '":"PRIVATE_RESPONSE",', 1)
             for malformed in ("", "null", duplicate):
                 self.analyze(*args, stdin=malformed, save=True, error=True)
-        self.assertFalse(Path("results").exists())
+        self.assertFalse(Path("data/results").exists())

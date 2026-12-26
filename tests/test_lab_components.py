@@ -1,6 +1,7 @@
 """Workstation strategy upgrades keep old replay, associations and chat bindings."""
 from lab_case import ServiceCase
 from validation_fixture import portfolio, single, validation_fixture
+
 from equity_agent_lab.workbench.context import resolve
 from equity_agent_lab.workbench.store import Store
 from equity_agent_lab.workbench.strategies import matches
@@ -25,7 +26,7 @@ class ComponentVersions(ServiceCase):
         return {row["id"] for row in response.json()}
 
     def test_conflicts_never_create_or_overwrite_versions(self):
-        for conflict in [dict(risk={"max_position_pct": 40}), dict(factors={"lookback": 2, "min_pct": 0})]:
+        for conflict in [{"risk": {"max_position_pct": 40}}, {"factors": {"lookback": 2, "min_pct": 0}}]:
             result = self.api.post("/api/strategies", json={**self.body, **conflict})
             self.assertEqual(result.status_code, 400)
         self.assertEqual([row["id"] for row in self.api.get("/api/strategies").json()], self.ids)

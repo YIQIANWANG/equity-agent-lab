@@ -1,6 +1,7 @@
 """Run a validated M3 plan for one scheduled close, without loading a job file."""
+from __future__ import annotations
+
 from datetime import date, datetime, time
-from typing import Optional
 
 from .. import market, storage
 from ..analysis.handoff import read_selection
@@ -17,7 +18,7 @@ def check(plan: dict, window_days: int) -> None:
         raise ValueError("选股窗口超出日线支持范围")
 
 
-def compute(plan: dict, window_days: int, day: date) -> Optional[dict]:
+def compute(plan: dict, window_days: int, day: date) -> dict | None:
     """Worker thread performs reads only. Cancellation cannot publish a late result."""
     check(plan, window_days)
     now = datetime.now(market.SHANGHAI)
@@ -49,5 +50,5 @@ def publish(store, result):
         return None
     if has_offline_inputs(result):
         raise ValueError("选股数据来源异常，未保存")
-    storage.save_research(result, store.root / "results")
+    storage.save_research(result, store.root / storage.RESULTS)
     return result["run_sha256"]

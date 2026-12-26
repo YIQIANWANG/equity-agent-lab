@@ -1,8 +1,8 @@
 """Original-framework regressions (独立维护版：方法测试自原快卡线迁入、路径已适配). All numbers are synthetic offline tests."""
-from pathlib import Path
-from decimal import Decimal
 import importlib.util
 import unittest
+from decimal import Decimal
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -51,10 +51,10 @@ class TestOriginalFormula(unittest.TestCase):
     def test_payment_tax_and_cancellation_are_inside_core_return(self):
         result = load_model().calculate(fixture())
         # (100 * 50% * 80% + 10) / 1000 = 5%, not FCF / cap.
-        self.assertEqual(Decimal(result['rough_return_pct']), Decimal('5'))
-        self.assertEqual(Decimal(result['precise_return_pct']), Decimal('5'))
-        self.assertEqual(Decimal(result['hurdle_pct']), Decimal('5'))
-        self.assertEqual(Decimal(result['target_price']), Decimal('10'))
+        self.assertEqual(Decimal(result['rough_return_pct']), Decimal(5))
+        self.assertEqual(Decimal(result['precise_return_pct']), Decimal(5))
+        self.assertEqual(Decimal(result['hurdle_pct']), Decimal(5))
+        self.assertEqual(Decimal(result['target_price']), Decimal(10))
         self.assertEqual(result['decision']['label'], '观察或等待')
         self.assertIn('精算穿透回报率', str(result['card']['sections']))
 
@@ -65,7 +65,7 @@ class TestMarketHurdle(unittest.TestCase):
         data['market'] = 'HK'
         data['rf']['pct'] = '4'
         result = load_model().calculate(data)
-        self.assertEqual(Decimal(result['hurdle_pct']), Decimal('6'))
+        self.assertEqual(Decimal(result['hurdle_pct']), Decimal(6))
         metrics = [metric for section in result['card']['sections'] for metric in section['metrics']]
         rule = next(metric['std'] for metric in metrics if metric['label'] == '目标回报率门槛')
         self.assertIn('max(3.5%, Rf+2%)', rule)
@@ -106,7 +106,7 @@ class TestPayoutAndCancellationAnchors(unittest.TestCase):
         # Mean(30%, 40%, 50%) = 40%; not ratio of totals = 40% here is coincidence.
         data['payout']['years'][1]['dividends'] = '100'  # mean = 43.333..., total = 45%.
         result = load_model().calculate(data)
-        self.assertAlmostEqual(Decimal(result['payout_pct']), Decimal('130')/3)
+        self.assertAlmostEqual(Decimal(result['payout_pct']), Decimal(130)/3)
         self.assertEqual(result['payout_basis'], '近3年财年股息支付率算术均值')
 
     def test_unknown_cancellation_does_not_silently_become_zero(self):
@@ -121,7 +121,7 @@ class TestPayoutAndCancellationAnchors(unittest.TestCase):
         data = fixture()
         data['buybacks'] = {'assumed_zero': True, 'reason': '未确认注销，保守假设0'}
         result = load_model().calculate(data)
-        self.assertEqual(Decimal(result['precise_return_pct']), Decimal('4'))
+        self.assertEqual(Decimal(result['precise_return_pct']), Decimal(4))
         self.assertTrue(any('假设0' in item for item in result['assumptions']))
 
     def test_missing_payout_year_is_not_renamed_three_year_mean(self):
@@ -139,7 +139,7 @@ class TestCashReconstruction(unittest.TestCase):
         del data['cash_base']
         data['auxiliary'] = {'fcf': '1000', 'pe': '8', 'pb': '0.5'}
         result = load_model().calculate(data)
-        self.assertEqual(Decimal(result['rough_return_pct']), Decimal('5'))
+        self.assertEqual(Decimal(result['rough_return_pct']), Decimal(5))
         self.assertIsNone(result['precise_return_pct'])
         self.assertIsNone(result['target_price'])
         self.assertEqual(result['decision']['color'], 'gray')
@@ -168,7 +168,7 @@ class TestCashReconstruction(unittest.TestCase):
         second = dict(row, year=2025, receipt_cash='305')
         data['cash_years'] = [row, second]
         result = load_model().calculate(data)
-        self.assertEqual(Decimal(result['cash_base']), Decimal('110'))
+        self.assertEqual(Decimal(result['cash_base']), Decimal(110))
         self.assertEqual(Decimal(result['precise_return_pct']), Decimal('5.4'))
         self.assertEqual(len(result['cash_reconstruction']), 2)
 
@@ -188,11 +188,11 @@ class TestCashReconstruction(unittest.TestCase):
         second = dict(row, year=2025, receipt_cash='310', delta_advances='0')
         data['cash_years'] = [row, second]
         result = load_model().calculate(data)
-        self.assertEqual(Decimal(result['cash_base']), Decimal('110'))
+        self.assertEqual(Decimal(result['cash_base']), Decimal(110))
         first = result['cash_reconstruction'][0]
-        self.assertEqual(Decimal(first['cash_residual']), Decimal('115'))
-        self.assertEqual(Decimal(first['advance_conservatism']), Decimal('-20'))
-        self.assertEqual(Decimal(first['adjusted_residual']), Decimal('95'))
+        self.assertEqual(Decimal(first['cash_residual']), Decimal(115))
+        self.assertEqual(Decimal(first['advance_conservatism']), Decimal(-20))
+        self.assertEqual(Decimal(first['adjusted_residual']), Decimal(95))
 
     def test_advance_decrease_is_not_adjusted(self):
         data = fixture()
@@ -236,7 +236,7 @@ class TestTaxAndCurrency(unittest.TestCase):
         data['tax']['pct'] = None
         result = load_model().calculate(data)
         self.assertIsNone(result['precise_return_pct'])
-        self.assertEqual(Decimal(result['precise_return_pre_tax_pct']), Decimal('6'))
+        self.assertEqual(Decimal(result['precise_return_pre_tax_pct']), Decimal(6))
         self.assertEqual(result['decision']['color'], 'gray')
 
     def test_quote_currency_conversion_has_explicit_direction(self):
@@ -245,9 +245,9 @@ class TestTaxAndCurrency(unittest.TestCase):
         data['fx'] = {'quote_to_report': '0.5', 'asof': '2026-10-16',
                       'source': 'synthetic 1 HKD = 0.5 CNY'}
         result = load_model().calculate(data)
-        self.assertEqual(Decimal(result['market_cap_report']), Decimal('500'))
-        self.assertEqual(Decimal(result['precise_return_pct']), Decimal('10'))
-        self.assertEqual(Decimal(result['target_price']), Decimal('20'))
+        self.assertEqual(Decimal(result['market_cap_report']), Decimal(500))
+        self.assertEqual(Decimal(result['precise_return_pct']), Decimal(10))
+        self.assertEqual(Decimal(result['target_price']), Decimal(20))
 
     def test_cross_currency_without_direction_cannot_compute(self):
         data = fixture()
@@ -287,10 +287,10 @@ class TestOriginalDecision(unittest.TestCase):
         data['cash_base']['amount'] = '150'  # GG=7%, baseII=5%, adjustedII=7%.
         data['quality'].update(cyclicality='强周期', cycle_position='顶部')
         result = load_model().calculate(data)
-        self.assertEqual(Decimal(result['hurdle_pct']), Decimal('5'))
-        self.assertEqual(Decimal(result['adjusted_hurdle_pct']), Decimal('7'))
-        self.assertEqual(Decimal(result['target_price']), Decimal('14'))
-        self.assertEqual(Decimal(result['adjusted_target_price']), Decimal('10'))
+        self.assertEqual(Decimal(result['hurdle_pct']), Decimal(5))
+        self.assertEqual(Decimal(result['adjusted_hurdle_pct']), Decimal(7))
+        self.assertEqual(Decimal(result['target_price']), Decimal(14))
+        self.assertEqual(Decimal(result['adjusted_target_price']), Decimal(10))
         self.assertEqual(result['decision']['label'], '观察或等待')
 
     def test_unknown_cycle_position_is_not_implicitly_middle(self):
@@ -396,7 +396,7 @@ class TestNoSilentPolicyChanges(unittest.TestCase):
         data = fixture()
         data['cash_base']['amount'] = '99.9999'
         result = load_model().calculate(data)
-        self.assertLess(Decimal(result['precise_return_pct']), Decimal('5'))
+        self.assertLess(Decimal(result['precise_return_pct']), Decimal(5))
         self.assertEqual(result['decision']['label'], '不建仓')
         self.assertIn('未舍入', result['card']['verdict_sub'])
 
@@ -404,7 +404,7 @@ class TestNoSilentPolicyChanges(unittest.TestCase):
         data = fixture()
         data['cash_base']['amount'] = '-200'
         result = load_model().calculate(data)
-        self.assertLess(Decimal(result['precise_return_pct']), Decimal('0'))
+        self.assertLess(Decimal(result['precise_return_pct']), Decimal(0))
         self.assertIsNone(result['target_price'])
         self.assertIsNone(result['card']['v_ratio'])
 
@@ -430,7 +430,7 @@ class TestRequiredUnitsAndRoughOnly(unittest.TestCase):
         del data['cash_base']
         result = load_model().calculate(data)
         self.assertIsNone(result['target_price'])
-        self.assertEqual(Decimal(result['rough_target_price']), Decimal('10'))
+        self.assertEqual(Decimal(result['rough_target_price']), Decimal(10))
         self.assertEqual(result['decision']['color'], 'gray')
         self.assertIsNone(result['card']['v_ratio'])
         self.assertIn('粗算门槛参考价', result['card']['note'])

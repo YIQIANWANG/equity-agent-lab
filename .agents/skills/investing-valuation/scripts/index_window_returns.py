@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
 """指数跨窗口年化回报（体感校准 / ERP 讨论用）。
 baostock 月线 → 年末收盘 → 逐窗口年化：价格口径 + 含息近似（+2%/年股息）。
 用法: python3 index_window_returns.py   # 改顶部 CODES / WINDOWS 即用
 注意: 含息为粗算，引用时必须标注口径；行情截止日动态取今天。
 """
 from datetime import date
+
 import baostock as bs
 import pandas as pd
 

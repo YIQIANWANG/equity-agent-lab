@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Play, RefreshCw, Square } from 'lucide-react'
 import { api } from './api'
-import { useResource } from './Results'
+import { useResource } from './useResource'
 import type { MinuteStrategy } from './MinuteStrategies'
 
 type Stock = {symbol: string; groups?: string[]}

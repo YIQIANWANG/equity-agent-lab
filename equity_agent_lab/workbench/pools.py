@@ -1,14 +1,17 @@
 """Point-in-time research candidates and version-specific strategy observations."""
+from __future__ import annotations
+
 import re
 from datetime import datetime, time
-from typing import Literal, Optional
+from typing import Literal
 
 from pydantic import Field, StrictBool
 
 from ..backtest import parse_strategy
 from ..backtest.data import fingerprint
 from ..market import SHANGHAI, parse_symbol
-from . import pool_links, store as records
+from . import pool_links
+from . import store as records
 from .reports import check_research_text
 from .store import Conflict
 from .strategies import _public as public_strategy
@@ -18,12 +21,12 @@ from .theses import Input, Key, Note, _day, _local
 class Enter(Input):
     pool: Literal["research", "strategy"]
     symbol: str = Field(min_length=1, max_length=16)
-    strategy_id: Optional[Key] = None
-    reason: Optional[Note] = None
-    trigger: Optional[Note] = None
+    strategy_id: Key | None = None
+    reason: Note | None = None
+    trigger: Note | None = None
     invalid_if: Note
     source: str = Field(min_length=1, max_length=300)
-    previous_id: Optional[Key] = None
+    previous_id: Key | None = None
     authorized: StrictBool
 
 
@@ -158,7 +161,7 @@ def _append(store, kind, key, entry_id, body, build):
         if _checked(kind, row, key)["request_sha256"] != request:
             raise Conflict("本轮已有不同记录，请刷新后核对") from None
         created = False
-    return dict(created=created, item=_public(_current(store, entry_id)))
+    return {"created": created, "item": _public(_current(store, entry_id))}
 
 
 def _enter(store, body):
@@ -206,12 +209,12 @@ def pool_context(store, key):
 
 def register(app, store):
     @app.get("/api/pools")
-    def pools(as_of: Optional[str] = None):
+    def pools(as_of: str | None = None):
         now = _local(records.now())
         at = _cutoff(as_of, now)
         rows = [_public(item) for item in _snapshot(store, at).values()]
         rows.sort(key=lambda row: (row["entered_at"], row["version"], row["id"]), reverse=True)
-        return dict(now=now.isoformat(), as_of=at.isoformat(), items=rows)
+        return {"now": now.isoformat(), "as_of": at.isoformat(), "items": rows}
 
     @app.get("/api/pools/{key}")
     def detail(key: Key):
@@ -227,7 +230,7 @@ def register(app, store):
 
         def build(items, at):
             _require(items, key, active=True)
-            return dict(action=body.action, reason=body.reason)
+            return {"action": body.action, "reason": body.reason}
 
         return _append(store, "pool_closures", key, key, body, build)
 
@@ -250,7 +253,7 @@ def register(app, store):
             if (target["kind"], target["id"]) != (body.kind, body.id):
                 raise ValueError("关联目标编号不一致")
             check_research_text(target["label"])
-            return dict(entry_id=key, kind=body.kind, target_id=body.id,
-                        label=target["label"], synthetic=target["synthetic"])
+            return {"entry_id": key, "kind": body.kind, "target_id": body.id,
+                    "label": target["label"], "synthetic": target["synthetic"]}
 
         return _append(store, "pool_links", ref, key, body, build)

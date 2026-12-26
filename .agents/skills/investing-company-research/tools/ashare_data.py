@@ -29,7 +29,7 @@ def _curl(url):
         ["curl", "-s",
          "-H", "User-Agent: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)",
          url],
-        capture_output=True, timeout=_TIMEOUT,
+        check=False, capture_output=True, timeout=_TIMEOUT,
     )
     if result.returncode != 0 or not result.stdout.strip():
         raise ConnectionError("行情或财务查询失败")
@@ -46,6 +46,15 @@ def _curl_json(url, params=None):
         from urllib.parse import urlencode
         url = f"{url}?{urlencode(params)}"
     return json.loads(_curl(url))
+
+
+def _optional_json(url, params=None):
+    try:
+        payload = _curl_json(url, params)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        # These supplemental endpoints have a second host or a fallback query.
+        return {}
+    return payload if isinstance(payload, dict) else {}
 
 
 # ---------------------------------------------------------------------------
@@ -116,13 +125,12 @@ def _fetch_52w(code: str) -> tuple:
     secid = _em_secid(code)
     query = f"api/qt/stock/get?secid={secid}&fields=f174,f175&invt=2&fltt=2"
     for host in ("push2delay.eastmoney.com", "push2.eastmoney.com"):
-        try:
-            data = _curl_json(f"https://{host}/{query}").get("data") or {}
-            high, low = data.get("f174"), data.get("f175")
-            if high not in (None, "-") and low not in (None, "-"):
-                return high, low
-        except Exception:
+        data = _optional_json(f"https://{host}/{query}").get("data")
+        if not isinstance(data, dict):
             continue
+        high, low = data.get("f174"), data.get("f175")
+        if high not in (None, "-") and low not in (None, "-"):
+            return high, low
     return "-", "-"
 
 
@@ -218,8 +226,8 @@ def cmd_valuation(code: str):
         reported_cap = Decimal(market_cap_yi) * Decimal("1e8")
         diff = abs(calc_cap - reported_cap) / reported_cap * 100
         print(f"  市值验算:   ✅ 一致（推算法，偏差 {float(diff):.1f}%）")
-    except Exception:
-        pass
+    except (ArithmeticError, TypeError, ValueError):
+        return
 
 
 def cmd_financials(code: str):
@@ -245,21 +253,17 @@ def cmd_financials(code: str):
         "source": "HSF10",
         "client": "PC",
     }
-    reports = []
-    try:
-        data = _curl_json(fin_url, params)
-        reports = data.get("result", {}).get("data", [])
-    except Exception:
-        pass
 
+    def fetch_reports():
+        result = _optional_json(fin_url, params).get("result")
+        rows = result.get("data") if isinstance(result, dict) else None
+        return rows if isinstance(rows, list) and all(isinstance(row, dict) for row in rows) else []
+
+    reports = fetch_reports()
     # 如果年报筛选无结果，去掉年报限制
     if not reports:
         params["filter"] = f'(SECUCODE="{code_clean}.{market}")'
-        try:
-            data = _curl_json(fin_url, params)
-            reports = data.get("result", {}).get("data", [])
-        except Exception:
-            pass
+        reports = fetch_reports()
 
     print("=" * 60)
     print(f"核心财务数据: {name} ({code_clean})")

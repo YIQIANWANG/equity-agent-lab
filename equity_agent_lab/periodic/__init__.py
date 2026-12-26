@@ -6,7 +6,7 @@ from . import launchd
 from .history import compare_records, list_records, read_record
 from .runner import load_job, run_job
 
-__all__ = ["run_job", "schedule", "list_records", "read_record", "compare_records"]
+__all__ = ["compare_records", "list_records", "read_record", "run_job", "schedule"]
 
 
 def schedule(action, job, *, at=None, weekday=None, save=False):

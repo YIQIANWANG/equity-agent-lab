@@ -10,11 +10,11 @@ from ..market import SHANGHAI, parse_symbol
 from ..market.benchmark import BENCHMARKS
 from ..periodic.history import DAILY_FEEDS, _matches, _open_record, has_offline_inputs
 from ..providers import read_json
+from ..storage import RESULTS
 from . import lab, pool_links, strategies
 from .paper import _CLOSE
 from .reports import check_research_text
 from .theses import _day, _local
-
 
 _INVALID = (*pool_links._INVALID, RecursionError)
 
@@ -40,8 +40,8 @@ def _version(row):
 
 def _card(kind, key, updated, label, title, detail, pct=None):
     check_research_text(title, detail)
-    return dict(kind=kind, id=key, updated=updated.isoformat(timespec="microseconds"), label=label,
-                title=title, detail=detail, synthetic=False, return_pct=pct)
+    return {"kind": kind, "id": key, "updated": updated.isoformat(timespec="microseconds"), "label": label,
+            "title": title, "detail": detail, "synthetic": False, "return_pct": pct}
 
 
 def _interval(start, end, at):
@@ -144,7 +144,7 @@ def _experiment(view, row):
 def _paper(view, row):
     key, saved = row["id"], _local(row["updated"])
     symbol = parse_symbol(row["symbol"]).canonical
-    entry = dict(symbol=symbol, strategy=None)
+    entry = {"symbol": symbol, "strategy": None}
     pool_links._account(view, entry, key, row, view.at)
     title = f"{symbol} · {_version(row)}"
     if row["as_of"] is None:
@@ -178,7 +178,7 @@ def collect(view):
     paper = list(view.validated("paper", lambda r: _paper(view, r)))
     versions = list(view.validated("strategies", _strategy))
     try:
-        files = list(_matches(view.root / "results"))
+        files = list(_matches(view.root / RESULTS))
     except _INVALID:
         files = []
         warnings.append("无法读取本地成果目录")
@@ -202,8 +202,8 @@ def collect(view):
         for name in ("one-down", "three-down"):
             try:
                 key = strategy_key(name, 1)
-                definition = read_json(strategies._EXAMPLES / (name + ".json"))
-                versions.append(_strategy(dict(id=key, rev=1, definition=definition)))
+                definition = read_json(strategies.EXAMPLES / (name + ".json"))
+                versions.append(_strategy({"id": key, "rev": 1, "definition": definition}))
             except _INVALID:
                 warnings.append("示例策略不可用")
     latest = {}
@@ -213,5 +213,5 @@ def collect(view):
             latest[name] = spec
     for rows in (history, paper, other):
         rows.sort(key=lambda r: (r["updated"], r["id"]), reverse=True)
-    return dict(history=history, paper=paper, other=other, warnings=warnings,
-                strategies=[latest[name] for name in sorted(latest)], version_count=len(versions))
+    return {"history": history, "paper": paper, "other": other, "warnings": warnings,
+            "strategies": [latest[name] for name in sorted(latest)], "version_count": len(versions)}

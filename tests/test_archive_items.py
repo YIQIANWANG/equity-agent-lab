@@ -2,7 +2,15 @@
 from unittest.mock import patch
 
 from lab_case import ServiceCase
-from equity_agent_lab.workbench import archive_items, reports, theses, chains, events, pools
+
+from equity_agent_lab.workbench import (
+    archive_items,
+    chains,
+    events,
+    pools,
+    reports,
+    theses,
+)
 
 
 class CompanyArchiveTests(ServiceCase):
@@ -19,21 +27,21 @@ class CompanyArchiveTests(ServiceCase):
         stream.emit("delta", "主要判断尚待验证。")
         stream.emit("done", "已完成")
         stream.active = None
-        notice = dict(text="董事会决议原件第 1 页", date="2025-01-31", source="合成公告样本")
-        self.draft = dict(
-            title="公司研究", excerpt="以下是合成研究。主要判断尚待验证。",
-            symbol="600001.SH", hypothesis="收入结构待观察", invalid_if="主要客户流失",
-            support="需求增长", opposition="客户集中", review_on="2025-03-05",
-            event=notice, facts=[dict(notice, kind="originals", state="ok")],
-            chain=dict(upstream="原料", downstream="加工", mechanism="成本传导", uncertainty="采购周期未知"))
+        notice = {"text": "董事会决议原件第 1 页", "date": "2025-01-31", "source": "合成公告样本"}
+        self.draft = {
+            "title": "公司研究", "excerpt": "以下是合成研究。主要判断尚待验证。",
+            "symbol": "600001.SH", "hypothesis": "收入结构待观察", "invalid_if": "主要客户流失",
+            "support": "需求增长", "opposition": "客户集中", "review_on": "2025-03-05",
+            "event": notice, "facts": [dict(notice, kind="originals", state="ok")],
+            "chain": {"upstream": "原料", "downstream": "加工", "mechanism": "成本传导", "uncertainty": "采购周期未知"}}
 
     def save(self, selected, **edits):
         with self.store.atomic() as tx:
             return archive_items.save(tx, self.chat, self.key, "one", "a" * 64, self.draft, set(selected), edits)
 
     def test_all_selected_reuse_services_preserve_excerpt_and_label_unverified(self):
-        edits = dict(chain_side="downstream", excerpt="主要判断尚待验证。", title="合成报告",
-                     event_text="检查公告落实进度", chain_mechanism="价格传导未核实")
+        edits = {"chain_side": "downstream", "excerpt": "主要判断尚待验证。", "title": "合成报告",
+                 "event_text": "检查公告落实进度", "chain_mechanism": "价格传导未核实"}
         keys = self.save(archive_items.KINDS, **edits)
         self.assertEqual(set(keys), archive_items.KINDS)
         report = reports.get_report(self.store, keys["report"])

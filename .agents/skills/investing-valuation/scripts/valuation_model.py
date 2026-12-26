@@ -5,21 +5,25 @@ Amounts share report currency and unit. Percentage inputs are points (50=50%).
 No network data, inferred tax rate, or implicit FCF-to-AA substitution.
 """
 import argparse
-from decimal import Context, Decimal, InvalidOperation, localcontext
-from fractions import Fraction
 import json
-from pathlib import Path
 import re
 import sys
+from decimal import Context, Decimal, InvalidOperation, localcontext
+from fractions import Fraction
+from pathlib import Path
 
 HUNDRED = Fraction(100)
 
 
+class ValuationSchemaError(ValueError):
+    """A source figure or record cannot represent the required exact input."""
+
+
 def number(value, name):
     if isinstance(value, float):
-        raise ValueError(f'{name} 不接受已舍入的float；请传字符串、Decimal或整数；JSON须用parse_float=Decimal')
+        raise ValuationSchemaError(f'{name} 不接受已舍入的float；请传字符串、Decimal或整数；JSON须用parse_float=Decimal')
     if isinstance(value, bool) or not isinstance(value, (str, int, Decimal, Fraction)):
-        raise ValueError(f'{name} 需要明确有限数值')
+        raise ValuationSchemaError(f'{name} 需要明确有限数值')
     if isinstance(value, Fraction):
         return value
     try:
@@ -69,7 +73,7 @@ def shown(value, suffix=''):
 def evidence(record, fields, name, required=False):
     """Missing optional evidence stays unknown; supplied evidence must be text."""
     if not isinstance(record, dict):
-        raise ValueError(f'{name} 必须为记录对象')
+        raise ValuationSchemaError(f'{name} 必须为记录对象')
     for field in fields:
         if field not in record and not required:
             continue
@@ -81,12 +85,12 @@ def evidence(record, fields, name, required=False):
 def annual_records(rows, name):
     """Validate the full input set before sorting or selecting any window."""
     if not isinstance(rows, list):
-        raise ValueError(f'{name} 必须为逐年记录数组')
+        raise ValuationSchemaError(f'{name} 必须为逐年记录数组')
     seen = set()
     for row in rows:
         year = row.get('year') if isinstance(row, dict) else None
         if not isinstance(year, int) or isinstance(year, bool):
-            raise ValueError(f'{name}.year 必须为整数财年，不能为布尔值或隐式转换')
+            raise ValuationSchemaError(f'{name}.year 必须为整数财年，不能为布尔值或隐式转换')
         if year in seen:
             raise ValueError(f'{name} 年度重复：{year}')
         seen.add(year)

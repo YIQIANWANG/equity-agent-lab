@@ -7,6 +7,14 @@ from unittest.mock import patch
 
 from lab_case import ServiceCase
 from paper_fixture import paper_fixture
+from validation_fixture import (
+    SAMPLES,
+    experiment,
+    portfolio,
+    single,
+    validation_fixture,
+)
+
 from equity_agent_lab import market
 from equity_agent_lab.backtest import run_backtest
 from equity_agent_lab.backtest.data import fingerprint
@@ -17,15 +25,15 @@ from equity_agent_lab.periodic.runner import JobError
 from equity_agent_lab.providers import read_json, read_series
 from equity_agent_lab.research import screen
 from equity_agent_lab.storage import save, save_backtest, save_research
-from equity_agent_lab.workbench import dashboard, paper, store as records
+from equity_agent_lab.workbench import dashboard, paper
+from equity_agent_lab.workbench import store as records
 from equity_agent_lab.workbench.store import Store
-from validation_fixture import SAMPLES, experiment, portfolio, single, validation_fixture
 
 
 class DashboardResults(ServiceCase):
     def setUp(self):
         super().setUp()
-        self.results = self.root / "results"
+        self.results = self.root / "data/results"
         offline = validation_fixture()
         offline.__enter__()
         self.addCleanup(offline.__exit__, None, None, None)
@@ -54,7 +62,7 @@ class DashboardResults(ServiceCase):
         self.assertEqual(index["version_count"], 2)
         self.assertEqual(self.load(at=datetime(2000, 1, 1, tzinfo=timezone.utc))["strategies"], [])
         self.assertEqual(empty.all("strategies"), [])
-        self.assertFalse((empty.root / "results").exists())
+        self.assertFalse((empty.root / "data/results").exists())
         old = self.store.get("strategies", self.ids[0])["definition"]
         latest = self.post("strategies", **dict(old, version=2))
         self.post("strategies", **dict(old, name="sk-" + "private-fixture"))
@@ -91,17 +99,17 @@ class DashboardResults(ServiceCase):
             self.assertNotIn(text, str(index))
 
     def test_synthetic_provenance_covers_each_market_input(self):
-        for row in (dict(source="synthetic"), dict(synthetic=True),
-                    dict(method="daily-long-v1", source="demo"),
-                    dict(evidence={"600001.SH": dict(source="sample")}),
-                    dict(training=dict(benchmark_source="csindex", inputs={"600001.SH": dict(source="manual")})),
-                    dict(selection=dict(sources={"600001.SH": "synthetic"})),
-                    dict(evidence={"600001.SH": dict(source="tencent", report_source="synthetic")}),
-                    dict(training=dict(benchmark_source="synthetic")),
-                    dict(out_of_sample=dict(benchmark_source="csindex", inputs={"600001.SH": dict(source="synthetic")}))):
+        for row in ({"source": "synthetic"}, {"synthetic": True},
+                    {"method": "daily-long-v1", "source": "demo"},
+                    {"evidence": {"600001.SH": {"source": "sample"}}},
+                    {"training": {"benchmark_source": "csindex", "inputs": {"600001.SH": {"source": "manual"}}}},
+                    {"selection": {"sources": {"600001.SH": "synthetic"}}},
+                    {"evidence": {"600001.SH": {"source": "tencent", "report_source": "synthetic"}}},
+                    {"training": {"benchmark_source": "synthetic"}},
+                    {"out_of_sample": {"benchmark_source": "csindex", "inputs": {"600001.SH": {"source": "synthetic"}}}}):
             with self.subTest(row=row):
                 self.assertTrue(has_offline_inputs(row))
-        self.assertFalse(has_offline_inputs(dict(evidence={"600001.SH": dict(source="tencent", report_source="eastmoney")})))
+        self.assertFalse(has_offline_inputs({"evidence": {"600001.SH": {"source": "tencent", "report_source": "eastmoney"}}}))
 
     def test_only_recognized_daily_sources_reach_the_workbench_from_cli_summaries(self):
         with (SAMPLES / "synthetic.json").open() as stream:
@@ -116,7 +124,7 @@ class DashboardResults(ServiceCase):
                 status = self.api.get("/api/records/" + key).status_code
                 self.assertEqual(status, 200 if allowed else 400)
                 if not allowed:
-                    body = dict(title="历史引用", context=dict(kind="record", id=key))
+                    body = {"title": "历史引用", "context": {"kind": "record", "id": key}}
                     self.assertEqual(self.api.post("/api/sessions/preview", json=body).status_code, 400)
         self.assertEqual(self.api.get("/api/records").json()["total"], 2)
 
@@ -124,10 +132,10 @@ class DashboardResults(ServiceCase):
         live = self.post("validation", **single(), strategies=self.ids[1:], save=True)
         archived = run_job(SAMPLES / "jobs/holdout.json", directory=self.results)
         key = archived["run_sha256"]
-        self.store.put("charts", key, dict(traces=[], digest=fingerprint([key, []])))
-        marked = dict(lab={"preview": {"config": {"source": "sample"}}},
-                      paper={"source": "synthetic"}, pool_links={"synthetic": True},
-                      retrospectives={"performance": {"synthetic": True}})
+        self.store.put("charts", key, {"traces": [], "digest": fingerprint([key, []])})
+        marked = {"lab": {"preview": {"config": {"source": "sample"}}},
+                  "paper": {"source": "synthetic"}, "pool_links": {"synthetic": True},
+                  "retrospectives": {"performance": {"synthetic": True}}}
         for kind, row in marked.items():
             self.store.put(kind, key, row)
         before = self.store.path.read_bytes()
@@ -139,7 +147,7 @@ class DashboardResults(ServiceCase):
                      "validation/" + key, "retrospectives/" + key):
             self.assertEqual(self.api.get("/api/" + path).status_code, 400)
         for kind in ("record", "lab"):
-            query = dict(title="历史引用", context=dict(kind=kind, id=key))
+            query = {"title": "历史引用", "context": {"kind": kind, "id": key}}
             self.assertEqual(self.api.post("/api/sessions/preview", json=query).status_code, 400)
         self.assertEqual(self.api.get("/api/paper").json(), [])
         self.assertEqual(self.api.get("/api/lab").json(), [])

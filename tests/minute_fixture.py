@@ -23,11 +23,11 @@ def aggregate(frames, interval):
             bars = {}
             for symbol in symbols:
                 rows = [f["bars"][symbol] for f in chunk[index*interval:(index+1)*interval]]
-                bars[symbol] = dict(open=rows[0]["open"], close=rows[-1]["close"],
-                                    high=max(r["high"] for r in rows), low=min(r["low"] for r in rows),
-                                    volume_lots=sum(r["volume_lots"] for r in rows),
-                                    limit_up=rows[0]["limit_up"], limit_down=rows[0]["limit_down"])
-            output.append(dict(time=end.isoformat(), bars=bars))
+                bars[symbol] = {"open": rows[0]["open"], "close": rows[-1]["close"],
+                                "high": max(r["high"] for r in rows), "low": min(r["low"] for r in rows),
+                                "volume_lots": sum(r["volume_lots"] for r in rows),
+                                "limit_up": rows[0]["limit_up"], "limit_down": rows[0]["limit_down"]}
+            output.append({"time": end.isoformat(), "bars": bars})
     return output
 
 
@@ -42,8 +42,8 @@ def sample(symbols, intervals):
                 phase = int(market.parse_symbol(symbol).code) % 10
                 value = len(frames) / 28 + phase
                 a, b = (round(10 + phase + .36 * sin(x), 2) for x in (value, value + 1 / 28))
-                bars[symbol] = dict(open=a, close=b, high=max(a, b), low=min(a, b), volume_lots=1000,
-                                    limit_up=None, limit_down=None)
-            frames.append(dict(time=stamp.isoformat(), bars=bars))
+                bars[symbol] = {"open": a, "close": b, "high": max(a, b), "low": min(a, b), "volume_lots": 1000,
+                                "limit_up": None, "limit_down": None}
+            frames.append({"time": stamp.isoformat(), "bars": bars})
     return ({i: aggregate(frames, i) for i in set(intervals)},
             ["合成样本只演示流程，代码仅用于区分样本，不代表个股实际走势。"])

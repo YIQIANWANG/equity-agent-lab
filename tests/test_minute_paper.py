@@ -7,9 +7,11 @@ from optional_deps import workbench_imports
 
 with workbench_imports():
     import minute_fixture
+
     from equity_agent_lab import market
     from equity_agent_lab.backtest import intraday
-    from equity_agent_lab.workbench import minute_feed, minute_paper as paper, minute_strategies, watch
+    from equity_agent_lab.workbench import minute_feed, minute_strategies, watch
+    from equity_agent_lab.workbench import minute_paper as paper
     from equity_agent_lab.workbench.store import Conflict, Store
 
 
@@ -118,9 +120,9 @@ class MinutePaper(unittest.TestCase):
         row = self.create()
         key = row["id"]
         saved = paper.advance(self.store, key, clock(6, 11))
-        with patch.object(minute_feed, "load", return_value=({1: self.frames[240:]}, [])):
-            with self.assertRaisesRegex(ValueError, "完整"):
-                paper.advance(self.store, key, clock(8, 16))
+        with patch.object(minute_feed, "load", return_value=({1: self.frames[240:]}, [])), \
+                self.assertRaisesRegex(ValueError, "完整"):
+            paper.advance(self.store, key, clock(8, 16))
         self.frames[2]["bars"][self.symbols[0]]["volume_lots"] += 1
         with self.assertRaisesRegex(ValueError, "修订"):
             paper.advance(self.store, key, clock(7, 13))
@@ -131,7 +133,7 @@ class MinutePaper(unittest.TestCase):
         def stop_then_fetch(*args):
             paper.stop(self.store, row["id"], row["rev"], clock(6, 12))
             return self.frame_slice(*args)
-        with patch.object(minute_feed, "load", side_effect=stop_then_fetch):
-            with self.assertRaises(Conflict):
-                paper.advance(self.store, row["id"], clock(6, 10))
+        with patch.object(minute_feed, "load", side_effect=stop_then_fetch), \
+                self.assertRaises(Conflict):
+            paper.advance(self.store, row["id"], clock(6, 10))
         self.assertIsNotNone(self.store.get("minute_paper", row["id"])["stopped_at"])

@@ -132,7 +132,7 @@ def _route(path, *, initialize=False, configure=False):
 def _listeners():
     # No HTTP probe: an unrelated process must receive neither credentials nor requests.
     result = subprocess.run(["/usr/sbin/lsof", "-nP", "-t", "-iTCP:8765", "-sTCP:LISTEN"],
-                            stdin=subprocess.DEVNULL, capture_output=True, timeout=3, text=True)
+                            stdin=subprocess.DEVNULL, capture_output=True, check=False, timeout=3, text=True)
     pids = result.stdout.splitlines()
     if result.stderr or result.returncode != (0 if pids else 1) or not all(p.isdecimal() for p in pids):
         raise ValueError("无法验证端口归属")
@@ -176,9 +176,9 @@ class _Service:
         self.python = str(ROOT / ".venv/bin/python")
         self.args = [self.python, "-B", "-E", "-s", "-m", "equity_agent_lab.workbench.service", "_serve"]
         # A failed launch must not spin if a different process owns 8765.
-        self.payload = plistlib.dumps(dict(Label=label, Program=self.python, ProgramArguments=self.args,
-                                          WorkingDirectory=str(ROOT), RunAtLoad=True,
-                                          StandardOutPath="/dev/null", StandardErrorPath="/dev/null"))
+        self.payload = plistlib.dumps({"Label": label, "Program": self.python, "ProgramArguments": self.args,
+                                          "WorkingDirectory": str(ROOT), "RunAtLoad": True,
+                                          "StandardOutPath": "/dev/null", "StandardErrorPath": "/dev/null"})
 
     def inspect(self):
         local, login = _read(self.local), _read(self.login)
@@ -191,17 +191,17 @@ class _Service:
         if loaded:
             # The print format may change across macOS versions. Require an exact
             # path and command match before addressing a currently registered job.
-            paths = re.findall(r"^\s*path = (.+)$", job.stdout, re.M)
-            programs = re.findall(r"^\s*program = (.+)$", job.stdout, re.M)
-            args = re.findall(r"^\s*arguments = \{\n([^{}]*)^\s*\}", job.stdout, re.M)
-            pids = re.findall(r"^\s*pid = (\d+)$", job.stdout, re.M)
+            paths = re.findall(r"^\s*path = (.+)$", job.stdout, re.MULTILINE)
+            programs = re.findall(r"^\s*program = (.+)$", job.stdout, re.MULTILINE)
+            args = re.findall(r"^\s*arguments = \{\n([^{}]*)^\s*\}", job.stdout, re.MULTILINE)
+            pids = re.findall(r"^\s*pid = (\d+)$", job.stdout, re.MULTILINE)
             if (not local or len(paths) != 1 or paths[0] not in (str(self.local), str(self.login))
                     or programs != [self.python] or len(args) != 1
                     or [s.strip() for s in args[0].strip().splitlines()] != self.args
                     or len(pids) > 1 or (owners and owners != set(pids))):
                 raise Conflict("无法确认已加载服务的归属")
             state = "running" if owners else "starting" if pids else "stopped"
-        return dict(state=state, managed=loaded, autostart=login is not None, detail=_DETAIL[state])
+        return {"state": state, "managed": loaded, "autostart": login is not None, "detail": _DETAIL[state]}
 
     def prepare(self, state, *, configure=False):
         if (not Path(self.python).is_file() or not os.access(self.python, os.X_OK)
@@ -290,7 +290,7 @@ def service_status():
         return _Service().inspect()
     except (ValueError, OSError, subprocess.SubprocessError) as exc:
         state = "conflict" if isinstance(exc, Conflict) else "unavailable"
-        return dict(state=state, managed=False, autostart=None, detail=_DETAIL[state])
+        return {"state": state, "managed": False, "autostart": None, "detail": _DETAIL[state]}
 
 
 def control(action):

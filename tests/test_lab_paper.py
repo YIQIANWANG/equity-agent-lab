@@ -4,7 +4,7 @@ from paper_fixture import paper_fixture
 
 class PaperAPI(ServiceCase):
     def test_activation_and_replay(self):
-        data = dict(strategy_id=self.ids[-1], symbol="600001.SH")
+        data = {"strategy_id": self.ids[-1], "symbol": "600001.SH"}
         self.assertEqual(self.api.post("/api/paper", json=dict(data, start="2025-01-01")).status_code, 422)
         with paper_fixture():
             created = self.api.post("/api/paper", json=data).json()
@@ -25,6 +25,7 @@ class PaperAPI(ServiceCase):
     def test_concurrent_updates_have_one_publication(self):
         from concurrent.futures import ThreadPoolExecutor
         from threading import Barrier
+
         from equity_agent_lab import market
         from equity_agent_lab.workbench import paper
         from equity_agent_lab.workbench.store import Conflict

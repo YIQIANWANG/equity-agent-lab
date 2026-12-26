@@ -127,7 +127,7 @@ def _apply(chat, key, body, confirm):
             if "strategy_name" in body.edits:
                 spec["name"] = body.edits["strategy_name"]
             check_research_text(spec["name"])
-            saved = dict(strategy=strategies.create_strategy(tx,spec)["id"])
+            saved = {"strategy": strategies.create_strategy(tx,spec)["id"]}
             summary.append(f"策略 {spec['name']} v{spec['version']}。不保存计算结果或运行实验。")
         else:
             from . import archive_items
@@ -144,11 +144,11 @@ def _apply(chat, key, body, confirm):
         day = datetime.now(SHANGHAI).date().isoformat()
         approval = fingerprint([request, row["rev"], saved, summary, day])
         if not confirm:
-            return dict(approval=approval,summary=summary)
+            return {"approval": approval,"summary": summary}
         if approval != body.approval:
             raise Conflict("材料、授权或日期已变化，请重新预览")
-        return receipt(tx.put("archives",body.task_id,dict(session_id=key,request=request,
-                         saved=saved,approval=approval,symbol=draft.get("symbol") if not is_strategy else None)))
+        return receipt(tx.put("archives",body.task_id,{"session_id": key,"request": request,
+                         "saved": saved,"approval": approval,"symbol": draft.get("symbol") if not is_strategy else None}))
 
 
 def register(app,chat):

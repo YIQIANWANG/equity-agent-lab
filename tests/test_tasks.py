@@ -1,5 +1,9 @@
+import json
+
 from lab_case import ServiceCase
-from equity_agent_lab.workbench import tasks
+from test_facts import report
+
+from equity_agent_lab.workbench import runtime, tasks
 
 
 class PlannedTasks(ServiceCase):
@@ -37,7 +41,7 @@ class PlannedTasks(ServiceCase):
         for i, message in enumerate(past + live):
             with self.subTest(message=message):
                 quote = message in live
-                self.api.post(self.path+"/turns", json=dict(request_id=str(i), message=message)).raise_for_status()
+                self.api.post(self.path+"/turns", json={"request_id": str(i), "message": message}).raise_for_status()
                 self.api.get(self.path+"/events").raise_for_status()
                 self.assertEqual(scopes[-1], quote)
                 self.assertEqual(tasks.plan(message)["kind"], "quote" if quote else "question")
@@ -49,10 +53,10 @@ class PlannedTasks(ServiceCase):
             activity.append(1)
             emit.activity(model=True)
             emit.activity(tool=True)
-            emit("evidence",dict(symbol="600519.SH",rows=[{"state":"ok"}]))
+            emit("evidence",{"symbol": "600519.SH","rows": [{"state":"ok"}]})
             emit("delta","sensitive-fixture")
         self.app.state.chat.run=run
-        body=dict(message="帮我分析贵州茅台",request_id="same")
+        body={"message": "帮我分析贵州茅台","request_id": "same"}
         for _ in range(2):
             self.assertEqual(self.api.post(self.path+"/turns",json=body).status_code,200)
             self.api.get(self.path+"/events")
@@ -78,6 +82,74 @@ class PlannedTasks(ServiceCase):
         self.assertEqual(item["symbol"],"000001.SZ")
         self.assertFalse(self.store.all("jobs"))
 
+    def test_quote_completion_requires_matching_verified_snapshot(self):
+        source = report()
+        code = source["symbol"]
+        quote = source["sections"]["quote"]
+
+        async def run(message, resume, emit, approve):
+            self.assertTrue(emit.quote_only)
+            client = runtime._Client(None, "active", emit, None)
+            if target == "样股":
+                result = {"source": "cninfo", "candidates": [{"name": "样股公司", "symbol": code}] * count}
+                lookup = {"name": "mcp__equity-lab__stock_lookup", "callId": "l", "arguments": '{"name": "样股"}'}
+                reply = {"message": {"toolCallId": "l", "content": [{"type": "text", "text": json.dumps(result)}]}}
+                for kind, data in (("tool/call", lookup), ("tool/result", reply)):
+                    client.event({"sessionId": "active", "event": {"type": kind, "data": data}})
+            args = json.dumps({"scope": scope, "symbol": code})
+            call = {"name": "mcp__equity-lab__stock_research", "callId": "q", "arguments": args}
+            payload = json.dumps(dict(source, sections={"quote": section}))
+            reply = {"message": {"toolCallId": "q", "content": [{"type": "text", "text": payload}]}}
+            for kind, data in (("tool/call", call), ("tool/result", reply)):
+                client.event({"sessionId": "active", "event": {"type": kind, "data": data}})
+            emit("delta", "已获取行情")
+
+        self.app.state.chat.run = run
+        sid = self.api.post("/api/sessions", json={"title": "快照", "auto_dispatch": True}).json()["id"]
+        path = "/api/sessions/" + sid
+        for i, (target, scope, section, expected) in enumerate([
+            ("600519.SH", "quote", quote, False),
+            ("600001.SZ", "quote", quote, False),
+            ("贵州茅台", "quote", quote, False),
+            (code, "history", quote, False),
+            (code, "quote", {"status": "ok"}, False),
+            (code, "quote", dict(quote, price=0), False),
+            (code, "quote", dict(quote, status="unavailable"), False),
+            (code, "quote", dict(quote, symbol="600519.SH"), False),
+            (code, "quote", quote, True),
+            ("600001", "quote", dict(quote, status="partial"), True),
+            ("样本", "quote", quote, True),
+            ("它的", "quote", quote, True),
+            ("贵州茅台这只股票的", "quote", quote, False),
+            ("样本科技", "quote", quote, False),
+            ("科技样本", "quote", quote, False),
+            ("样股", "quote", dict(quote, name="样股公司"), False),
+            ("样股", "quote", dict(quote, name="样股公司"), True),
+        ]):
+            count = 1 if expected else 2
+            with self.subTest(i=i):
+                body = {"request_id": str(i), "message": "只查" + target + "行情"}
+                self.api.post(path + "/turns", json=body).raise_for_status()
+                self.api.get(path + "/events").raise_for_status()
+                item = self.api.get(path + "/task").json()["task"]
+                self.assertEqual((item["kind"], item["status"]), ("quote", "done"))
+                self.assertEqual(item["step"] == len(item["steps"]), expected)
+                if i == 0 or expected:
+                    self.assertEqual(item["symbol"], "600519.SH" if i == 0 else code)
+
+    def test_followup_quotes_inherit_only_verified_targets(self):
+        snapshot = {"symbol": "600001.SH", "quote_names": ["样本"], "rows": [{"state": "ok"}]}
+        for i, message in enumerate(("只看样本最新价，不要分析", "查样本的最新股价", "请问它现在多少钱", "它最新的股票报价是多少？",
+                                     "那它的最新价呢", "看看它的最新价", "只查它的报价，不要分析")):
+            state = tasks.Task(self.store, f"follow/{i}", "digest", message)
+            state.observe(message, snapshot)
+            state.update(status="done")
+            self.assertEqual((state.data["kind"], state.data["symbol"], state.data["step"]),
+                             ("quote", "600001.SH", 3), message)
+        state = tasks.Task(self.store, "follow/switch", "digest", "只查样本科技的价格行情")
+        state.observe("只查样本科技的价格行情", snapshot)
+        self.assertFalse(state.evidence)
+
     def test_per_turn_quote_limit_and_progress(self):
         self.start()
         calls = []
@@ -87,7 +159,7 @@ class PlannedTasks(ServiceCase):
             emit("delta","没有资料")
         self.app.state.chat.run=run
         for i,message in enumerate(["只看贵州茅台最新价，不要分析","分析贵州茅台"]):
-            self.api.post(self.path+"/turns",json=dict(request_id=str(i),message=message)).raise_for_status()
+            self.api.post(self.path+"/turns",json={"request_id": str(i),"message": message}).raise_for_status()
             self.api.get(self.path+"/events")
             item=self.api.get(self.path+"/task").json()["task"]
             self.assertLess(item["step"],len(item["steps"]))

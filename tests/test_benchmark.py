@@ -6,8 +6,7 @@ from unittest.mock import patch
 
 from equity_agent_lab.market import benchmark
 from equity_agent_lab.market.benchmark import BENCHMARKS, get_benchmark
-from equity_agent_lab.market.common import DataError, SHANGHAI
-
+from equity_agent_lab.market.common import SHANGHAI, DataError
 
 START, END = "2025-01-06", "2025-01-08"
 DAYS = {date(2025, 1, i) for i in (6, 7, 8)}

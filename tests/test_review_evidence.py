@@ -5,7 +5,12 @@ from itertools import permutations
 
 try:
     from equity_agent_lab.workbench.review_evidence import (
-        ROLES, checks, material, parse_opinion, parse_risk, prompt,
+        ROLES,
+        checks,
+        material,
+        parse_opinion,
+        parse_risk,
+        prompt,
     )
 except ModuleNotFoundError as exc:
     if exc.name not in ("fastapi", "pydantic"):
@@ -15,24 +20,24 @@ except ModuleNotFoundError as exc:
 
 class ReviewEvidence(unittest.TestCase):
     def setUp(self):
-        fact = dict(date="2025-01-21", text="新增客户", source="报告 Ａ  第三页")
-        self.thesis = dict(
-            title="客户分散", version=2, updated="2025-01-20T16:05:00+00:00",
-            hypothesis="收入结构可能改善", invalid_if="集中度上升",
-            support_gap="", opposition_gap="", origin={"label": "不在授权范围"},
-            support=[dict(fact, private="不在授权范围")],
-            opposition=[dict(fact, text="大客户占比反弹", source="报告 a 第三页"),
-                        dict(fact, text="回款期延长", source="财报附注")])
+        fact = {"date": "2025-01-21", "text": "新增客户", "source": "报告 Ａ  第三页"}
+        self.thesis = {
+            "title": "客户分散", "version": 2, "updated": "2025-01-20T16:05:00+00:00",
+            "hypothesis": "收入结构可能改善", "invalid_if": "集中度上升",
+            "support_gap": "", "opposition_gap": "", "origin": {"label": "不在授权范围"},
+            "support": [dict(fact, private="不在授权范围")],
+            "opposition": [dict(fact, text="大客户占比反弹", source="报告 a 第三页"),
+                        dict(fact, text="回款期延长", source="财报附注")]}
         self.packet = material(self.thesis)
-        self.opinion = dict(stance="support", reason="客户数量增加", refs=["E1"], gap="")
-        self.risk = dict(summary="证据尚不充分", conflicts=[], questions=["客户结构是否变化？"])
+        self.opinion = {"stance": "support", "reason": "客户数量增加", "refs": ["E1"], "gap": ""}
+        self.risk = {"summary": "证据尚不充分", "conflicts": [], "questions": ["客户结构是否变化？"]}
 
     def panel(self):
         rows = [
             self.opinion,
-            dict(stance="oppose", reason="新增不足以降低集中度", refs=["E1", "E2"], gap=""),
-            dict(stance="uncertain", reason="缺少可比对象", refs=[], gap="核对行业同业"),
-            dict(stance="uncertain", reason="收入构成不明确", refs=["E2"], gap="核对客户收入占比"),
+            {"stance": "oppose", "reason": "新增不足以降低集中度", "refs": ["E1", "E2"], "gap": ""},
+            {"stance": "uncertain", "reason": "缺少可比对象", "refs": [], "gap": "核对行业同业"},
+            {"stance": "uncertain", "reason": "收入构成不明确", "refs": ["E2"], "gap": "核对客户收入占比"},
         ]
         return [parse_opinion(role, json.dumps(row), self.packet) for role, row in zip(ROLES, rows)]
 
@@ -57,11 +62,11 @@ class ReviewEvidence(unittest.TestCase):
 
     def test_material_uses_shanghai_day_of_the_version_and_rejects_empty_or_sensitive_input(self):
         self.assertEqual(self.packet["evidence"][0]["date"], "2025-01-21")
-        for changes in (dict(updated="2025-01-20T15:59:59+00:00"),
-                        dict(support=[], opposition=[]), dict(title="密码：private-fixture"),
-                        dict(opposition_gap="Bearer private-fixture"), dict(support_note="密码：private-fixture"),
-                        dict(context=[dict(self.thesis["support"][0], date="2025-01-22")]),
-                        dict(opposition=[dict(self.thesis["opposition"][0], source="close=32")])):
+        for changes in ({"updated": "2025-01-20T15:59:59+00:00"},
+                        {"support": [], "opposition": []}, {"title": "密码：private-fixture"},
+                        {"opposition_gap": "Bearer private-fixture"}, {"support_note": "密码：private-fixture"},
+                        {"context": [dict(self.thesis["support"][0], date="2025-01-22")]},
+                        {"opposition": [dict(self.thesis["opposition"][0], source="close=32")]}):
             with self.subTest(changes=changes), self.assertRaises(ValueError):
                 material(dict(self.thesis, **changes))
 
@@ -83,7 +88,7 @@ class ReviewEvidence(unittest.TestCase):
         text = prompt("risk", self.packet, rows, findings)
         self.assertEqual(text.splitlines()[0], "投研评审：risk")
         self.assertEqual(json.loads(text.splitlines()[-1]),
-                         dict(material=self.packet, opinions=rows, checks=findings))
+                         {"material": self.packet, "opinions": rows, "checks": findings})
         for incomplete in ([], rows[:3], rows[:3] + [rows[0]]):
             with self.assertRaises(ValueError):
                 prompt("risk", self.packet, incomplete, findings)
@@ -97,12 +102,12 @@ class ReviewEvidence(unittest.TestCase):
         self.assertEqual(parse_opinion("industry", json.dumps(good), self.packet), dict(good, role="industry"))
         with self.assertRaises(ValueError):
             parse_opinion("risk", json.dumps(good), self.packet)
-        for change in (dict(refs=[]), dict(refs=["E1", "E1"]), dict(refs=["E2", "E4"]),
-                       dict(refs=[" E1"]), dict(refs=[1]), dict(refs="E1"), dict(stance="bull"),
-                       dict(stance="uncertain"), dict(stance="uncertain", gap=" "),
-                       dict(reason="据 E2 判断"), dict(gap="缺少Ｅ９的定位"), dict(reason="参考 e9"),
-                       dict(reason="参考 E 99"), dict(reason=""),
-                       dict(reason="长" * 501), dict(gap="长" * 301), dict(role="finance")):
+        for change in ({"refs": []}, {"refs": ["E1", "E1"]}, {"refs": ["E2", "E4"]},
+                       {"refs": [" E1"]}, {"refs": [1]}, {"refs": "E1"}, {"stance": "bull"},
+                       {"stance": "uncertain"}, {"stance": "uncertain", "gap": " "},
+                       {"reason": "据 E2 判断"}, {"gap": "缺少Ｅ９的定位"}, {"reason": "参考 e9"},
+                       {"reason": "参考 E 99"}, {"reason": ""},
+                       {"reason": "长" * 501}, {"gap": "长" * 301}, {"role": "finance"}):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 parse_opinion("bull", json.dumps(dict(self.opinion, **change)), self.packet)
 
@@ -120,10 +125,10 @@ class ReviewEvidence(unittest.TestCase):
 
     def test_risk_cannot_replace_checks_or_invent_citations(self):
         self.assertEqual(parse_risk(json.dumps(self.risk), self.packet), self.risk)
-        for change in (dict(summary=" "), dict(summary="冲突见E4"), dict(conflicts="无"),
-                       dict(conflicts=["close=32"]), dict(questions=["Bearer private-fixture"]),
-                       dict(questions=["2025-01-20,10.35", "2025-01-21,10.56"]),
-                       dict(questions=["问题"] * 9), dict(checks={}), dict(duplicates=[])):
+        for change in ({"summary": " "}, {"summary": "冲突见E4"}, {"conflicts": "无"},
+                       {"conflicts": ["close=32"]}, {"questions": ["Bearer private-fixture"]},
+                       {"questions": ["2025-01-20,10.35", "2025-01-21,10.56"]},
+                       {"questions": ["问题"] * 9}, {"checks": {}}, {"duplicates": []}):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 parse_risk(json.dumps(dict(self.risk, **change)), self.packet)
         with self.assertRaises(ValueError):
@@ -133,7 +138,7 @@ class ReviewEvidence(unittest.TestCase):
         rows = self.panel()
         result = checks(self.packet, rows)
         self.assertEqual(result["duplicates"], [
-            dict(source="报告 Ａ  第三页", refs=["E1", "E2"], roles=["bull", "bear", "finance"])])
+            {"source": "报告 Ａ  第三页", "refs": ["E1", "E2"], "roles": ["bull", "bear", "finance"]}])
         self.assertIn("多头支持假设，空头反对假设", result["conflicts"])
         self.assertTrue(any("E1" in s and "相反" in s for s in result["conflicts"]))
         self.assertTrue(any("核对行业同业" in s for s in result["gaps"]))
@@ -146,7 +151,7 @@ class ReviewEvidence(unittest.TestCase):
         rows = [parse_opinion(role, json.dumps(self.opinion), packet) for role in ROLES]
         result = checks(packet, rows)
         self.assertEqual(result["duplicates"], [
-            dict(source=packet["evidence"][0]["source"], refs=["E1"], roles=list(ROLES))])
+            {"source": packet["evidence"][0]["source"], "refs": ["E1"], "roles": list(ROLES)}])
         self.assertFalse(result["conflicts"])
         self.assertTrue(any("待找反例" in gap for gap in result["gaps"]))
 

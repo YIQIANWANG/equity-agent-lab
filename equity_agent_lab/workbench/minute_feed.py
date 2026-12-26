@@ -37,7 +37,7 @@ def _references(symbol, days, prior, now):
     limits = {}
     for day in sorted(days):
         up, down = price_limits(code, day, Decimal(str(rows[previous]["close"])))
-        limits[day.isoformat()] = dict(limit_up=float(up), limit_down=float(down))
+        limits[day.isoformat()] = {"limit_up": float(up), "limit_down": float(down)}
         previous = day
     return limits, rows
 
@@ -57,7 +57,7 @@ def load(symbols, days, intervals, now):
         stamps = [t.isoformat() for d in sorted(days) for t in bar_ends(d, interval) if t <= now]
         if not stamps or len(stamps) > 640:
             raise ValueError(f"{interval} 分钟行情只覆盖近期 640 条，请缩短区间或等待收盘")
-        batches[interval] = [dict(time=t, bars={}) for t in stamps]
+        batches[interval] = [{"time": t, "bars": {}} for t in stamps]
 
     def read(symbol):
         limits, daily = _references(symbol, days, max(before), now)

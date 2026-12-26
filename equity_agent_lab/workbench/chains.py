@@ -1,9 +1,11 @@
 """Versioned industry maps. Traverse documented links, never infer new ones."""
+from __future__ import annotations
+
 import re
 import unicodedata
 from collections import defaultdict, deque
 from datetime import date, datetime
-from typing import Literal, Optional
+from typing import Literal
 
 from fastapi import Query
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
@@ -37,12 +39,12 @@ class Relation(Input):
     date: Day
     confidence: Literal["supported", "inferred", "unverified"]
     uncertainty: str = Field(min_length=1, max_length=300)
-    thesis_id: Optional[Key] = None
+    thesis_id: Key | None = None
 
 
 class Chain(Input):
     request_id: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,80}$")
-    previous_id: Optional[Key] = None
+    previous_id: Key | None = None
     title: str = Field(min_length=1, max_length=80)
     scope: str = Field(min_length=1, max_length=300)
     relations: list[Relation] = Field(min_length=1, max_length=32)
@@ -54,7 +56,7 @@ def _name(text):
 
 
 def _ticker(text):
-    if re.fullmatch(r"(?:sh|sz)?[0-9]{6}(?:\.(?:sh|sz))?", text, re.I):
+    if re.fullmatch(r"(?:sh|sz)?[0-9]{6}(?:\.(?:sh|sz))?", text, re.IGNORECASE):
         return parse_symbol(text).canonical
     return ""
 
@@ -205,7 +207,7 @@ def _paths(items, company):
                 break
             # Display every path in supply order, including upstream searches.
             route = [index, *steps] if direction == "upstream" else [*steps, index]
-            paths.append(dict(chain_id=node[0], direction=direction, steps=route))
+            paths.append({"chain_id": node[0], "direction": direction, "steps": route})
             queue.append((neighbor, direction, seen | {neighbor}, route))
     return paths, truncated
 
@@ -216,14 +218,14 @@ def register(app, store):
         at = _local(records.now())
         options = [{k: r[k] for k in ("id", "title", "version")}
                    for r in visible_theses(store, at, at.date())]
-        return dict(today=at.date().isoformat(), items=_versions(store, at), theses=options)
+        return {"today": at.date().isoformat(), "items": _versions(store, at), "theses": options}
 
     @app.post("/api/chains")
     def save(body: Chain):
         return _save(store, body)
 
     @app.get("/api/chains/paths")
-    def paths(company: str = Query(min_length=1, max_length=60), version_id: Optional[Key] = None):
+    def paths(company: str = Query(min_length=1, max_length=60), version_id: Key | None = None):
         at = _local(records.now())
         if version_id is not None:
             items = [get_chain(store, version_id, at)]
@@ -233,4 +235,4 @@ def register(app, store):
                 latest.setdefault(item["series_id"], item)
             items = latest.values()
         matches, truncated = _paths(items, company.strip())
-        return dict(company=company.strip(), paths=matches, truncated=truncated)
+        return {"company": company.strip(), "paths": matches, "truncated": truncated}

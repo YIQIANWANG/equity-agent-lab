@@ -10,7 +10,6 @@ from unittest.mock import AsyncMock, patch
 from equity_agent_lab.workbench.runtime import run
 from equity_agent_lab.workbench.runtime_pool import RuntimePool
 
-
 STUB = r'''
 import json, os, sys, time
 from pathlib import Path
@@ -82,9 +81,9 @@ class PooledRuntimeTests(unittest.IsolatedAsyncioTestCase):
         stub = self.home / "dsh"
         stub.write_text("#!" + sys.executable + " -B\n" + STUB)
         stub.chmod(0o700)
-        env = patch.dict(os.environ, dict(EAL_DSH_ENABLED="1", EAL_DSH_HOME=str(self.home),
-                         EAL_DSH_PROVIDER="test-provider", EAL_DSH_MODEL="test-model",
-                         EAL_DSH_BIN=str(stub), TMPDIR=str(self.home)), clear=True)
+        env = patch.dict(os.environ, {"EAL_DSH_ENABLED": "1", "EAL_DSH_HOME": str(self.home),
+                         "EAL_DSH_PROVIDER": "test-provider", "EAL_DSH_MODEL": "test-model",
+                         "EAL_DSH_BIN": str(stub), "TMPDIR": str(self.home)}, clear=True)
         env.start()
         self.addCleanup(env.stop)
         self.pool = RuntimePool(limit=2)

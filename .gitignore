@@ -15,8 +15,10 @@ node_modules/
 # All project scratch files live in the repository-root tmp/ directory.
 /tmp/
 
-# Local research deliverables and private runtime state
+# Local research deliverables, private runtime state and legacy backups
 /results/
+/strategies/
+/strategy-references/
 /data/
 /logs/
 *.log

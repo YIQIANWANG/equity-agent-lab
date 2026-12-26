@@ -4,7 +4,7 @@ from datetime import date, datetime
 from unittest.mock import patch
 
 from equity_agent_lab.market import minutes
-from equity_agent_lab.market.common import DataError, SHANGHAI
+from equity_agent_lab.market.common import SHANGHAI, DataError
 
 
 class MinuteSourceTests(unittest.TestCase):

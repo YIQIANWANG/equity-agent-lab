@@ -13,6 +13,7 @@ from uuid import uuid4
 
 from lab_case import TestClient, create_app
 from review_fixture import review_reply
+
 from equity_agent_lab.workbench import context, runtime
 from equity_agent_lab.workbench.store import Store
 
@@ -24,9 +25,9 @@ class Reviews(unittest.TestCase):
         self.root = Path(stack.enter_context(tempfile.TemporaryDirectory()))
         self.store = Store(self.root)
         (self.root / "data/models.json").write_text(json.dumps([
-            dict(provider="fixture", model="offline", input_rate=1, output_rate=2)]))
+            {"provider": "fixture", "model": "offline", "input_rate": 1, "output_rate": 2}]))
         (self.root / "data/desktop-gpt.json").write_text(json.dumps(
-            dict(id="gpt-fixture", contextWindow=4096, maxTokens=512)))
+            {"id": "gpt-fixture", "contextWindow": 4096, "maxTokens": 512}))
         self.clock = stack.enter_context(patch("equity_agent_lab.workbench.store.now",
                                                return_value="2025-01-20T02:00:00+00:00"))
         self.calls = []
@@ -39,14 +40,14 @@ class Reviews(unittest.TestCase):
         self.gpt, self.route = [m["id"] for m in self.get("models")["models"]]
         watch = self.post("watch", symbol="600001.SH", reason="来源不应发给模型",
                           metrics=["price"], invalid_if="旧条件")
-        self.thesis = dict(request_id=str(uuid4()), title="客户结构", hypothesis="新客户有利于分散收入",
-                           invalid_if="集中度不降反升", review_on="2025-02-10",
-                           origin=dict(kind="watch", id=watch["id"], version=watch["rev"]),
-                           support=[dict(text="新增合同", source="公告 A", date="2025-01-15")],
-                           opposition=[], opposition_gap="缺少同期基数", authorized=True)
+        self.thesis = {"request_id": str(uuid4()), "title": "客户结构", "hypothesis": "新客户有利于分散收入",
+                       "invalid_if": "集中度不降反升", "review_on": "2025-02-10",
+                       "origin": {"kind": "watch", "id": watch["id"], "version": watch["rev"]},
+                       "support": [{"text": "新增合同", "source": "公告 A", "date": "2025-01-15"}],
+                       "opposition": [], "opposition_gap": "缺少同期基数", "authorized": True}
         self.version = self.post("theses", **self.thesis)
-        self.start = dict(request_id=str(uuid4()), thesis_id=self.version["id"], model_id=self.route,
-                          authorized=True)
+        self.start = {"request_id": str(uuid4()), "thesis_id": self.version["id"], "model_id": self.route,
+                      "authorized": True}
 
     def connect(self):
         self.app = create_app(self.root)
@@ -71,7 +72,7 @@ class Reviews(unittest.TestCase):
         role = prompt.splitlines()[0].split("：")[1]
         self.calls.append((role, prompt, resume, options, await approve("anything")))
         emit("session", "private-resume")
-        emit("usage", dict(input_tokens=100, output_tokens=50))
+        emit("usage", {"input_tokens": 100, "output_tokens": 50})
         if role == self.pause:
             self.waiting.set()
             await asyncio.sleep(30)
@@ -131,7 +132,7 @@ class Reviews(unittest.TestCase):
         revision = self.post("theses", **dict(self.thesis, previous_id=self.version["id"],
                                               request_id=str(uuid4()), hypothesis="已改为比较两期收入"))
         target = "research/thesis/" + revision["id"] + "/delete"
-        body = dict(confirmed=True, updated=revision["updated"])
+        body = {"confirmed": True, "updated": revision["updated"]}
         self.post(target, 409, **body)
         self.post(path + "/cancel")
         self.post(target, **body)
@@ -169,9 +170,9 @@ class Reviews(unittest.TestCase):
     def test_authority_empty_and_invalid_inputs_never_run(self):
         result = self.api.post("/api/reviews", json=self.start, headers={"X-Lab-Token": "other"})
         self.assertEqual(result.status_code, 403)
-        for status, fields in [(400, dict(authorized=False)), (422, dict(authorized=1)),
-                               (409, dict(model_id="0" * 32)), (422, dict(role="bull")),
-                               (422, dict(prompt="other")), (422, dict(started_at="2000-01-01"))]:
+        for status, fields in [(400, {"authorized": False}), (422, {"authorized": 1}),
+                               (409, {"model_id": "0" * 32}), (422, {"role": "bull"}),
+                               (422, {"prompt": "other"}), (422, {"started_at": "2000-01-01"})]:
             self.post("reviews", status, **{**self.start, **fields})
         empty = self.post("theses", **dict(self.thesis, request_id=str(uuid4()), support=[], support_gap="未知"))
         self.post("reviews", 400, **dict(self.start, thesis_id=empty["id"]))
@@ -193,7 +194,7 @@ class Reviews(unittest.TestCase):
                 self.assertEqual(len(self.calls), expected)
                 self.post(path + "/confirm", 409, decision="retain", note="无法确认",
                           digest=item["digest"], authorized=True)
-                self.post("sessions", 409, title="不可讨论", context=dict(kind="review", id=item["id"]))
+                self.post("sessions", 409, title="不可讨论", context={"kind": "review", "id": item["id"]})
                 private = str(self.store.all("reviews")) + str(self.store.all("usage"))
                 for forbidden in ["private-response", "存量风险", "private-resume"]:
                     self.assertNotIn(forbidden, private)
@@ -242,13 +243,13 @@ class Reviews(unittest.TestCase):
     def test_decision_is_bound_to_complete_result_and_context_survives_restart(self):
         path = self.launch()
         ready = self.wait(path)
-        ref = dict(kind="review", id=ready["id"])
+        ref = {"kind": "review", "id": ready["id"]}
         self.post("sessions", 409, title="待确认", context=ref)
         decide = path + "/confirm"
-        body = dict(decision="defer", note="缺少同业数据", digest=ready["digest"], authorized=True)
-        for status, fields in [(400, dict(authorized=False)), (409, dict(digest="0" * 64)),
-                               (400, dict(note="密码：private-fixture")), (422, dict(result={})),
-                               (422, dict(decision="buy")), (422, dict(note=" "))]:
+        body = {"decision": "defer", "note": "缺少同业数据", "digest": ready["digest"], "authorized": True}
+        for status, fields in [(400, {"authorized": False}), (409, {"digest": "0" * 64}),
+                               (400, {"note": "密码：private-fixture"}), (422, {"result": {}}),
+                               (422, {"decision": "buy"}), (422, {"note": " "})]:
             self.post(decide, status, **{**body, **fields})
         saved = self.post(decide, **body)
         self.assertEqual(saved["status"], "confirmed")

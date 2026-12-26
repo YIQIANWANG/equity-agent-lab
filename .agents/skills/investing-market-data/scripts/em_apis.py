@@ -7,7 +7,11 @@
 （勿用 "gssz"+代码 之类前缀自行拼接，会静默返回 0 条）；区间翻页用
 cninfo_announcements_paged()（pageSize=30 + 按 adjunctUrl 去重）。
 """
-import json, re, html, urllib.parse, urllib.request
+import html
+import json
+import re
+import urllib.parse
+import urllib.request
 
 UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36")
@@ -27,7 +31,7 @@ def em_search(keyword, page=1, size=15):
     req = urllib.request.Request(url, headers={"User-Agent": UA,
                                                "Referer": "https://so.eastmoney.com/"})
     raw = urllib.request.urlopen(req, timeout=20).read().decode("utf-8", "ignore")
-    m = re.search(r"cb\((.*)\)\s*$", raw, re.S)          # jsonp 返回形如 cb({...})
+    m = re.search(r"cb\((.*)\)\s*$", raw, re.DOTALL)          # jsonp 返回形如 cb({...})
     data = json.loads(m.group(1)) if m else json.loads(raw)
     out = []
     for a in data.get("result", {}).get("cmsArticleWebOld", []):
@@ -44,9 +48,9 @@ def fetch_eastmoney_article(url):
     req = urllib.request.Request(url, headers={"User-Agent": UA,
                                                "Referer": "https://so.eastmoney.com/"})
     raw = urllib.request.urlopen(req, timeout=25).read().decode("utf-8", "ignore")
-    m = re.search(r'var articlecontent\s*=\s*"(.*?)";?\s*</script>', raw, re.S)
+    m = re.search(r'var articlecontent\s*=\s*"(.*?)";?\s*</script>', raw, re.DOTALL)
     if not m:
-        m = re.search(r'var articlecontent\s*=\s*"(.*?)"', raw, re.S)
+        m = re.search(r'var articlecontent\s*=\s*"(.*?)"', raw, re.DOTALL)
     if m:
         content = m.group(1).encode("utf-8").decode("unicode_escape", "ignore")
         content = re.sub(r"<[^>]+>", "", content)
@@ -92,8 +96,10 @@ def download_cninfo_pdf(url, out_path):
     """巨潮公告/年报 PDF 直链下载：https://static.cninfo.com.cn/finalpage/YYYY-MM-DD/<id>.PDF
     用搜索引擎 site:static.cninfo.com.cn 找直链。"""
     req = urllib.request.Request(url, headers={"User-Agent": UA})
-    raw = urllib.request.urlopen(req, timeout=60).read()
-    open(out_path, "wb").write(raw)
+    with urllib.request.urlopen(req, timeout=60) as response:
+        raw = response.read()
+    with open(out_path, "wb") as destination:
+        destination.write(raw)
     return out_path
 
 

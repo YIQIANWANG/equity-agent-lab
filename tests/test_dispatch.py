@@ -5,6 +5,7 @@ import time
 from unittest.mock import patch
 
 from lab_case import ServiceCase
+
 from equity_agent_lab.workbench import dispatch, experiments, runtime, tasks
 
 
@@ -35,7 +36,7 @@ class DispatchTests(ServiceCase):
         elif name == "risk-review":
             emit.activity(tool=True)
             emit("tool", "records")
-            emit("evidence", dict(symbol="600519.SH", rows=[dict(state="ok", text="核对日期")]))
+            emit("evidence", {"symbol": "600519.SH", "rows": [{"state": "ok", "text": "核对日期"}]})
             emit("delta", "内部反证" + "A" * 2000)
         else:
             emit("delta", "最终答复")
@@ -80,7 +81,7 @@ class DispatchTests(ServiceCase):
             with self.subTest(name=name):
                 self.create(agent_id=name)
                 self.assertEqual(self.store.get("sessions", self.key)["agent_id"], dispatch.ROOT)
-                body = dict(message="请核对资料", preferred_agent=name)
+                body = {"message": "请核对资料", "preferred_agent": name}
                 plan = self.api.post("/api/tasks/preview", json=body).json()
                 self.assertEqual(plan["dispatch"][0]["id"], name)
                 self.names = [name]
@@ -125,11 +126,11 @@ class DispatchTests(ServiceCase):
                                      list(dispatch.roster())[:4], [{"id": "risk-review"}]]):
             self.names = invalid
             output, task = self.run_turn("对比最近两年的财报表现", str(i))
-            self.assertEqual(task["dispatch"], [dict(id="financial-analysis", label="财务分析")])
+            self.assertEqual(task["dispatch"], [{"id": "financial-analysis", "label": "财务分析"}])
             self.assertIn("本地规则匹配", str(output))
         self.assertEqual(self.post("再查", preferred_agent="unknown").status_code, 400)
-        self.assertEqual(self.api.post("/api/tasks/preview", json=dict(
-            message="再查", preferred_agent="unknown")).status_code, 400)
+        self.assertEqual(self.api.post("/api/tasks/preview", json={
+            "message": "再查", "preferred_agent": "unknown"}).status_code, 400)
 
     def test_mandatory_scopes_and_old_manual_bindings(self):
         _, item = self.run_turn("只看贵州茅台现价，不要分析")
@@ -201,15 +202,15 @@ class DispatchTests(ServiceCase):
         calls = []
         async def sdk(prompt, resume, emit, approve, **options):
             calls.append(options)
-            emit("usage", dict(input_tokens=1, output_tokens=1))
+            emit("usage", {"input_tokens": 1, "output_tokens": 1})
             await self.runner(prompt, resume, emit, approve)
-            counts = dict(input_tokens=10, output_tokens=2, cache_read_tokens=3,
-                          cache_write_tokens=2, uncached_input_tokens=5)
+            counts = {"input_tokens": 10, "output_tokens": 2, "cache_read_tokens": 3,
+                      "cache_write_tokens": 2, "uncached_input_tokens": 5}
             emit("usage", dict(counts, attempts=[dict(counts, status="done", step=1, retry=0)]))
 
         self.chat.run = None
         (self.root / "data/desktop-gpt.json").write_text(json.dumps(
-            dict(id="gpt-fixture", contextWindow=8192, maxTokens=1024)))
+            {"id": "gpt-fixture", "contextWindow": 8192, "maxTokens": 1024}))
         from equity_agent_lab.workbench.models import Catalog
         self.chat.catalog = Catalog(self.store)
         self.create()
@@ -283,8 +284,8 @@ class DispatchTests(ServiceCase):
             for kind, value in [("user", f"第{turn}问" + "甲" * 3000), ("delta", "中间数据"),
                                 ("tool", "内部调用"), ("evidence", "内部证据"),
                                 ("delta", "乙" * 4000 + "更正"), ("done", "成功")]:
-                events.append(dict(turn=str(turn), type=kind, text=value))
-        events.extend([dict(turn="failed", type=t, text="失败消息") for t in ["user", "delta", "error"]])
+                events.append({"turn": str(turn), "type": kind, "text": value})
+        events.extend([{"turn": "failed", "type": t, "text": "失败消息"} for t in ["user", "delta", "error"]])
         context = dispatch.recent(events)
         self.assertEqual([item["question"].split("问")[0] for item in context], ["第0", "第16", "第17", "第18", "第19"])
         self.assertLess(len(json.dumps(context, ensure_ascii=False)), 3100)
@@ -306,7 +307,7 @@ class DispatchTests(ServiceCase):
                                          "不要调用工具，解读我的跟踪计划", "不要使用工具，预览策略，连续下跌三天买入",
                                          "不调用任何工具，只查600519现价", "请勿联网，分析贵州茅台",
                                          "请勿调用任何工具，对比行业", "请别再使用外部工具，解释策略"]):
-            plan = self.api.post("/api/tasks/preview", json=dict(message=message)).json()
+            plan = self.api.post("/api/tasks/preview", json={"message": message}).json()
             self.assertEqual((plan["kind"], plan["tool_limit"]), ("question", 0))
             _, task = self.run_turn(message, str(index))
             self.assertEqual((task["kind"], task["tool_limit"], task["model_calls"]), ("question", 0, 1))

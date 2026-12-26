@@ -129,9 +129,9 @@ def industry_review(code, group, reviews, disclosures):
         gaps.append("缺少可比的同业指标。")
     if len(peers) == 1:
         counter.append("仅一只对照股票，个体差异可能主导比较。")
-    if "profit_yoy_pct" in comparisons and "revenue_yoy_pct" in comparisons:
-        if comparisons["profit_yoy_pct"]["spread_pp"] * comparisons["revenue_yoy_pct"]["spread_pp"] < 0:
-            counter.append("营收与归母净利润增速相对同业中位数的方向相反。")
+    if ("profit_yoy_pct" in comparisons and "revenue_yoy_pct" in comparisons
+            and comparisons["profit_yoy_pct"]["spread_pp"] * comparisons["revenue_yoy_pct"]["spread_pp"] < 0):
+        counter.append("营收与归母净利润增速相对同业中位数的方向相反。")
     return {
         "name": group["name"], "scope": group["scope"], "source": group["source"],
         "company_type": group["company_type"], "peers": peers, "comparisons": comparisons,

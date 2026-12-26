@@ -1,16 +1,16 @@
 """No real launchctl, listeners, model, user profile, or network in these tests."""
 import fcntl
 import io
-from importlib import import_module
 import json
 import os
-from pathlib import Path
 import plistlib
 import subprocess
 import sys
 import tempfile
 import unittest
 from contextlib import redirect_stdout
+from importlib import import_module
+from pathlib import Path
 from unittest.mock import patch
 
 from equity_agent_lab.workbench import service
@@ -139,8 +139,8 @@ class WorkbenchServiceTests(unittest.TestCase):
             self.skipTest("独立模型需要安装工作台依赖")
         directory = self.home / "independent"
         directory.mkdir()
-        config = dict(EAL_DSH_ENABLED="1", EAL_DSH_PROVIDER="fixture", EAL_DSH_MODEL="demo",
-                      EAL_DSH_HOME=str(directory), EAL_DESKTOP_ENABLED="1")
+        config = {"EAL_DSH_ENABLED": "1", "EAL_DSH_PROVIDER": "fixture", "EAL_DSH_MODEL": "demo",
+                  "EAL_DSH_HOME": str(directory), "EAL_DESKTOP_ENABLED": "1"}
         with patch.dict(os.environ, dict(config, EAL_DSH_MODEL="sk-fake")), self.assertRaises(ValueError):
             service.control("enable")
         self.assertFalse(self.unit.route.exists())
@@ -165,9 +165,9 @@ class WorkbenchServiceTests(unittest.TestCase):
         self.assertEqual(self.commands, ["bootstrap"])
 
     def test_incomplete_routes_and_unknown_environment_are_rejected(self):
-        for config in (dict(EAL_DSH_ENABLED="1"), dict(EAL_DSH_ENABLED="other"),
-                       dict(EAL_DSH_MODEL="demo"), dict(EAL_DSH_PATCH="forbidden"),
-                       dict(EAL_DSH_BIN="/not/a/command")):
+        for config in ({"EAL_DSH_ENABLED": "1"}, {"EAL_DSH_ENABLED": "other"},
+                       {"EAL_DSH_MODEL": "demo"}, {"EAL_DSH_PATCH": "forbidden"},
+                       {"EAL_DSH_BIN": "/not/a/command"}):
             with self.subTest(config=config), patch.dict(os.environ, config), self.assertRaises(ValueError):
                 service.control("enable")
         self.assertFalse(self.unit.login.exists())
@@ -280,7 +280,7 @@ class WorkbenchServiceTests(unittest.TestCase):
             service.control("configure")
         self.assertEqual(service._route(self.unit.route)["EAL_DSH_BIN"], str(moved))
         self.assertFalse(self.commands)
-        for invalid in (dict(EAL_DSH_BIN="relative/path"), dict(EXTRA_ENV="private-example")):
+        for invalid in ({"EAL_DSH_BIN": "relative/path"}, {"EXTRA_ENV": "private-example"}):
             data = service._encode(invalid)
             self.unit.route.write_bytes(data)
             with self.assertRaises(ValueError):
@@ -294,7 +294,7 @@ class WorkbenchServiceTests(unittest.TestCase):
             self.skipTest("独立模型需要安装工作台依赖")
         before, after = self.home / "old", self.home / "replacement"
         before.mkdir()
-        route = dict(EAL_DSH_ENABLED="1", EAL_DSH_PROVIDER="fixture", EAL_DSH_MODEL="demo")
+        route = {"EAL_DSH_ENABLED": "1", "EAL_DSH_PROVIDER": "fixture", "EAL_DSH_MODEL": "demo"}
         with patch.dict(os.environ, route, EAL_DSH_HOME=str(before)):
             service.control("configure")
         original = self.unit.route.read_bytes()

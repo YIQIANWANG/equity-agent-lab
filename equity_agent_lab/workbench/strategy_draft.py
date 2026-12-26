@@ -3,14 +3,13 @@ import re
 import unicodedata
 from datetime import date, datetime
 from decimal import Decimal
-from pathlib import Path
 
 from ..backtest import parse_strategy
 from ..market.benchmark import BENCHMARKS
 from ..market.common import SHANGHAI, parse_symbol
 from ..providers import read_json
+from .strategies import EXAMPLES
 
-_ROOT = Path(__file__).resolve().parents[2]
 _NUM = r"[0-9]{1,13}(?:\.[0-9]{1,6})?"
 _DAYS = r"(?:[0-9]{1,5}|[一二两三四五六七八九十]{1,3})"
 _DATE = r"([0-9]{4})[-/年]([0-9]{1,2})[-/月]([0-9]{1,2})日?"
@@ -45,7 +44,7 @@ def _rules(text, draft):
             text = text[:m.start()] + " " + text[m.end():]
             return m
 
-    spec = read_json(_ROOT / "strategies/three-down.json")
+    spec = read_json(EXAMPLES / "three-down.json")
     spec["entry"], spec["exit"] = {}, {}
     label = []
     down = take(rf"(?:连续下跌|连续跌|连跌)\s*({_DAYS})\s*(?:个交易日|交易日|天|日)(?:之后|后)?\s*(?:买入|买进|开仓|建仓)")
@@ -67,7 +66,7 @@ def _rules(text, draft):
                                      (below, "exit", "sma_cross_below", "下穿")):
         if match:
             fast, slow = _count(match[1] or match[2]), _count(match[3] or match[4])
-            spec[side][key] = dict(fast=fast, slow=slow)
+            spec[side][key] = {"fast": fast, "slow": slow}
             label.insert(0 if match is cross else 1, f"MA{fast}{action}MA{slow}")
     spec["name"] = "-".join(label)
     version = take(r"(?:版本\s*V?|V)\s*([0-9]{1,6})(?![0-9])")
@@ -122,8 +121,8 @@ def _rules(text, draft):
 
 
 def preview(message: str) -> dict:
-    data = dict(title="策略预览", definition=None, source="unspecified", symbol=None, start=None, end=None,
-                benchmark=None, mode="single", assumptions=[], gaps=[], summary=None, executed=False)
+    data = {"title": "策略预览", "definition": None, "source": "unspecified", "symbol": None, "start": None, "end": None,
+            "benchmark": None, "mode": "single", "assumptions": [], "gaps": [], "summary": None, "executed": False}
     gaps, assumptions = data["gaps"], data["assumptions"]
     if not isinstance(message, str) or not 0 < len(message) <= 2048:
         gaps.append("未回测，请用简短文字说明买卖规则及验证数据。")
@@ -160,9 +159,9 @@ def preview(message: str) -> dict:
         data.update(title=spec["name"], definition=spec)
         rates = spec["costs"]
         assumptions += [f"版本 {spec['version']}，初始资金 {spec['initial_cash']} 元，仓位 {spec['position_pct']}%。",
-                        f"双向佣金 {rates['commission_bps']} bp，最低 {rates['minimum_commission']} 元/笔，"
+                        (f"双向佣金 {rates['commission_bps']} bp，最低 {rates['minimum_commission']} 元/笔，"
                         f"卖出税 {rates['sell_tax_bps']} bp，双向过户费 {rates['transfer_bps']} bp，"
-                        f"滑点 {rates['slippage_bps']} bp。未指定的数值沿用 three-down 示例。",
+                        f"滑点 {rates['slippage_bps']} bp。未指定的数值沿用 three-down 示例。"),
                         "未复权收盘判断，下一交易日开盘尝试成交，买入成交日计持有第 1 日。"]
     assumptions.append("未回测。这里只预览参数，不联网、不保存、不执行交易。")
     return data

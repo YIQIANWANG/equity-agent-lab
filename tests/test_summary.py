@@ -48,11 +48,11 @@ class SummaryTest(unittest.TestCase):
             with self.subTest(day=day), self.assertRaises(ValueError):
                 read_series(io.StringIO(EXAMPLE.replace("2025-01-07", day)))
 
-    def run_cli(self, cwd, *args, data=EXAMPLE):
+    def run_cli(self, cwd, *args, data=EXAMPLE, umask=-1):
         return subprocess.run(
             [sys.executable, "-B", "-m", "equity_agent_lab", "summarize", *args],
-            cwd=cwd, env=dict(os.environ, PYTHONPATH=str(ROOT)), input=data,
-            capture_output=True, text=True,
+            cwd=cwd, umask=umask, env=dict(os.environ, PYTHONPATH=str(ROOT)), input=data,
+            capture_output=True, check=False, text=True,
         )
 
     def test_program_only_saves_summary_on_request(self):
@@ -73,16 +73,34 @@ class SummaryTest(unittest.TestCase):
                 self.assertEqual(saved.returncode, 0, saved.stderr)
             files = [p for p in Path(tmp).rglob("*") if p.is_file()]
             self.assertEqual(len(files), 1)
+            self.assertEqual(files[0].parent, Path(tmp) / "data/results")
             self.assertEqual(files[0].read_text(encoding="utf-8"), run.stdout)
             files[0].write_text("keep", encoding="utf-8")
             self.assertNotEqual(self.run_cli(tmp, "--save").returncode, 0)
             self.assertEqual(files[0].read_text(encoding="utf-8"), "keep")
 
+    @unittest.skipUnless(os.name == "posix", "POSIX permissions")
+    def test_cli_first_save_protects_personal_data_directory(self):
+        with TemporaryDirectory() as tmp:
+            run = self.run_cli(tmp, "--save", umask=0o022)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            for name in ("data", "data/results"):
+                self.assertEqual((Path(tmp) / name).stat().st_mode & 0o777, 0o700)
+
     def test_save_refuses_symlink_directory(self):
         with TemporaryDirectory() as tmp:
             other = Path(tmp) / "other"
             other.mkdir()
-            (Path(tmp) / "results").symlink_to(other, target_is_directory=True)
+            (Path(tmp) / "data").mkdir()
+            (Path(tmp) / "data/results").symlink_to(other, target_is_directory=True)
+            run = self.run_cli(tmp, "--save")
+            self.assertNotEqual(run.returncode, 0)
+            self.assertEqual(list(other.iterdir()), [])
+
+    def test_save_refuses_linked_personal_data(self):
+        with TemporaryDirectory() as tmp, TemporaryDirectory() as dest:
+            other = Path(dest)
+            (Path(tmp) / "data").symlink_to(other, target_is_directory=True)
             run = self.run_cli(tmp, "--save")
             self.assertNotEqual(run.returncode, 0)
             self.assertEqual(list(other.iterdir()), [])

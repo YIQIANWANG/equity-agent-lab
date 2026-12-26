@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { api, sessionPath, type Session } from './api'
 import { defaultEvidence, DraftDialog, EvidenceChoices } from './CompanyDraft'
 import { StrategyPreview, strategyStatus } from './StrategyDraft'
-import { TaskReview } from './TaskReview'
 import { TaskFollowup } from './TaskFollowup'
 import type { Task } from './ResearchTask'
 import './archive-panel.css'
+
+const TaskReview = lazy(() => import('./TaskReview').then(m => ({ default: m.TaskReview })))
 
 export type ArchiveReceipt = { task_id: string; saved: Record<string, string>; review_id?: string | null }
 type Preview = { approval: string; summary: string[] }
@@ -38,8 +39,10 @@ export function DraftActions(props: Access) {
   if (receipt) return <div className="archive-actions">
     <ArchiveLinks receipt={receipt} />
     {receipt.saved.thesis && !receipt.review_id && token && session.owner === 'web' && !readOnly &&
+      <Suspense fallback={<span role="status">正在加载评审…</span>}>
         <TaskReview key={task.id + ':' + session.epoch} token={token} sessionId={session.id}
-          taskId={task.id} thesisId={receipt.saved.thesis} epoch={session.epoch} />}
+          taskId={task.id} thesisId={receipt.saved.thesis} epoch={session.epoch} />
+      </Suspense>}
     {receipt.saved.thesis && token && session.owner === 'web' && !readOnly &&
       <TaskFollowup key={'followup:' + task.id + ':' + session.epoch} token={token}
         sessionId={session.id} taskId={task.id} epoch={session.epoch} symbol={task.symbol} />}

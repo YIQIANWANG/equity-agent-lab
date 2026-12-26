@@ -2,7 +2,7 @@
 import math
 from datetime import date, datetime, time, timedelta
 
-from .common import DataError, SHANGHAI, fetch_json, parse_symbol
+from .common import SHANGHAI, DataError, fetch_json, parse_symbol
 from .trading import trading_days
 
 INTERVALS = (1, 5, 15, 30, 60)
@@ -49,8 +49,8 @@ def _parse(row):
             raise ValueError
     except (TypeError, ValueError, OverflowError):
         raise DataError("分钟行情时间、价格或成交量异常") from None
-    return stamp, dict(time=stamp.isoformat(), open=opening, high=high,
-                       low=low, close=close, volume_lots=volume)
+    return stamp, {"time": stamp.isoformat(), "open": opening, "high": high,
+                   "low": low, "close": close, "volume_lots": volume}
 
 
 def get_minutes(symbol: str, start: str, end: str, interval: int, *, now=None, sessions=None):
@@ -105,9 +105,9 @@ def get_minutes(symbol: str, start: str, end: str, interval: int, *, now=None, s
                      volume_lots=opening["volume_lots"] + point["volume_lots"])
         if not math.isfinite(point["volume_lots"]):
             raise DataError("合并开盘成交量异常")
-    return dict(kind="minutes", symbol=code.canonical, source="tencent", interval=interval,
-                timezone=SHANGHAI.key, currency="CNY", adjustment="none", start=start, end=end,
-                fetched_at=datetime.now(SHANGHAI).isoformat(timespec="seconds"),
-                data=list(bars.values()), missing_dates=[], truncated=False,
-                warnings=["腾讯近期分钟单源，无显式复权标记，按成交价处理。"
-                          "分钟高低价和成交量汇总可能与日线不一致，不含公司行为信息。"])
+    return {"kind": "minutes", "symbol": code.canonical, "source": "tencent", "interval": interval,
+            "timezone": SHANGHAI.key, "currency": "CNY", "adjustment": "none", "start": start, "end": end,
+            "fetched_at": datetime.now(SHANGHAI).isoformat(timespec="seconds"),
+            "data": list(bars.values()), "missing_dates": [], "truncated": False,
+            "warnings": [("腾讯近期分钟单源，无显式复权标记，按成交价处理。"
+                          "分钟高低价和成交量汇总可能与日线不一致，不含公司行为信息。")]}

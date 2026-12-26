@@ -2,6 +2,7 @@
 from unittest.mock import patch
 
 from lab_case import ServiceCase
+
 from equity_agent_lab.workbench.calendar_view import put_deadline
 from equity_agent_lab.workbench.store import Conflict
 
@@ -12,7 +13,7 @@ class CalendarTests(ServiceCase):
         clock = patch('equity_agent_lab.workbench.store.now', return_value='2025-01-20T16:01:00+00:00')
         self.clock = clock.start()
         self.addCleanup(clock.stop)
-        self.fields = dict(title='核验均线', report_id='f'*64, due_on='2025-01-21', symbol='600001.SH')
+        self.fields = {'title': '核验均线', 'report_id': 'f'*64, 'due_on': '2025-01-21', 'symbol': '600001.SH'}
 
     def rows(self, scope='all'):
         result = self.api.get('/api/calendar', params={'scope': scope})
@@ -35,7 +36,7 @@ class CalendarTests(ServiceCase):
             put_deadline(self.store, 'viewpoint', 'a', **self.fields, rev=2)
 
     def test_scopes_validation_and_rollback(self):
-        for field in (dict(due_on='2025-02-29'), dict(symbol=None), dict(title=' '),dict(report_id='#events')):
+        for field in ({'due_on': '2025-02-29'}, {'symbol': None}, {'title': ' '},{'report_id': '#events'}):
             with self.assertRaises(ValueError):
                 put_deadline(self.store, 'stock', 'a', **dict(self.fields, **field))
         with self.store.atomic(dry_run=True) as writer:
@@ -54,12 +55,12 @@ class CalendarTests(ServiceCase):
             result = self.api.post('/api/' + path,json=body)
             result.raise_for_status()
             return result.json()
-        watch = post('watch',dict(symbol='600001',reason='测试',metrics=['price'],invalid_if='不满足'))
-        thesis = post('theses',dict(request_id='case',title='复核',hypothesis='增长',invalid_if='下跌',
-                      origin=dict(kind='watch',id=watch['id'],version=1), review_on='2025-01-22',
-                      support=[],opposition=[],support_gap='无',opposition_gap='无',authorized=True))
-        event = dict(thesis_id=thesis['id'],date='2025-01-21',kind='catalyst',text='验证收入',
-                     source='合成',authorized=True)
+        watch = post('watch',{'symbol': '600001','reason': '测试','metrics': ['price'],'invalid_if': '不满足'})
+        thesis = post('theses',{'request_id': 'case','title': '复核','hypothesis': '增长','invalid_if': '下跌',
+                      'origin': {'kind': 'watch','id': watch['id'],'version': 1}, 'review_on': '2025-01-22',
+                      'support': [],'opposition': [],'support_gap': '无','opposition_gap': '无','authorized': True})
+        event = {'thesis_id': thesis['id'],'date': '2025-01-21','kind': 'catalyst','text': '验证收入',
+                 'source': '合成','authorized': True}
         plan = post('events',event)['item']
         self.assertEqual(self.rows('stock'), self.rows('research'))
         self.assertEqual([r['status'] for r in self.rows()],['today','future'])

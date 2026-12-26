@@ -5,9 +5,13 @@ import unittest
 from datetime import date
 from unittest.mock import patch
 
-from equity_agent_lab.market.common import DataError, HTTPStatusError, Symbol, parse_symbol
+from equity_agent_lab.market.common import (
+    DataError,
+    HTTPStatusError,
+    Symbol,
+    parse_symbol,
+)
 from equity_agent_lab.market.history import history, tencent_daily
-
 
 SH = parse_symbol("600519")
 SZ = parse_symbol("000001")

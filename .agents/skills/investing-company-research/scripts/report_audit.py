@@ -21,13 +21,16 @@ Requires Python >= 3.7.
     python3 scripts/report_audit.py extract --report reports/xxx.md --dry-run
 """
 
+from __future__ import annotations
+
 import argparse
 import json
 import math
 import os
 import re
 import sys
-from decimal import Context, ROUND_HALF_EVEN
+from contextlib import suppress
+from decimal import ROUND_HALF_EVEN, Context
 from random import Random
 
 _CTX = Context(prec=28, rounding=ROUND_HALF_EVEN)
@@ -108,9 +111,7 @@ def _is_valid_label(label: str) -> bool:
     # 常见无意义标签
     _SKIP = {'来源', 'sources', 'source', '说明', '注意', '备注', '数据来源',
              'n/a', '—', '-', '/', '合计', 'total', '单位', '趋势'}
-    if label.lower() in _SKIP:
-        return False
-    return True
+    return label.lower() not in _SKIP
 
 
 # 两列表格行：| 标签 | 数值 unit |（专为财务报告的 KV 表设计）
@@ -128,11 +129,9 @@ _KV_LABEL_RE = re.compile(
 
 def _table_cells(line: str) -> list:
     """Remove only the outer delimiters; retain empty cells and their positions."""
-    if line.startswith('|'):
-        line = line[1:]
-    if line.endswith('|'):
-        line = line[:-1]
-    return line.split('|')
+    start = 1 if line.startswith('|') else 0
+    end = -1 if line.endswith('|') else None
+    return line[start:end].split('|')
 
 
 def _parse_md_tables(lines: list) -> list:
@@ -250,7 +249,7 @@ def extract_data_points(md_text: str) -> list:
     return points
 
 
-def sample_points(points: list, ratio: float = 0.15, seed: int = None) -> list:
+def sample_points(points: list, ratio: float = 0.15, seed: int | None = None) -> list:
     """随机抽取 ratio 比例的数据点，最少 3 个，最多 30 个。"""
     n = max(3, min(30, math.ceil(len(points) * ratio)))
     n = min(n, len(points))
@@ -371,10 +370,9 @@ def _force_utf8_stdio():
     抛 UnicodeEncodeError 直接崩溃。errors='replace' 保证极端字符也不中断流程。
     """
     for stream in (sys.stdout, sys.stderr):
-        try:
+        # Redirected streams may not expose a writable text configuration.
+        with suppress(AttributeError, TypeError, ValueError, OSError):
             stream.reconfigure(encoding='utf-8', errors='replace')
-        except Exception:
-            pass  # 非 TextIOWrapper（如被重定向到管道对象）时忽略
 
 
 def main():

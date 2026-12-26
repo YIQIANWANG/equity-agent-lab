@@ -1,12 +1,11 @@
 """本地工具的财务校验契约；全部为虚构测试数据，不访问网络。"""
 import contextlib
 import io
-from pathlib import Path
 import runpy
 import subprocess
 import sys
 import unittest
-
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 FINANCIAL_PATHS = (
@@ -90,7 +89,7 @@ class TestFinancialValidation(unittest.TestCase):
             ]:
                 with self.subTest(copy=path.parent.parent.name, args=args):
                     result = subprocess.run([sys.executable, '-B', str(path)] + args,
-                                            capture_output=True, text=True)
+                                            check=False, capture_output=True, text=True)
                     self.assertNotEqual(result.returncode, 0)
                     self.assertNotIn('Traceback', result.stderr)
 

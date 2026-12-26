@@ -1,9 +1,11 @@
 """Versioned watch notes, live quotes and manually saved indicator snapshots."""
+from __future__ import annotations
+
 import math
 import re
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
-from typing import Annotated, Literal, Optional
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -12,7 +14,6 @@ from ..backtest.data import fingerprint
 from ..market.lookup import lookup
 from . import stock_research
 from .store import Conflict
-
 
 Key = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 Text = Annotated[str, Field(min_length=1, max_length=2000)]
@@ -211,7 +212,7 @@ def board(store):
         warnings.append("盘前或休市，按最近可用交易日展示。")
     leaders = sorted((r for r in rows if r["quote"]),
                      key=lambda r: (-r["quote"]["change_pct"], r["symbol"]))[:3]
-    return dict(rows=rows, leaders=leaders, as_of=day, warnings=list(dict.fromkeys(warnings)))
+    return {"rows": rows, "leaders": leaders, "as_of": day, "warnings": list(dict.fromkeys(warnings))}
 
 
 def snapshot(symbol, kind):
@@ -234,7 +235,7 @@ def snapshot(symbol, kind):
     def add(label, value, unit=""):
         if value is not None:
             text = f"{value:.2f}" if type(value) in (float, int) else str(value)
-            values.append(dict(label=label, value=text + unit))
+            values.append({"label": label, "value": text + unit})
 
     warnings = list(data["warnings"])
     source = data["source"]
@@ -270,7 +271,7 @@ def snapshot(symbol, kind):
             add("报价时间", pe["quote_time"])
             source += " / " + parts["quote"]["source"]
         warnings.extend(data["gaps"] + parts["quote"]["warnings"] + pe["warnings"])
-    return dict(as_of=as_of, source=source, values=values, warnings=list(dict.fromkeys(warnings)))
+    return {"as_of": as_of, "source": source, "values": values, "warnings": list(dict.fromkeys(warnings))}
 
 
 def register(app, store):
@@ -301,7 +302,7 @@ def register(app, store):
         return board(store)
 
     @app.get("/api/watch/{key}/snapshot")
-    def saved(key: Key, kind: SnapshotKind, rev: Optional[int] = None):
+    def saved(key: Key, kind: SnapshotKind, rev: int | None = None):
         row = current(key, rev)
         record = store.find("watch_snapshots", key + "/" + kind)
         current(key, row["rev"])

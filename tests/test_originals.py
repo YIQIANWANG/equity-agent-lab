@@ -39,7 +39,7 @@ def pdf(*texts):
 
 
 def row(**updates):
-    return {**dict(title="董事会决议", date=str(DAY), url=BASE), **updates}
+    return {"title": "董事会决议", "date": str(DAY), "url": BASE, **updates}
 
 
 class OriginalTests(unittest.TestCase):

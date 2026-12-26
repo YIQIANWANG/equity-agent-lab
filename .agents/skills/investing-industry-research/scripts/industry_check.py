@@ -180,11 +180,13 @@ def check_project(project):
                 continue
             try:
                 row = json.loads(line)
-                if not isinstance(row, dict):
-                    raise ValueError("JSONL row must be an object")
-                result.append(row)
             except ValueError as exc:
                 error(f"{relative}:{line_number}: {exc}")
+                continue
+            if isinstance(row, dict):
+                result.append(row)
+            else:
+                error(f"{relative}:{line_number}: JSONL row must be an object")
         return result
 
     def index_rows(rows, prefix):
@@ -360,13 +362,13 @@ def check_project(project):
         report = ""
     if not report.strip():
         error("Report is empty")
-    if re.search(r"\{\{.*?\}\}|\b(?:TODO|TBD)\b|待补充|稍后填充", report, re.I):
+    if re.search(r"\{\{.*?\}\}|\b(?:TODO|TBD)\b|待补充|稍后填充", report, re.IGNORECASE):
         error("Report contains unresolved placeholders")
-    headings = {match.strip() for match in re.findall(r"^#{1,6}\s+(.+?)\s*$", report, re.M)}
-    if not re.search(r"^#\s+\S", report, re.M):
+    headings = {match.strip() for match in re.findall(r"^#{1,6}\s+(.+?)\s*$", report, re.MULTILINE)}
+    if not re.search(r"^#\s+\S", report, re.MULTILINE):
         error("Report lacks a primary title")
     known_ids = set(sources) | set(facts) | set(calculations)
-    citation_prose = re.sub(r"^\s*(`{3,}|~{3,})[^\n]*\n.*?^\s*\1\s*$", "", report, flags=re.M | re.S)
+    citation_prose = re.sub(r"^\s*(`{3,}|~{3,})[^\n]*\n.*?^\s*\1\s*$", "", report, flags=re.MULTILINE | re.DOTALL)
     citation_prose = re.sub(r"(`+)[^`\n]*?\1", "", citation_prose)
     cited_ids = set(re.findall(r"\[((?:S|F|C)\d+)\]", citation_prose))
     for identifier in sorted(cited_ids - known_ids):

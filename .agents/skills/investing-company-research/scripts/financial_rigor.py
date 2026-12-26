@@ -19,7 +19,8 @@ import json
 import math
 import re
 import sys
-from decimal import Decimal, Context, ROUND_HALF_EVEN, InvalidOperation, localcontext
+from contextlib import suppress
+from decimal import ROUND_HALF_EVEN, Context, Decimal, InvalidOperation, localcontext
 
 # ---------------------------------------------------------------------------
 # Exact Decimal Engine (no floating-point drift)
@@ -61,10 +62,9 @@ def _force_utf8_stdio():
     导致「偏差超标」这条最该被看到的告警路径反而直接崩溃退出。
     """
     for stream in (sys.stdout, sys.stderr):
-        try:
+        # Redirected streams may not expose a writable text configuration.
+        with suppress(AttributeError, TypeError, ValueError, OSError):
             stream.reconfigure(encoding='utf-8', errors='replace')
-        except Exception:
-            pass
 
 
 # ---------------------------------------------------------------------------
@@ -341,7 +341,7 @@ def exact_calc(expr: str):
         print(f"  结果:   {fmt_number(d_result)}")
         print(f"  精确值: {d_result}")
         return result
-    except Exception as error:
+    except (ArithmeticError, NameError, SyntaxError, TypeError, ValueError, RecursionError) as error:
         print(f"  ❌ 计算错误: {error}")
         return None
 
@@ -381,7 +381,7 @@ def three_scenario_valuation(current_price, current_eps, shares_billion,
         # Future EPS = current EPS × (1 + growth)^years
         future_eps = eps
         for _ in range(years):
-            future_eps = _CTX.multiply(future_eps, _CTX.add(Decimal("1"), g))
+            future_eps = _CTX.multiply(future_eps, _CTX.add(Decimal(1), g))
         target_price = _CTX.multiply(future_eps, target_pe)
         change = float(target_price - p) / float(p) * 100
 

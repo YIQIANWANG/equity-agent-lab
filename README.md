@@ -1,8 +1,8 @@
 # Equity Agent Lab
 
-[更新日志](CHANGELOG.md) · [版本发布与回退](docs/releases.md)
+[项目目录](#项目目录) · [旧版迁移](#旧版目录迁移) · [更新日志](CHANGELOG.md) · [版本发布与回退](docs/releases.md)
 
-用 [DeepSeek Harness（DSH）](https://github.com/deepseek-ai/deepseek-harness) 研究股票和验证投资策略。Agent 负责提出假设、组织证据和解释结果，Python 负责可复算的指标与交易模拟。**公开数据按需获取，只保存策略、实验记录和最终研究成果。**
+用 [DeepSeek Harness（DSH）](https://github.com/deepseek-ai/deepseek-harness) 研究股票和验证投资策略。Agent 负责提出假设、组织证据和解释结果，Python 负责可复算的指标与交易模拟。**原始行情按需获取。策略版本、研究成果、自选股分析快照、任务状态与个人设置保存在本机。**
 
 DSH Desktop 保留为可选入口，日常使用无需打开桌面端。详见[整体架构](#整体架构)和[开发计划](#开发计划)。
 
@@ -27,7 +27,7 @@ DSH Desktop 保留为可选入口，日常使用无需打开桌面端。详见[�
 
 在 macOS 仓库根目录运行，使用 Python 3.11+（以下以 3.12 为例）、Node 22.12+ 和 npm。先构建网页，再启动同源服务。
 
-从旧版升级时，先结束正在运行的任务并保存需要的会话正文，停止工作台。如果 `.venv` 仍使用 Python 3.9 或 3.10，请先把它移到仓库外备份，再用新解释器创建环境。保留 `data/` 中的数据库和个人设置。纯命令行研究工具仍支持 Python 3.9。
+从旧版升级时，先阅读[旧版目录迁移](#旧版目录迁移)，结束正在运行的任务并保存需要的会话正文，停止工作台。如果 `.venv` 仍使用 Python 3.9 或 3.10，请先把它移到仓库外备份，再用新解释器创建环境。保留 `data/` 中的数据库和个人设置。纯命令行研究工具仍支持 Python 3.9。
 
 ```sh
 mkdir -p tmp
@@ -39,7 +39,9 @@ python3.12 -m venv .venv
 .venv/bin/python -B -m equity_agent_lab.workbench
 ```
 
-打开 [本机工作台](http://127.0.0.1:8765)。仅在可信的单用户计算机上使用。服务只监听回环地址，拒绝跨站请求。同机进程可访问控制服务，不能将端口公开或反向代理给其他用户。服务一次启动一个进程。业务状态保存在 `data/lab.sqlite3`，已有研究文件从 `results/` 读取。两者均不提交。临时文件放在 `tmp/`，可在相关进程退出后清理。
+打开 [本机工作台](http://127.0.0.1:8765)。仅在可信的单用户计算机上使用。服务只监听回环地址，拒绝跨站请求。同机进程可访问控制服务，不能将端口公开或反向代理给其他用户。服务一次启动一个进程。业务状态保存在 `data/lab.sqlite3`，已有研究文件从 `data/results/` 读取。两者均不提交。临时文件放在 `tmp/`，可在相关进程退出后清理。
+
+首页先加载导航、当日概览和日历，首次打开研究对话、研究文档、历史验证等页面时再加载相应功能。归档表单随对话载入，研究文档页面资源暂时不可用时仍能打开表单，报告列表读取失败可在表单中重试。切换页面不会中断正在运行的对话。更新前端后，旧标签页可能找不到新版资源。遇到加载失败时仍可通过侧栏返回已打开的页面，保存未发送的草稿后再刷新。
 
 进入[模型与服务](#模型与服务)检查本地后端、DSH 和调度器，为投研助手和六个专业子 Agent 选择模型。聊天支持桌面 GPT 绑定和独立 DSH 配置。默认使用 PATH 中的 `dsh`。工作台按 SDK 的事件粒度传送文本块，非逐 token 承诺。不要发送原始行情序列、公告原文或凭据。DSH 自身维护会话记录。
 
@@ -47,7 +49,7 @@ DSH 会自动启动[研究用 MCP 服务](#mcp-工具如何工作)，无需另�
 
 #### 对话任务和证据
 
-输入消息时预览查询范围、步骤与预算。计划由本机解析，发送后才请求模型。只查股价限证券匹配与报价。普通问答、公司草稿、策略验证和持续跟踪分别处理。每轮上限 12 次模型调用、24 次工具执行。中断后核对进度再决定是否重新提问，原请求不会自动重发。
+输入消息时预览查询范围、步骤与预算。计划由本机解析，发送后才请求模型。只查股价限证券匹配与报价。仅匹配请求标的、有有效时点和来源的行情回执可确认完成。只返回其他股票、其他类型资料或缺少必要证据时显示「资料待补」。普通问答、公司草稿、策略验证和持续跟踪分别处理。每轮上限 12 次模型调用、24 次工具执行。中断后核对进度再决定是否重新提问，原请求不会自动重发。同一轮 DSH 客户端对重复序号的事件只处理一次，正文、工具进度、预算和用量共同去重。未带序号的事件仍逐条接收。实际费用以服务商账单为准。
 
 公告索引用 `stock_research(scope=announcements)`。要核对原件可说“核对 600519 最近一个月的巨潮公告原件，给出页码与更正线索”，使用 `scope=originals`。只在内存中核对索引指向的受限 PDF，证据卡标识页码、披露日、摘要指纹及更正状态。页码只证明对应标记所在页，不能代替对全文、财务数据或披露时刻的核验。
 
@@ -127,6 +129,8 @@ DSH 会自动启动[研究用 MCP 服务](#mcp-工具如何工作)，无需另�
 
 #### 策略与会话
 
+从「讨论此版本」进入后，可说“用当前版本回测 600519.SH，2025-01-06 至 2025-01-17”。任务卡依据已绑定的策略版本、证券和起止日匹配工具回执。名称无法识别、版本冲突或同时要求多个策略时，不能凭原版本的一份回执确认全部完成。多策略比较请用「历史验证」。
+
 策略管理、历史验证和模拟收益共用「盘中策略」「日线策略」两个同级入口。默认打开盘中，在同一页面切换周期时保留表单和结果。直接打开已有策略或账户链接时按对应周期显示。
 
 两个周期的策略管理都可在左侧搜索策略名称和版本号。点击「新建盘中策略」或「新建日线策略」独立建策略，或选定已有版本后点击「创建新版本」，核对后「保存版本」。盘中策略可选择 1、5、15、30 或 60 分钟。每个名称从 v1 连续追加，已有版本不可覆盖。盘中示例采用双指数移动平均线（EMA）。从第一根有效收盘价初始化，慢线预热完成时快线在上方，或之后上穿时，发出买入信号。持仓后快线不高于慢线则发出卖出信号。下一根开盘模拟成交，收盘前不会读到本根信号。
@@ -151,7 +155,7 @@ DSH 会自动启动[研究用 MCP 服务](#mcp-工具如何工作)，无需另�
 
 切换至「日线策略」可做单股和组合验证。单股提供代码和起止日，组合还需要在选股当时可得的股票池、训练截止日、验证结束日和基准。模板只提供结构，请补全当时可核实的成员、来源和日期。组合在样本外重置持仓与本金，曲线以各阶段独立起点归一，不能拼成连续账户。点选曲线或用方向键查看净值。
 
-默认只预览。勾选「保存结果」会将 M5 格式摘要放入 `results/`，把该实验的衍生净值、基准相对值和模拟订单存入 SQLite，供成果详情重开。旧 CLI 记录没有这些附加图表。
+默认只预览。勾选「保存结果」会将 M5 格式摘要放入 `data/results/`，把该实验的衍生净值、基准相对值和模拟订单存入 SQLite，供成果详情重开。旧 CLI 记录没有这些附加图表。
 
 #### 策略实验室
 
@@ -165,7 +169,7 @@ DSH 会自动启动[研究用 MCP 服务](#mcp-工具如何工作)，无需另�
 
 **市场阶段**按前一交易日的基准涨跌幅分组。超过 0.5% 为上行，低于 −0.5% 为下行，其余为震荡。样本外第一天使用训练截止日已知的涨跌幅。每组单独连乘对应交易日的组合与基准收益，可能跨越不连续日期。无样本的分组显示「—」。分组只用于解释原成本下的表现，未参与选股或交易。
 
-实验锁定内容和最终摘要存放在本机 `data/lab.sqlite3`。运行期间在内存中共用日线和指数，结束后释放。实验室不会额外写入 `results/`，也不会自动调用模型或下单。
+实验锁定内容和最终摘要存放在本机 `data/lab.sqlite3`。运行期间在内存中共用日线和指数，结束后释放。实验室不会额外写入 `data/results/`，也不会自动调用模型或下单。
 
 #### 前向模拟
 
@@ -203,6 +207,10 @@ DSH 会自动启动[研究用 MCP 服务](#mcp-工具如何工作)，无需另�
 关联从确认时刻生效，可以指向更早完成的成果。系统在本机 `data/lab.sqlite3` 保存轮次、依据、时间、成果编号和关联时的标签，不复制原始行情或账户曲线。当前视图打开模拟账户会显示最新账簿，关联和结束观察都不会推进或关闭账户。
 
 #### 研究报告
+
+「整理并分析」在同一请求里分别授权整理和五方评审。确认前核对界面上的型号和提供方，配置已变更时需刷新型号后重新确认。提交成功后，即使切换页面或更改默认型号，后端也按本次绑定继续处理。报告和评审任务在同一笔数据库事务中登记。原型号失效时保留已整理报告并显示评审失败。中断后先在研究文档核对进度和用量，再决定是否重试。
+
+直接调用 `POST /api/sources/organize` 时，除 `request_id`、`title`、`source`、`text` 和 `authorized: true` 外，需携带预览时确认的 `model_id`、`model_rev`。另行同意评审才传 `review: {"authorized": true, "symbol": "600519.SH"}`。已完成请求使用原编号、原内容回读，不再另发评审请求。
 
 点击「新建研究」可预览免登录的公开 HTTPS 网页，或上传不超过 8 MiB 的 PDF、PNG 和 JPEG。PDF 读取前 30 页文字层，截图在 macOS 使用 Swift 和 Vision，其他环境可安装带中英文语言包的 Tesseract。最多预览 16,000 字，动态网页、扫描件和识别错误需要人工核对。提取阶段不调用模型，确认授权后才把标题和核对过的文字发给投研助手配置的模型，DSH 可能保留会话。工作台保存整理稿、来源和图中必要短引。关系证据必须能在提交的文字中定位，有向图在报告详情及离线下载中可见。
 
@@ -309,6 +317,10 @@ DSH 会自动启动[研究用 MCP 服务](#mcp-工具如何工作)，无需另�
 
 #### 定时任务
 
+手动执行选股任务的 `POST /api/jobs/{key}/run` 需要 `request_id` 和任务的最新正整数 `rev`。缺少版本或格式非法返回 422，新请求版本过期返回 409。对已受理的请求保留原请求编号和版本以核对已有结果。
+
+自选或选股任务执行完毕时若 SQLite 暂时无法写入，调度器保留待保存的终态，后续轮询先补写，跳过已有更新的记录，不重复取数或调用模型。若写锁一直持续到服务退出，重启按中断处理。请先检查已保存的结果和用量。
+
 在「选股与跟踪 → 定时任务」新建自选任务，选择一只自选股或整个分组，创建时固定最多 30 只股票。保存后默认暂停，可先执行一次。以上海交易日为准，每交易小时在 10:30、11:30、14:00、15:30 检查，每日任务仅在 15:30 检查。需保持工作台服务运行。重启只补当日最近一个已到、已启用且未处理的时点，中断的任务保留已有结果，不重发模型请求。
 
 刷新行情只存覆盖与涨跌家数。重新分析逐股生成研究文档，默认用本地计算。模型简评须另行授权、绑定型号并设置每日调用上限，手动运行也占用额度，已发起的请求可能产生费用。运行日线策略时，对每只股票独立回放最近 90 个自然日内已完整的日线，盘中只用昨收及以前的数据，结果不计入模拟账户。
@@ -413,6 +425,8 @@ mkdir -p data
 
 安装工作台依赖后，可用 `.venv/bin/python -B scripts/verify_dsh.py` 验证本机 DSH 集成。测试会在 macOS 沙箱中禁用网络，使用固定回复，不需要模型密钥。可选的桌面预设包用 `.venv/bin/python -B scripts/verify_desktop.py` 在隔离的 SDK 宿主中验证，不修改个人 Desktop。
 
+维护代码时可在仓库根目录用 Ruff 0.17.8 执行 `ruff check . --no-cache`，覆盖 Python 主程序、项目 Skill、脚本和测试。另用 `ruff check . --select E9,F,B006,B012,B019,B023 --no-cache` 复核语法、名称和循环变量捕获等问题。前端构建运行 `(cd frontend && npm run build)`。浏览器回放 `tests/browser.cjs` 会检查首页实际加载的脚本、切换页面后的草稿和分包加载失败时的恢复。
+
 如需联网复核贵州茅台的研究流程，运行 `.venv/bin/python -B scripts/verify_research.py --public-data`。脚本调用真实 DSH、只读 MCP 和公开数据源，用本地固定回复模拟模型，在临时数据库中串联归档、评审、首页和跟踪。它不验证线上模型的判断质量，不会开启个人定时任务。
 
 ## 快速开始
@@ -423,7 +437,7 @@ mkdir -p data
 
 ```sh
 python3 -B -m equity_agent_lab summarize < tests/fixtures/synthetic.json
-python3 -B -m equity_agent_lab backtest --strategy strategies/three-down.json --stdin < tests/fixtures/backtest.json
+python3 -B -m equity_agent_lab backtest --strategy examples/strategies/three-down.json --stdin < tests/fixtures/backtest.json
 python3 -B -m equity_agent_lab screen --plan examples/screen.json --stdin < tests/fixtures/research.json
 python3 -B -m equity_agent_lab run --job tests/fixtures/jobs/review.json
 mkdir -p tmp
@@ -438,7 +452,7 @@ TMPDIR="$PWD/tmp" python3 -B -m unittest discover -s tests -v
 python3 -B -m equity_agent_lab summarize --save < tests/fixtures/synthetic.json
 ```
 
-结果保存在 `results/close-summary-v1-<输入指纹>.json`。相同输入重复执行复用同一份结果，遇到内容不同的同名文件会停止并保留原文件。
+结果保存在 `data/results/close-summary-v1-<输入指纹>.json`。相同输入重复执行复用同一份结果，遇到内容不同的同名文件会停止并保留原文件。
 
 ### 2. 可选的 DSH 项目 Skill 调试
 
@@ -474,21 +488,21 @@ dsh headless "使用 stock-analysis，核对 600519.SH 最近已收盘交易日�
 
 ## 策略定义与回测
 
-从[连跌三天策略](strategies/three-down.json)开始。它在收盘后判断连续三天下跌，下一可交易日开盘尝试用一半现金买入。买入当日记为持仓第 1 日，第 5 个可交易日收盘发出卖出信号，下一可交易日开盘尝试全部卖出。每次只持有一只股票，不加仓、不做空。
+从[连跌三天策略](examples/strategies/three-down.json)开始。它在收盘后判断连续三天下跌，下一可交易日开盘尝试用一半现金买入。买入当日记为持仓第 1 日，第 5 个可交易日收盘发出卖出信号，下一可交易日开盘尝试全部卖出。每次只持有一只股票，不加仓、不做空。
 
 ### 运行一次实验
 
 ```sh
 # 离线复核逐笔委托与每日账户
-python3 -B -m equity_agent_lab backtest --strategy strategies/three-down.json \
+python3 -B -m equity_agent_lab backtest --strategy examples/strategies/three-down.json \
   --stdin --details < tests/fixtures/backtest.json
 
 # 通过 M1 在线获取日线，默认只输出结果摘要
-python3 -B -m equity_agent_lab backtest --strategy strategies/three-down.json \
+python3 -B -m equity_agent_lab backtest --strategy examples/strategies/three-down.json \
   --symbol 000001.SZ --start 2026-10-01 --end 2026-12-14
 ```
 
-`--stdin` 接受 M1 的完整日线 JSON，不能使用只含收盘价的 `--format series`。DSH 可以直接使用 `--symbol`，无需把行情传给模型。额外指定 `--save` 才会在 `results/daily-long-v1-<运行指纹>.json` 保存策略、输入指纹、区间、费用与收益摘要、委托明细及期末未成交信号。每日账户只供 `--details` 或 Python 查看。行情、抓取时间与原始响应不写入结果文件。
+`--stdin` 接受 M1 的完整日线 JSON，不能使用只含收盘价的 `--format series`。DSH 可以直接使用 `--symbol`，无需把行情传给模型。额外指定 `--save` 才会在 `data/results/daily-long-v1-<运行指纹>.json` 保存策略、输入指纹、区间、费用与收益摘要、委托明细及期末未成交信号。每日账户只供 `--details` 或 Python 查看。行情、抓取时间与原始响应不写入结果文件。
 
 Python 可复用同一引擎，直接传入 M1 的返回值。输入指纹取决于标准化日线、来源、证券和停牌日期。启用市场过滤时还包括指数代码、来源和对齐后的每日点位。运行指纹额外包含引擎版本与完整策略，改参数即产生新的实验记录。
 
@@ -498,7 +512,7 @@ from pathlib import Path
 from equity_agent_lab.backtest import run_backtest
 from equity_agent_lab.market import get_history
 
-strategy = json.loads(Path("strategies/three-down.json").read_text(encoding="utf-8"))
+strategy = json.loads(Path("examples/strategies/three-down.json").read_text(encoding="utf-8"))
 history = get_history("000001.SZ", "2026-10-01", "2026-12-14", adjustment="none")
 result = run_backtest(strategy, history)
 print(result["metrics"])
@@ -531,7 +545,7 @@ print(result["metrics"])
 
 ### 策略组件化
 
-`schema_version` 表示声明格式，`version` 表示同名策略的第几版。工作台把新建和修订的策略保存为格式 2。已有格式 1 仍按原定义复算，原版不会被覆盖。用旧版起草时，新增过滤和风控默认留空，停牌或零量默认顺延。完整字段见[组件策略示例](strategies/component-demo.json)。
+`schema_version` 表示声明格式，`version` 表示同名策略的第几版。工作台把新建和修订的策略保存为格式 2。已有格式 1 仍按原定义复算，原版不会被覆盖。用旧版起草时，新增过滤和风控默认留空，停牌或零量默认顺延。完整字段见[组件策略示例](examples/strategies/component-demo.json)。
 
 | 组件 | 声明字段 | 生效规则 |
 | --- | --- | --- |
@@ -552,7 +566,7 @@ print(result["metrics"])
 python3 -B -c 'import json
 with open("tests/fixtures/backtest.json") as stock, open("tests/fixtures/component-index.json") as index:
     print(json.dumps(dict(json.load(stock), benchmark=json.load(index))))' |
-  python3 -B -m equity_agent_lab backtest --strategy strategies/component-demo.json --stdin --details
+  python3 -B -m equity_agent_lab backtest --strategy examples/strategies/component-demo.json --stdin --details
 ```
 
 合成样本中，1 月 9 日收盘同时满足指数、动量和连跌条件，次日以 10.01 元买入 400 股。1 月 15 日收盘触发 3% 止盈，1 月 16 日以 10.38 元卖出。扣除 12.16 元费用，期末权益 10,135.84 元。这个例子用于核对成交计算。
@@ -577,12 +591,12 @@ with open("tests/fixtures/backtest.json") as stock, open("tests/fixtures/compone
 python3 -B -m equity_agent_lab screen --plan examples/screen.json --stdin < tests/fixtures/research.json
 
 python3 -B -m equity_agent_lab validate --plan examples/screen.json \
-  --strategy strategies/one-down.json --strategy strategies/three-down.json \
+  --strategy examples/strategies/one-down.json --strategy examples/strategies/three-down.json \
   --train-end 2025-01-17 --end 2025-01-24 --benchmark 000300.SH \
   --stdin < tests/fixtures/research.json
 ```
 
-[选股配置](examples/screen.json) 使用演示名单。[离线输入](tests/fixtures/research.json) 中的价格、成交量和指数均为合成数据，与代码所指公司的实际表现无关。1 月 9 日收盘，3 只股票中有 1 只不符合动量上限，另 2 只各分配 10,000 元。训练阶段比较[下跌一天后买入](strategies/one-down.json)与[连跌三天后买入](strategies/three-down.json)。
+[选股配置](examples/screen.json) 使用演示名单。[离线输入](tests/fixtures/research.json) 中的价格、成交量和指数均为合成数据，与代码所指公司的实际表现无关。1 月 9 日收盘，3 只股票中有 1 只不符合动量上限，另 2 只各分配 10,000 元。训练阶段比较[下跌一天后买入](examples/strategies/one-down.json)与[连跌三天后买入](examples/strategies/three-down.json)。
 
 | 区间 | 策略 | 组合收益 | 基准收益 | 超额收益（百分点） |
 | --- | --- | ---: | ---: | ---: |
@@ -621,7 +635,7 @@ python3 -B -m equity_agent_lab validate --plan examples/screen.json \
 
 Python 入口为 `from equity_agent_lab.research import screen, validate`。传入字典后调用 `screen(plan, data=bundle)` 或 `validate(plan, strategies, train_end="2025-01-17", end="2025-01-24", data=bundle)`。省略 `data` 时联网。基准查询可单独调用 `equity_agent_lab.market.get_benchmark(symbol, start, end)`。
 
-只有显式加 `--save` 才会在 `results/` 写入 `screen-v1-<指纹>.json` 或 `holdout-v1-<指纹>.json`。记录保留计划、排名、来源、披露日期、输入指纹和结果摘要。排除逐日行情、指数序列、原始财报和排名中的因子数值。对比同一实验的 `run_sha256` 及分阶段指纹可定位输入修订。
+只有显式加 `--save` 才会在 `data/results/` 写入 `screen-v1-<指纹>.json` 或 `holdout-v1-<指纹>.json`。记录保留计划、排名、来源、披露日期、输入指纹和结果摘要。排除逐日行情、指数序列、原始财报和排名中的因子数值。对比同一实验的 `run_sha256` 及分阶段指纹可定位输入修订。
 
 ## 候选股票联合研究
 
@@ -681,7 +695,7 @@ Python 入口为 `from equity_agent_lab.analysis import analyze`，调用 `analy
 
 先读 `companies` 内的 `status`、`conflicts` 和 `gaps`。有未决冲突时为 `conflict`，缺证时为 `partial`，其余为 `review_required`，均需核对原件。按 `financials.evidence`、同业代码、公告链接及模型来源追溯判断。将反证、替代解释和失效条件随结论一起交付。自动分析覆盖财务摘要、指定同业和公告线索，完整财报精读、产业链归因和模型适用性复核由 [stock-analysis](.agents/skills/stock-analysis/SKILL.md) 按证据继续完成。
 
-默认只输出 JSON。显式使用 `--save` 才在 `results/joint-review-v1-<指纹>.json` 留档。保存筛选依据、日期、计算结果、来源定位、假设、问题及指纹，去掉原始报表数值、公告标题与全文、因子原值和估值事实输入。
+默认只输出 JSON。显式使用 `--save` 才在 `data/results/joint-review-v1-<指纹>.json` 留档。保存筛选依据、日期、计算结果、来源定位、假设、问题及指纹，去掉原始报表数值、公告标题与全文、因子原值和估值事实输入。
 
 ## 周期执行与历史比较
 
@@ -701,7 +715,7 @@ python3 -B -m equity_agent_lab run --job examples/jobs/daily-screen.json
 
 ### 编写任务配置
 
-任务为声明式 JSON，指定 `schema_version: 1`、`command`、`source`。文件路径相对于**任务 JSON 所在目录**，也支持绝对路径。研究结果统一放在**启动命令所在目录**的 `results/`。不接收命令字符串、标准输入或凭据。个人任务可放在 Git 忽略的 `data/`，其中只引用所需配置。不要为调度另建行情缓存。
+任务为声明式 JSON，指定 `schema_version: 1`、`command`、`source`。文件路径相对于**任务 JSON 所在目录**，也支持绝对路径。研究结果统一放在**启动命令所在目录**的 `data/results/`。不接收命令字符串、标准输入或凭据。个人任务可放在 Git 忽略的 `data/`，其中只引用所需配置。不要为调度另建行情缓存。
 
 | command | source 为 offline | source 为 online |
 | --- | --- | --- |
@@ -762,7 +776,7 @@ python3 -B -m equity_agent_lab compare "$BEFORE_ID" "$AFTER_ID"
 
 相同输入产生相同研究记录时复用原文件，修改时间不变。同名内容冲突时保留原文件。结果先在 `tmp/` 下写完，再用硬链接原子发布，文件系统须支持硬链接。若外接盘等情况导致目标与项目跨文件系统，硬链接必须在目标卷内完成，此时仅原子写入步骤会在目标目录创建独立暂存目录，结束即清理。原始行情、财务表、公告全文和模型凭据不进入日志或结果。回看时会核对文件名、方法及可重算的指纹。价格摘要和单股回测的指纹只覆盖原始输入或输入与策略，无法据此验证所有输出数字。
 
-Python 接口位于 `equity_agent_lab.periodic`。使用 `run_job(path)` 运行一次，传入 `directory=Path("results")` 才会保存。用 `list_records()`、`read_record(identifier)` 和 `compare_records(before, after)` 查询与比较。
+Python 接口位于 `equity_agent_lab.periodic`。使用 `run_job(path)` 运行一次，传入 `directory=Path("data/results")` 才会保存。用 `list_records()`、`read_record(identifier)` 和 `compare_records(before, after)` 查询与比较。
 
 ## 统一数据查询
 
@@ -926,17 +940,46 @@ CLI 是命令行接口，参数和输出由程序定义。MCP 是宿主与工具
 3. **计算引擎**独立执行选股、成交模拟和风险计算，返回基准对比、费用、回撤与未成交原因。缺少历史成分或关键披露时标记验证范围。
 4. **股票分析**接收候选标的、筛选日期和入选依据，复核盈利质量及分红可持续性。今天看到的新证据只更新当前判断。
 
+## 项目目录
+
+| 路径 | 用途 | 随 Git 分发 |
+| --- | --- | --- |
+| [AGENTS.md](AGENTS.md) · [agents/](agents/) | 项目工作约定，投研助手及六位专家的提示词和预设 | 是 |
+| [.agents/skills/](.agents/skills/) · [integrations/](integrations/) | 八个独立 Skill，DSH 适配、权限与桌面控制 | 是 |
+| [equity_agent_lab/](equity_agent_lab/) · [frontend/](frontend/) | Python 引擎、CLI、工作台服务与前端 | 是 |
+| [examples/](examples/) · [examples/strategies/](examples/strategies/) | 配置和内置策略示例 | 是 |
+| [docs/](docs/) · [scripts/](scripts/) · [tests/](tests/) | 架构与维护文档、工程脚本、离线验证 | 是 |
+| `data/lab.sqlite3` | 个人策略版本、研究文档、快照、论点、任务和模拟状态 | 否 |
+| `data/results/` · `data/strategy-references/` | 已保存的实验成果和个人收集的参考资料 | 否 |
+| `data/dsh-home/` · `data/` 内的本机配置 | 工作台运行状态、模型和服务设置，按需创建 | 否 |
+| `data/development/` · `data/backups/` | 本机开发验收记录与迁移备份，按需创建 | 否 |
+| `tmp/` | 按任务隔离的临时文件，确认任务结束后清理 | 否 |
+| `.venv/` · `frontend/node_modules/` · `frontend/dist/` | 本机安装、构建产生，可按启动步骤重建 | 否 |
+
+[日线初始化](equity_agent_lab/workbench/strategies.py)按名称补齐 `one-down` 和 `three-down` 的第 1 版，不覆盖已有版本。`component-demo.json` 供命令行演示。盘中内置策略由[盘中策略模块](equity_agent_lab/workbench/minute_strategies.py)初始化。放入任意 JSON 不会自动导入。个人新策略在工作台中创建和保存。
+
+直接打开仓库根目录时，DSH Desktop 使用桌面端所选预设。Standard 可读取项目约定并发现 Skill。工作台后端读取 `agents/*/preset.yml` 并加载投研助手，详见[不同入口的加载方式](docs/agent-architecture.md#desktop-打开哪个目录)。新电脑按[启动步骤](#启动工作台)安装依赖即可使用无模型功能，模型服务需在本机授权。不要复制他人的凭据或会话目录。
+
+### 旧版目录迁移
+
+新克隆无需迁移。旧版请在**更新代码前**停止写入、退出服务，备份 `data/`、`results/`、`strategy-references/` 和自定义策略，包含 Git 已跟踪的旧笔记与本地忽略文件。备份保存在仅本人可读的位置，按相对路径、文件数和 SHA-256 核对。工作台重启后无法再显示仅在内存中的对话正文，请先归档需要保留的内容。
+
+1. 将旧 `results/` 的内容迁到 `data/results/`，将个人 `strategy-references/` 的内容迁到 `data/strategy-references/`。目标已有同名文件时逐一比较，内容不一致保留双方，先解决冲突再继续。不要把原始资料放入历史结果目录。
+2. 更新后用 `examples/strategies/` 引用内置示例。检查自编任务中指向旧 `strategies/` 的路径。任务文件中的相对路径以任务所在目录为准。自定义 JSON 单独保留在 `data/`，数据库保存的版本不用重建。
+3. 在仓库根目录执行 `.venv/bin/python -B -m equity_agent_lab history`，核对历史结果、无效文件和工作台记录，确认无误再清理旧副本。需要回退时先保留迁移后新增资料，在独立副本中恢复原目录和同一时点的数据库，详见[回退](docs/releases.md#回退)。
+
 ## 数据与结果边界
 
 | 内容 | 处理方式 |
 | --- | --- |
 | 实时快照、历史 K 线、原始财务表、公告和新闻全文 | 按需请求，优先内存或管道，任务结束即释放。无需维护全量行情库或定时同步原始数据 |
+| 自选股分析快照 | 基本面与技术面卡片各保留最近一次通过校验的结果。手动成功更新后覆盖，失败保留旧值。实时行情列表仍按需拉取 |
 | 开发记录 | 设计、测试与验收记录保存在本机 `data/development/`，按需创建，由 Git 忽略。新克隆无需这些文件即可运行 |
 | 临时文件 | 项目统一使用根目录下的 `tmp/`，按任务创建唯一子目录。脚本、调试日志、预览和测试工作区都放在这里。只清理本次任务生成的内容 |
 | 研究记录 | 按需保存策略定义和版本、参数、样本窗口、来源定位、披露时点、输入指纹、结果、最终报告及人工确认的论点、产业链版本、事件摘要和简报引用。反查路径按需计算 |
 | 模型凭据、用户会话、个人 Skill | 与版本库分离，由本机管理。DSH 管理会话，工作台按需记录会话与业务对象的关联。避免将整批原始数据或凭据送入对话和日志 |
 
-`tmp/` 已由 [Git 忽略规则](.gitignore) 排除，新克隆在首次使用时创建。项目命令从仓库根目录运行，可用 `mkdir -p tmp && mktemp -d "$PWD/tmp/research-XXXXXX"` 创建本次任务的工作区。需要保留的结果使用 `results/`，个人配置使用 `data/`。临时目录不作为行情缓存。
+`tmp/` 已由 [Git 忽略规则](.gitignore) 排除，新克隆在首次使用时创建。项目命令从仓库根目录运行，可用 `mkdir -p tmp && mktemp -d "$PWD/tmp/research-XXXXXX"` 创建本次任务的工作区。需要保留的结果使用 `data/results/`，个人配置使用 `data/`。临时目录不作为行情缓存。
 
 工作台展示的区间统计、回测和选股结果仅接受标为 `tencent` 或 `eastmoney` 的个股日线。来源不明的记录仍可在命令行查阅。手动导入时来源由调用方填写，工作台无法验证原始序列。
 
@@ -946,7 +989,7 @@ CLI 是命令行接口，参数和输出由程序定义。MCP 是宿主与工具
 
 ## 策略参考
 
-- [聚宽 37894 · 用价格趋势给股票排序](strategy-references/joinquant-37894/joinquant-37894.md)（[单页 PDF](strategy-references/joinquant-37894/joinquant-37894.pdf)）。比较端点法与全窗口回归，演算两种拟合权重怎样改变排名。未在本项目回测。文末列出聚宽社区、数据字典与 SDK 的访问范围。
+论文、网页笔记和 PDF 等个人资料可放在 `data/strategy-references/`，工作台不会扫描该目录或自动提交材料。需要整理成文档时在「研究文档」中导入并核对授权。可复算的公开示例见[内置策略](examples/strategies/)。从当前版本移出旧资料不会删除既有 Git 历史。
 
 ## 开发计划
 

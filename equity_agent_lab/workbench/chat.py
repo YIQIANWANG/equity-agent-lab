@@ -2,17 +2,17 @@
 import asyncio
 import hashlib
 import secrets
-import time
 import sqlite3
+import time
 from contextlib import nullcontext
 from dataclasses import dataclass, field
 from uuid import uuid4
 
 from ..backtest.data import fingerprint
-from .store import Conflict
+from . import agents, dispatch, drafts, experiments, preset, tasks
 from .context import prompt, resolve
 from .models import Catalog, record
-from . import agents, tasks, drafts, experiments, preset, dispatch
+from .store import Conflict
 
 
 @dataclass
@@ -76,15 +76,15 @@ class Chat:
         stream = self.streams.get(row["id"])
         if sent is None:
             sent = bool(row["id"] and self.store.latest_turn(row["id"]))
-        return dict(id=row["id"], title=row["title"], context=row.get("context"),
-                    auto_dispatch=row.get("auto_dispatch", False),
-                    agent_id=agents.DEFAULT_AGENT if row.get("auto_dispatch") else row.get("agent_id"),
-                    model_id=row.get("model_id"), agent_models=row.get("agent_models", {}),
-                    role=row.get("role", "chat"),
-                    owner=row.get("owner", "web"), epoch=row.get("epoch", 1),
-                    sent=bool(sent or row.get("resume") or (stream and (stream.active or stream.events))),
-                    archived=row.get("archived", False), active=stream.active if stream else None,
-                    seq=len(stream.events) if stream else 0)
+        return {"id": row["id"], "title": row["title"], "context": row.get("context"),
+                "auto_dispatch": row.get("auto_dispatch", False),
+                "agent_id": agents.DEFAULT_AGENT if row.get("auto_dispatch") else row.get("agent_id"),
+                "model_id": row.get("model_id"), "agent_models": row.get("agent_models", {}),
+                "role": row.get("role", "chat"),
+                "owner": row.get("owner", "web"), "epoch": row.get("epoch", 1),
+                "sent": bool(sent or row.get("resume") or (stream and (stream.active or stream.events))),
+                "archived": row.get("archived", False), "active": stream.active if stream else None,
+                "seq": len(stream.events) if stream else 0}
 
     def choose(self, role, model_id=None, *, preview=False):
         # A material's business category is only for provenance and reporting.
@@ -134,8 +134,8 @@ class Chat:
                     raise ValueError("该对象不接受额外版本号")
             role = role or {"strategy": "strategy", "record": "strategy", "lab": "strategy",
                             "watch": "stock"}.get((context or {}).get("kind"), "chat")
-            body = dict(title=title, context=context, role=role, agent_id=agent_id,
-                        auto_dispatch=auto_dispatch, model_id=self.choose(role, model_id, preview=preview))
+            body = {"title": title, "context": context, "role": role, "agent_id": agent_id,
+                    "auto_dispatch": auto_dispatch, "model_id": self.choose(role, model_id, preview=preview)}
             if auto_dispatch:
                 # Absence means inherit this conversation, never a later global default.
                 body["agent_models"] = {name: key for name, key in self.catalog.defaults.items()
@@ -237,7 +237,7 @@ class Chat:
                     main = task_state.data["dispatch"][0]["id"]
                     session["resume_agent"] = main
                     session["role_sessions"] = dispatch.bindings(row)
-                    session["role_sessions"][main] = dict(resume=text, turn=request)
+                    session["role_sessions"][main] = {"resume": text, "turn": request}
                 self.store.put("sessions", key, session, row["rev"])
             elif kind == "usage":
                 usage.clear()
@@ -246,8 +246,7 @@ class Chat:
                 stream.emit(kind, text)
             elif kind == "evidence":
                 evidence.append(text)
-                if any(r.get("state") in ("ok","partial") for r in text["rows"]):
-                    task_state.update(symbol=text["symbol"])
+                task_state.observe(message, text)
                 stream.emit(kind, text["symbol"], rows=text["rows"], links=text.get("links", []),
                             **({"originals":text["originals"]} if "originals" in text else {}))
 
@@ -291,12 +290,12 @@ class Chat:
             if automatic and status == "done":
                 extra["agent_id"] = task_state.data["dispatch"][0]["id"]
             try:
-                if status == "done" and task_state.data["kind"] == "strategy":
-                    if task_state.data["id"] not in self.experiments:
-                        # A saved version can run via MCP. A quote or a model claim is not a backtest.
-                        task_state.evidence = experiments.confirmed_backtest(
-                            self.store, message, row.get("context"), evidence)
-                        task_state.data["backtested"] = task_state.evidence
+                if (status == "done" and task_state.data["kind"] == "strategy"
+                        and task_state.data["id"] not in self.experiments):
+                    # A saved version can run via MCP. A quote or a model claim is not a backtest.
+                    task_state.evidence = experiments.confirmed_backtest(
+                        self.store, message, row.get("context"), evidence)
+                    task_state.data["backtested"] = task_state.evidence
                 if status == "done" and task_state.data["kind"] == "company":
                     draft = drafts.compose(task_state.data, "".join(final_text), evidence)
                     task_state.evidence = bool(draft)

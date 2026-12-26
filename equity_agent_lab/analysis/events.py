@@ -4,9 +4,8 @@ import re
 from datetime import date
 from urllib.parse import urlencode
 
-from ..market.common import parse_symbol
+from ..market.common import DataError, parse_symbol
 from ..market.disclosures import _MAX_PAGES, _PAGE_SIZE
-
 
 # Order matters. A correction to a forecast and an inquiry about an annual
 # report are not themselves a new forecast or the formal report.
@@ -64,7 +63,7 @@ def _day(value) -> date:
 
 def _check_link(url, code, org, identifier, day):
     if not isinstance(url, str):
-        raise ValueError("缺少公告链接")
+        raise DataError("缺少公告链接")
     pdf = re.fullmatch(
         r"https://static\.cninfo\.com\.cn/finalpage/([0-9]{4}-[0-9]{2}-[0-9]{2})/([0-9]+)\.(?i:pdf)", url
     )
@@ -108,7 +107,7 @@ def analyze_events(payload: dict, *, symbol: str, start: str, end: str) -> dict:
     events, seen = [], set()
     for row in rows:
         if not isinstance(row, dict):
-            raise ValueError("公告记录格式无效")
+            raise DataError("公告记录格式无效")
         identifier, title = row.get("id"), row.get("title")
         if not isinstance(identifier, str) or not re.fullmatch(r"[0-9]+", identifier) or identifier in seen:
             raise ValueError("公告编号无效或重复")

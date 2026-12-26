@@ -1,5 +1,5 @@
 from lab_case import ServiceCase
-from test_drafts import FACT, ANSWER
+from test_drafts import ANSWER, FACT
 
 
 class ArchiveFlow(ServiceCase):
@@ -7,17 +7,17 @@ class ArchiveFlow(ServiceCase):
         super().setUp()
         self.facts = [FACT]
         async def fixture(message,resume,emit,approve):
-            emit("evidence",dict(symbol="600001.SH",rows=[dict(state="ok")],facts=self.facts))
+            emit("evidence",{"symbol": "600001.SH","rows": [{"state": "ok"}],"facts": self.facts})
             emit("delta",ANSWER)
         self.app.state.chat.run=fixture
-        self.key = self.api.post("/api/sessions",json=dict(title="审阅")).json()["id"]
+        self.key = self.api.post("/api/sessions",json={"title": "审阅"}).json()["id"]
         self.path="/api/sessions/"+self.key
         self.task=self.send("a","分析合成公司600001")
-        self.body=dict(task_id=self.task["id"],digest=self.task["draft"]["digest"],epoch=1,
-                       selected=["report","thesis"],edits={"hypothesis":"增长需复核"})
+        self.body={"task_id": self.task["id"],"digest": self.task["draft"]["digest"],"epoch": 1,
+                   "selected": ["report","thesis"],"edits": {"hypothesis":"增长需复核"}}
 
     def send(self,key,message):
-        self.api.post(self.path+"/turns",json=dict(request_id=key,message=message)).raise_for_status()
+        self.api.post(self.path+"/turns",json={"request_id": key,"message": message}).raise_for_status()
         self.api.get(self.path+"/events")
         return self.api.get(self.path+"/task").json()["task"]
 
@@ -39,7 +39,7 @@ class ArchiveFlow(ServiceCase):
                        dict(FACT, text="密码：private-sample"), dict(FACT, text="其他公司", date="2025-02-30")]
         task = self.send("more", "继续分析合成公司600001")
         body = dict(self.body, task_id=task["id"], digest=task["draft"]["digest"])
-        entry = dict(index=0, side="context")
+        entry = {"index": 0, "side": "context"}
         for index in range(1, len(self.facts) + 1):
             with self.subTest(index=index):
                 self.post(dict(body, evidence=[dict(entry, index=index)]), 400)
@@ -67,7 +67,7 @@ class ArchiveFlow(ServiceCase):
         self.assertEqual(thesis["opposition_note"], "现金流承压")
 
     def test_explicit_empty_evidence_keeps_exact_matches_unverified(self):
-        body = dict(self.body, evidence=[], edits=dict(support=FACT["text"]))
+        body = dict(self.body, evidence=[], edits={"support": FACT["text"]})
         preview = self.post(body)["summary"]
         self.assertIn("支持待核观点 · " + FACT["text"], preview)
         self.assertFalse(any(s.startswith("支持证据") for s in preview))

@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
 """穿透速览卡（单引擎精简卡）渲染器。
 
 用途：investing-valuation 前置检查判 `penetration_only` 的标的，用这张替代三引擎卡，
@@ -102,6 +101,10 @@ body{width:750px;background:#ffffff;color:#1c1f23;
 """
 
 
+class CardSchemaError(ValueError):
+    """The submitted JSON contains a field of the wrong kind for this card."""
+
+
 def esc(value):
     return html.escape(str(value), quote=True)
 
@@ -120,7 +123,7 @@ def check_color(value, where):
 
 def normalize(data):
     if not isinstance(data, dict):
-        raise ValueError("卡面数据必须是 JSON 对象")
+        raise CardSchemaError("卡面数据必须是 JSON 对象")
     need(data, "name")
     for key in ("name", "code", "date", "price", "mktcap", "footer", "verdict"):
         if not isinstance(data.get(key), str) or not data[key].strip():
@@ -130,20 +133,20 @@ def normalize(data):
         raise ValueError("basics 必须是 4 项（PE／PB／ROA／周期）")
     for item in basics:
         if not isinstance(item.get("label"), str) or not isinstance(item.get("value"), str):
-            raise ValueError("basics 每项需要 label 与 value 文字")
+            raise CardSchemaError("basics 每项需要 label 与 value 文字")
     core = need(data, "core")
     if not isinstance(core, list) or not 3 <= len(core) <= 6:
         raise ValueError("core 需要 3–6 行")
     for item in core:
         if not isinstance(item.get("label"), str) or not isinstance(item.get("value"), str):
-            raise ValueError("core 每项需要 label 与 value 文字")
+            raise CardSchemaError("core 每项需要 label 与 value 文字")
         if item.get("tone") is not None and item["tone"] not in TONES:
             raise ValueError(f"core.tone 只可 {sorted(TONES)}")
     quality = data.get("quality")
     if quality is not None:
         for key in ("label", "value"):
             if not isinstance(quality.get(key), str):
-                raise ValueError("quality 需要 label 与 value 文字")
+                raise CardSchemaError("quality 需要 label 与 value 文字")
         if quality.get("tone") is not None and quality["tone"] not in TONES:
             raise ValueError(f"quality.tone 只可 {sorted(TONES)}")
     if data.get("verdict_color") is not None and data["verdict_color"] not in VERDICT:
@@ -231,8 +234,8 @@ def screenshot(data, out_path, scale=2, chrome=None):
         def measure(height):
             result = subprocess.run(common + [f"--window-size=750,{height}", "--virtual-time-budget=1500",
                                               "--dump-dom", page.as_uri()],
-                                    capture_output=True, text=True, timeout=40)
-            match = re.search(r'<pre id="card-audit"[^>]*>(.*?)</pre>', result.stdout, re.S)
+                                    check=False, capture_output=True, text=True, timeout=40)
+            match = re.search(r'<pre id="card-audit"[^>]*>(.*?)</pre>', result.stdout, re.DOTALL)
             if result.returncode or not match:
                 raise ValueError("无法测量卡片版面: " + result.stderr[-500:])
             return json.loads(html.unescape(match.group(1)))
@@ -250,7 +253,7 @@ def screenshot(data, out_path, scale=2, chrome=None):
         png = folder / "fresh.png"
         result = subprocess.run(common + [f"--window-size=750,{height}", "--virtual-time-budget=1500",
                                           f"--screenshot={png}", page.as_uri()],
-                                capture_output=True, text=True, timeout=40)
+                                check=False, capture_output=True, text=True, timeout=40)
         if result.returncode or not png.is_file():
             raise ValueError("截图失败: " + result.stderr[-500:])
         raw = png.read_bytes()

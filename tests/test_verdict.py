@@ -6,12 +6,11 @@ from unittest.mock import patch
 from equity_agent_lab import market
 from equity_agent_lab.workbench import verdict
 
-
 START = "2025-03-07"
-MA = dict(kind="ma", direction="up", period=2, trigger_by="2025-03-21", horizon=5)
-BREAK = dict(kind="breakout", direction="down", threshold=10, trigger_by="2025-03-21", horizon=2)
-FIN = dict(kind="financial", metric="net_profit_parent", period="2025-03-31",
-           threshold=-10, direction="up", trigger_by="2025-04-30")
+MA = {"kind": "ma", "direction": "up", "period": 2, "trigger_by": "2025-03-21", "horizon": 5}
+BREAK = {"kind": "breakout", "direction": "down", "threshold": 10, "trigger_by": "2025-03-21", "horizon": 2}
+FIN = {"kind": "financial", "metric": "net_profit_parent", "period": "2025-03-31",
+       "threshold": -10, "direction": "up", "trigger_by": "2025-04-30"}
 
 
 def stamp(day, tm="16:00"):
@@ -34,9 +33,9 @@ class VerdictTests(unittest.TestCase):
     def replay(self, closes, rule=MA, now="2025-03-21"):
         def history(symbol, first, last, *, sessions):
             self.assertLessEqual(last, now)
-            data = [dict(date=day.isoformat(), close=price, volume_lots=100)
+            data = [{"date": day.isoformat(), "close": price, "volume_lots": 100}
                     for day, price in zip(sorted(sessions), closes) if price is not None]
-            return dict(symbol=symbol, adjustment="none", source="tencent", data=data[::-1])
+            return {"symbol": symbol, "adjustment": "none", "source": "tencent", "data": data[::-1]}
 
         self.get_history.side_effect = history
         return verdict.evaluate("600519.SH", START, rule, now=stamp(now))
@@ -104,9 +103,9 @@ class VerdictTests(unittest.TestCase):
     def test_financial_disclosures_obey_publication_and_revision_cutoff(self):
         def run(day):
             return verdict.evaluate("600519.SH", START, FIN, now=stamp(day))
-        data = dict(net_profit_parent=dict(value=-8, unit="CNY"))
-        report = dict(symbol="600519.SH", period="2025-03-31", notice_date="2025-04-15",
-                      update_date="2025-04-15", data=data)
+        data = {"net_profit_parent": {"value": -8, "unit": "CNY"}}
+        report = {"symbol": "600519.SH", "period": "2025-03-31", "notice_date": "2025-04-15",
+                  "update_date": "2025-04-15", "data": data}
         self.get_financials.return_value = report
         self.assertEqual(run("2025-04-15")["status"], "观察中")
         self.get_financials.assert_called_once_with("600519.SH", "2025-03-31", "2025-04-14")

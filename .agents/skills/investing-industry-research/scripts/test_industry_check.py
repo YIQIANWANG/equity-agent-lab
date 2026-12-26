@@ -3,11 +3,11 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import subprocess
+import sys
 import tempfile
 import unittest
 from decimal import Decimal
-import subprocess
-import sys
 from pathlib import Path
 
 SCRIPT = Path(__file__).with_name("industry_check.py")
@@ -352,7 +352,7 @@ class CommandTests(unittest.TestCase):
             completed = subprocess.run([
                 sys.executable, str(SCRIPT), "init", "--project", str(project),
                 "--industry", "Synthetic only", "--region", "Test region", "--as-of", "2026-01-31",
-            ], capture_output=True, text=True)
+            ], check=False, capture_output=True, text=True)
             self.assertEqual(completed.returncode, 0, completed.stderr)
             result = json.loads(completed.stdout)
             self.assertFalse(result["contains_research_data"])
@@ -371,14 +371,14 @@ class CommandTests(unittest.TestCase):
     def test_check_command_uses_nonzero_exit_for_empty_package(self):
         with tempfile.TemporaryDirectory(prefix="industry-cli-test-") as directory:
             load_tool().init_project(directory, "Test", "Test", "2026-01-31")
-            completed = subprocess.run([sys.executable, str(SCRIPT), "check", "--project", directory], capture_output=True, text=True)
+            completed = subprocess.run([sys.executable, str(SCRIPT), "check", "--project", directory], check=False, capture_output=True, text=True)
             self.assertEqual(completed.returncode, 1)
             self.assertFalse(json.loads(completed.stdout)["mechanical_pass"])
 
     def test_calc_command_rejects_malformed_input(self):
         for arguments in (["--expression", "1/0"], ["--expression", "1", "--variables", "[]"]):
             with self.subTest(arguments=arguments):
-                completed = subprocess.run([sys.executable, str(SCRIPT), "calc", *arguments], capture_output=True, text=True)
+                completed = subprocess.run([sys.executable, str(SCRIPT), "calc", *arguments], check=False, capture_output=True, text=True)
                 self.assertEqual(completed.returncode, 2)
                 self.assertIn("error", json.loads(completed.stderr))
 

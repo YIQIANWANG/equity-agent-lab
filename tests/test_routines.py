@@ -1,5 +1,6 @@
 """Offline watch schedules, interruption boundaries and model budgets."""
 import asyncio
+import sqlite3
 import tempfile
 import unittest
 from datetime import datetime
@@ -30,7 +31,7 @@ class RoutineTests(unittest.IsolatedAsyncioTestCase):
             "quote_time": self.now.isoformat(), "source": "synthetic", "change_pct": 2.05}, []))
         self.item = watch.create_watch(self.store, watch.Quick(symbol="600519", groups=["样例"]))
         self.base = {"request_id": "job", "group": "样例", "confirmed_symbols": ["600519.SH"],
-                         "frequency": "hourly", "action": "refresh"}
+                     "frequency": "hourly", "action": "refresh"}
 
     def mock(self, obj, attr, **kwargs):
         patcher = patch.object(obj, attr, **kwargs)
@@ -100,10 +101,105 @@ class RoutineTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("14:00", row["slot"])
         self.quote.assert_not_called()
 
+    async def test_provider_failure_releases_slot_and_hides_details(self):
+        class QuoteFailure(Exception):
+            pass
+
+        marker = "private-quote-marker"
+        job = self.toggle(self.create())
+        self.quote.side_effect = QuoteFailure(marker)
+        with self.assertNoLogs(level="WARNING"):
+            await self.tick(10, 31)
+        row, = self.store.all("routine_runs")
+        self.assertEqual(row["status"], "failed")
+        self.assertIn("数据更新失败", row["summary"])
+        self.assertNotIn(marker, str(row))
+        self.assertNotIn(job["id"], self.service.active)
+        self.quote.side_effect = None
+        await self.tick(11, 31)
+        self.assertEqual(self.quote.call_count, 2)
+        self.assertCountEqual([r["status"] for r in self.store.all("routine_runs")], ["failed", "completed"])
+        self.assertNotIn(job["id"], self.service.active)
+
+    async def test_locked_terminal_is_recovered_without_repeating_quote(self):
+        job = self.toggle(self.create())
+        lock = sqlite3.connect(self.store.path, check_same_thread=False)
+        self.addCleanup(lock.close)
+
+        def block_write(*args, **kwargs):
+            lock.execute("BEGIN IMMEDIATE")
+            return self.quote.return_value
+
+        connect = sqlite3.connect
+        self.quote.side_effect = block_write
+        with patch.object(sqlite3, "connect", side_effect=lambda path: connect(path, timeout=.02)):
+            await self.tick(10, 31)
+            self.assertNotIn(job["id"], self.service.active)
+            row, = self.store.all("routine_runs")
+            self.assertEqual(row["status"], "running")
+            with self.assertRaises(sqlite3.OperationalError):
+                await self.tick(10, 32)
+        self.quote.side_effect = None
+        lock.rollback()
+        await self.tick(10, 33)
+        done = self.store.get("routine_runs", row["id"])
+        self.assertEqual(done["status"], "completed")
+        self.assertIn("涨 1", done["summary"])
+        self.quote.assert_called_once()
+        await self.tick(11, 31)
+        self.assertEqual(self.quote.call_count, 2)
+        self.assertEqual(self.store.get("routine_runs", row["id"]), done)
+
+    async def test_model_terminal_flush_on_weekend_preserves_budget_and_report(self):
+        job = self.create(action="analyze", model_id=self.model, authorized=True, daily_limit=1)
+        self.mock(watch, "snapshot", return_value={"as_of": "2025-02-10", "source": "synthetic", "warnings": [],
+                                                     "values": [{"label": "MA20", "value": "5 元"}]})
+        put = self.store.put
+
+        def locked(kind, key, body, rev=0):
+            if kind == "routine_runs" and body["status"] == "completed":
+                raise sqlite3.OperationalError("database is locked")
+            return put(kind, key, body, rev)
+
+        with patch.object(routines.analysis.writing, "generate", return_value="风险待核验") as generate:
+            with patch.object(self.store, "put", side_effect=locked):
+                self.service.launch(job["id"], job["rev"], self.now, "once")
+                await self.wait()
+            self.now = self.now.replace(day=15)
+            await self.tick(16)
+            saved = self.service.launch(job["id"], job["rev"], self.now, "once")
+            self.assertEqual(saved["status"], "completed")
+            self.assertEqual(saved["reports"][0]["report_id"], self.store.all("reports")[0]["id"])
+            self.assertEqual(self.store.all("routine_usage")[0]["rev"], 1)
+            generate.assert_awaited_once()
+
+    async def test_busy_failed_run_does_not_overwrite_newer_status(self):
+        job = self.create()
+        self.quote.side_effect = OSError("private")
+        row = self.service.launch(job["id"], job["rev"], self.now, "manual")
+        with patch.object(self.store, "put", side_effect=sqlite3.OperationalError("busy")):
+            await self.wait()
+        newer = self.store.put("routine_runs", row["id"], dict(row, status="interrupted"), row["rev"])
+        await self.tick(15, 31)
+        self.assertEqual(self.store.get("routine_runs", row["id"]), newer)
+        self.quote.assert_called_once()
+
+    async def test_close_flushes_pending_failure_once_when_writable(self):
+        job = self.create()
+        self.quote.side_effect = OSError("private")
+        row = self.service.launch(job["id"], job["rev"], self.now, "manual")
+        with patch.object(self.store, "put", side_effect=sqlite3.OperationalError("busy")):
+            await self.wait()
+        await self.service.close()
+        failed = self.store.get("routine_runs", row["id"])
+        self.assertEqual(failed["status"], "failed")
+        self.assertNotIn("private", str(failed))
+        self.quote.assert_called_once()
+
     async def test_manual_request_and_local_only(self):
         job = self.create(action="analyze")
-        snapshot = dict(as_of="2025-02-10", source="synthetic", values=[dict(label="MA20", value="5 元")],
-                        warnings=[])
+        snapshot = {"as_of": "2025-02-10", "source": "synthetic", "values": [{"label": "MA20", "value": "5 元"}],
+                    "warnings": []}
         self.mock(watch, "snapshot", return_value=snapshot)
         with patch.object(routines.analysis.writing, "generate") as generate:
             row = self.service.launch(job["id"], 1, self.now, "one")
@@ -116,14 +212,14 @@ class RoutineTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.store.all("routine_runs")), 1)
 
     async def test_model_opt_in_pause_and_budget_survives_restart(self):
-        params = dict(action="analyze", model_id=self.model, daily_limit=1)
+        params = {"action": "analyze", "model_id": self.model, "daily_limit": 1}
         with self.assertRaises(ValueError):
             self.create(**params)
         with self.assertRaises(ValueError):
             self.create(action="refresh", authorized=True, model_id=self.model, daily_limit=1)
         job = self.toggle(self.create(authorized=True, **params))
-        self.mock(watch, "snapshot", return_value=dict(as_of="2025-02-10", source="synthetic", warnings=[],
-                                                      values=[dict(label="MA20", value="5 元")]))
+        self.mock(watch, "snapshot", return_value={"as_of": "2025-02-10", "source": "synthetic", "warnings": [],
+                                                      "values": [{"label": "MA20", "value": "5 元"}]})
         with patch.object(routines.analysis.writing, "generate", return_value="风险待核验") as generate:
             await self.tick(10, 31)
             self.assertEqual(generate.call_args.kwargs["model_id"], self.model)
@@ -150,7 +246,7 @@ class RoutineTests(unittest.IsolatedAsyncioTestCase):
             await release.wait()
             if not permitted():
                 raise Conflict("授权已撤销")
-            return dict(id="unexpected")
+            return {"id": "unexpected"}
 
         with patch.object(routines.analysis, "analyze", side_effect=analyze):
             self.service.launch(job["id"], job["rev"], self.now, "manual")
@@ -166,8 +262,8 @@ class RoutineTests(unittest.IsolatedAsyncioTestCase):
     async def test_strategy_uses_bound_version_and_frozen_symbols(self):
         spec = strategies.strategies(self.store)[0]
         job = self.toggle(self.create(action="strategy", strategy_id=spec["id"]))
-        response = dict(summary="模拟", results=[dict(symbol="600519.SH", as_of="2025-02-07",
-                                                   return_pct=2.0, fills=1)])
+        response = {"summary": "模拟", "results": [{"symbol": "600519.SH", "as_of": "2025-02-07",
+                                                   "return_pct": 2.0, "fills": 1}]}
         with patch.object(routines.routine_strategy, "run", return_value=response) as run:
             await self.tick(14, 5)
             run.assert_awaited_once_with(self.store, job["symbols"], spec["id"], self.now.replace(minute=0))

@@ -1,16 +1,14 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import {
-  Archive, ArrowUp, Bot, ChartCandlestick, Check, CircleAlert, FileChartColumn,
-  FlaskConical, LoaderCircle, Network, RotateCw, Scale,
-  ShieldCheck, Square, Wrench, X,
+  Archive, ArrowUp, ArrowUpRight, Blocks, Bot, ChartCandlestick, Check, CircleAlert, FileChartColumn,
+  Files, FlaskConical, LoaderCircle, Network, RotateCw, Scale, ShieldCheck, Square, Star, Wrench, X,
 } from 'lucide-react'
 import { useChat } from './useChat'
-import { ContextStrip } from './Results'
-import { ArchiveDialog } from './Reports'
 import { Materials } from './Materials'
 import { ResearchTask } from './ResearchTask'
 import { dollars, UsageDetails, usageModels, UsageSummary } from './Usage'
-import { modelLabel, safeEvidenceUrl, type ChatEvent, type Original } from './api'
+import { modelLabel, safeEvidenceUrl, type ChatEvent, type Original, type SessionContext } from './api'
+import { ArchiveDialog } from './ArchiveDialog'
 
 const starters = [
   { id: 'investment-assistant', icon: Bot,
@@ -29,15 +27,39 @@ const starters = [
     text: '用已有策略 three-down v1 回测贵州茅台（600519.SH），区间为 2025-01-06 至 2025-02-28，核对成交和费用。' },
 ] as const
 
-export function Mark() {
-  return <svg viewBox="0 0 32 32" className="mark" aria-hidden="true">
-    <rect width="32" height="32" rx="9" fill="currentColor" />
-    <g fill="white" transform="translate(4 0) skewX(-10)">
-      <rect x="6" y="15" width="4" height="10" rx="1" opacity=".68" />
-      <rect x="13" y="10" width="4" height="15" rx="1" opacity=".85" />
-      <rect x="20" y="6" width="4" height="19" rx="1" />
-    </g>
-  </svg>
+function ContextStrip({ context, open }: { context: SessionContext; open: (id: string) => void }) {
+  if (['thesis', 'review', 'brief', 'retrospective'].includes(context.kind)) {
+    return <div className="context-strip"><strong>{context.label}</strong></div>
+  }
+  if (context.kind === 'report' || context.kind === 'chain' || context.kind === 'lab' || context.kind === 'pool') {
+    const [section, label] = { report: ['reports', '查看报告'], chain: ['chains', '查看产业链'],
+      lab: ['lab', '查看实验'], pool: ['pools', '查看入池记录'] }[context.kind]
+    return <div className="context-strip">
+      <button onClick={() => { location.hash = section + '/' + encodeURIComponent(context.id) }}>
+        <Files /><strong>{context.label}</strong><span>{label}</span><ArrowUpRight />
+      </button>
+    </div>
+  }
+  if (context.kind === 'watch') {
+    return <div className="context-strip">
+      <button onClick={() => { location.hash = 'watch/' + encodeURIComponent(context.id) + '/' + (context.rev ?? 0) }}>
+        <Star /><strong>{context.label}</strong><span>查看追踪</span><ArrowUpRight />
+      </button>
+    </div>
+  }
+  if (context.kind === 'record') {
+    return <div className="context-strip">
+      <button title={context.id} onClick={() => open(context.id)}>
+        <Files /><strong>{context.label}</strong><small>{context.id.slice(0, 12)}</small>
+        <span>打开结果</span><ArrowUpRight />
+      </button>
+    </div>
+  }
+  return <div className="context-strip">
+    <button onClick={() => { location.hash = 'strategies/' + encodeURIComponent(context.id) }}>
+      <Blocks /><strong>{context.label}</strong><span>查看策略版本</span><ArrowUpRight />
+    </button>
+  </div>
 }
 
 // A decorative family of price curves. No simulated quotes or axis labels.

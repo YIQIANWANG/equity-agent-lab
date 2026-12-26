@@ -2,6 +2,7 @@ import json
 from unittest.mock import patch
 
 from lab_case import ServiceCase
+
 from equity_agent_lab.workbench import agents, desktop_bundle
 
 
@@ -23,8 +24,8 @@ class AgentSessions(ServiceCase):
             self.assertEqual(moved["agent_id"], created["agent_id"])
             self.assertEqual(chat.transfer(created["id"], "web", moved["epoch"])["agent_id"],
                              created["agent_id"])
-        self.assertEqual(self.api.post("/api/sessions", json=dict(title="异常",agent_id="invalid")).status_code, 400)
-        self.assertEqual(self.api.post("/api/sessions", json=dict(title="异常",agent_id="../path")).status_code, 422)
+        self.assertEqual(self.api.post("/api/sessions", json={"title": "异常","agent_id": "invalid"}).status_code, 400)
+        self.assertEqual(self.api.post("/api/sessions", json={"title": "异常","agent_id": "../path"}).status_code, 422)
 
     def test_role_sent_to_runtime_and_no_mid_session_change(self):
         captured = []
@@ -34,9 +35,9 @@ class AgentSessions(ServiceCase):
             resolve.return_value.provider = "fixture"
             resolve.return_value.model = "offline"
             resolve.return_value.runner.side_effect = lambda **kwargs: lambda *a: respond(*a, **kwargs)
-            key = self.api.post("/api/sessions",json=dict(title="财务", agent_id="financial-analysis")).json()["id"]
+            key = self.api.post("/api/sessions",json={"title": "财务", "agent_id": "financial-analysis"}).json()["id"]
             path = "/api/sessions/" + key
-            body = dict(request_id="same", message="测试")
+            body = {"request_id": "same", "message": "测试"}
             self.assertEqual(self.api.post(path+"/turns", json=dict(body,agent_id="valuation")).status_code,422)
             self.assertEqual(self.api.post(path+"/turns", json=body).status_code,200)
             self.api.get(path+"/events")

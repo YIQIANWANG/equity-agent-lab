@@ -1,11 +1,13 @@
 """Same-origin, single-process workbench."""
+from __future__ import annotations
+
 import fcntl
 import os
 import re
 import secrets
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Annotated, Optional, Literal
+from typing import Annotated, Literal
 
 from fastapi import FastAPI, Query
 from fastapi.exceptions import RequestValidationError
@@ -13,13 +15,42 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
+from . import (
+    agents,
+    analysis,
+    archive,
+    calendar_view,
+    chains,
+    dashboard,
+    desktop,
+    events,
+    followup,
+    jobs,
+    lab,
+    minute_service,
+    minute_strategies,
+    minute_validation,
+    models,
+    paper,
+    pools,
+    removals,
+    reports,
+    retrospectives,
+    reviews,
+    routines,
+    sources,
+    stock_research,
+    task_reviews,
+    tasks,
+    theses,
+    validation,
+    viewpoints,
+    watch,
+)
 from .chat import Chat
-from . import agents, tasks, archive, task_reviews, followup, removals
-from . import (analysis, sources, calendar_view, chains, dashboard, desktop, events, jobs, lab, models, paper, pools, reports, retrospectives, reviews,
-               minute_service, minute_strategies, minute_validation, routines, stock_research, theses, validation, viewpoints, watch)
-from .store import Conflict, Store
 from .context import related, visible_record, visible_records
-from .strategies import strategies, create_strategy
+from .store import Conflict, Store
+from .strategies import create_strategy, strategies
 
 ROOT = Path(__file__).resolve().parents[2]
 Key = Annotated[str, Field(pattern=r"^[a-zA-Z0-9_-]{1,80}$")]
@@ -32,18 +63,18 @@ class Input(BaseModel):
 class Reference(Input):
     kind: Key
     id: Key
-    rev: Optional[int] = Field(default=None, gt=0, strict=True)
+    rev: int | None = Field(default=None, gt=0, strict=True)
 
 
 class Session(Input):
-    request_id: Optional[Key] = None
+    request_id: Key | None = None
     agent_id: Key = agents.DEFAULT_AGENT
     auto_dispatch: StrictBool = False
     title: str = Field(min_length=1, max_length=100)
-    context: Optional[Reference] = None
-    model_id: Optional[Key] = None
-    model_rev: Optional[int] = Field(default=None, ge=0, strict=True)
-    role: Optional[Literal["chat", "stock", "strategy"]] = None
+    context: Reference | None = None
+    model_id: Key | None = None
+    model_rev: int | None = Field(default=None, ge=0, strict=True)
+    role: Literal["chat", "stock", "strategy"] | None = None
 
 
 class Epoch(Input):
@@ -59,7 +90,7 @@ class Handoff(Epoch):
 
 
 class Turn(Epoch):
-    preferred_agent: Optional[Key] = None
+    preferred_agent: Key | None = None
     request_id: Key
     message: str = Field(min_length=1, max_length=16000)
 
@@ -134,9 +165,9 @@ def create_app(root=ROOT, run=None, *, bridge=None):
             key = request.headers.get("x-lab-desktop", "")
             if not secret or origin or not secrets.compare_digest(key.encode(), secret.encode()):
                 return error(403, "未授权桌面控制")
-        elif path.startswith("/api") and path != "/api/bootstrap":
-            if not secrets.compare_digest(request.headers.get("x-lab-token", "").encode(), token.encode()):
-                return error(403, "会话已失效，请刷新")
+        elif (path.startswith("/api") and path != "/api/bootstrap"
+              and not secrets.compare_digest(request.headers.get("x-lab-token", "").encode(), token.encode())):
+            return error(403, "会话已失效，请刷新")
         response = await call_next(request)
         response.headers["Cache-Control"] = "no-store"
         response.headers["X-Content-Type-Options"] = "nosniff"
@@ -161,9 +192,9 @@ def create_app(root=ROOT, run=None, *, bridge=None):
 
     @app.get("/api/agents")
     async def available_agents():
-        return dict(default=agents.DEFAULT_AGENT, items=[
+        return {"default": agents.DEFAULT_AGENT, "items": [
             {k: item[k] for k in ("id", "label", "tools", "children")}
-            for item in agents.catalog().values()])
+            for item in agents.catalog().values()]}
 
     @app.get("/api/sessions")
     async def sessions():
@@ -269,7 +300,7 @@ def create_app(root=ROOT, run=None, *, bridge=None):
     minute_validation.register(app, store)
     app.state.viewpoints = decisions
     viewpoints.register(app, decisions)
-    sources.register(app, chat)
+    sources.register(app, decisions)
     analysis.register(app, chat)
     calendar_view.register(app, store)
     removals.register(app, decisions, panel)

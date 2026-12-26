@@ -1,13 +1,16 @@
 """Report-version bound five-role review, deadlines and deterministic settlement."""
+from __future__ import annotations
+
 import asyncio
+import sqlite3
 from datetime import datetime, timedelta
-from typing import Optional
 
 from pydantic import Field
 
 from ..backtest.data import fingerprint
 from ..market import SHANGHAI, parse_symbol
 from . import calendar_view, opinions, reports, verdict
+from .external import ProviderFailure, private_result
 from .polling import PollingService
 from .store import Conflict
 from .theses import Input, Key
@@ -82,6 +85,19 @@ class Viewpoints(PollingService):
             self.store.put("viewpoints", key, dict(row, status="failed",
                            error="评审中断或证据未通过检查。请核对用量及原报告，已完成的意见会保留。若条件已过期，请重新分析。"), row["rev"])
 
+    @staticmethod
+    def _new(report, symbol, model_id):
+        return {"report_id": report["id"], "title": report["title"], "symbol": symbol,
+                "start": clock().date().isoformat(), "status": "running", "opinions": {},
+                "report_digest": report["digest"], "model_id": model_id}
+
+    def reserve_import(self, tx, report, symbol, model_id):
+        # A newly created, immutable document has exactly one initial panel.
+        key = fingerprint(["import-viewpoint", report["id"]])
+        if tx.find("deleted_viewpoints", key):
+            raise Conflict("该论点已删除，请重新发起研究")
+        return tx.put("viewpoints", key, self._new(report, symbol, model_id))
+
     def submit(self, body, retry=None):
         if not body.authorized:
             raise ValueError("请先授权本次五方评审")
@@ -116,9 +132,7 @@ class Viewpoints(PollingService):
                     raise Conflict("请求编号已绑定其他报告或标的")
                 return old
             route = self.chat.catalog.resolve(self.chat.catalog.model_for())
-            item = dict(report_id=report["id"], title=report["title"], symbol=symbol,
-                        start=clock().date().isoformat(), status="running", opinions={},
-                        report_digest=report["digest"], model_id=route.id)
+            item = self._new(report, symbol, route.id)
         if report["evidence_date"] > clock().date().isoformat():
             raise ValueError("报告证据日期尚未到达")
         if any(r["status"] == "running" and r["report_id"] == report["id"]
@@ -132,10 +146,14 @@ class Viewpoints(PollingService):
                 # Reserve once with the failed revision before scheduling paid work.
                 tx.put("viewpoint_retries", request, {"digest": digest})
             row = tx.put("viewpoints", key, item, old["rev"] if old else 0)
+        self.launch(row, report)
+        return row
+
+    def launch(self, row, report):
+        key = row["id"]
         task = asyncio.create_task(self._run(row, report))
         self.active[key] = task
         task.add_done_callback(lambda _: self.active.pop(key, None))
-        return row
 
     async def _run(self, row, report):
         key = row["id"]
@@ -146,12 +164,13 @@ class Viewpoints(PollingService):
             row = self.store.put("viewpoints", key, dict(row, opinions=completed), row["rev"])
 
         try:
-            panel = await opinions.review(self.chat, report, row["symbol"], row["start"], key=key,
-                                          model_id=row["model_id"], progress=progress)
+            panel = await private_result(opinions.review(
+                self.chat, report, row["symbol"], row["start"], key=key,
+                model_id=row["model_id"], progress=progress))
             # Start counting only after the opinion exists, including after an interrupted run.
             today = clock().date().isoformat()
             rule = verdict.normalize(panel["rule"], today)
-            result = dict(status="观察中", done=False, due_on=rule["trigger_by"], reason="等待后续证据")
+            result = {"status": "观察中", "done": False, "due_on": rule["trigger_by"], "reason": "等待后续证据"}
             final = {**row, **panel, "start": today, "description": verdict.describe(rule),
                      "rule": rule, "status": "ready", "verdict": result}
             with self.store.atomic() as tx:
@@ -161,7 +180,7 @@ class Viewpoints(PollingService):
         except asyncio.CancelledError:
             self._fail(key)
             raise
-        except Exception:
+        except (ProviderFailure, ValueError, LookupError, TypeError, OSError, ArithmeticError, sqlite3.Error):
             self._fail(key)
 
     async def check(self, key, now):
@@ -194,7 +213,7 @@ class Viewpoints(PollingService):
 
 def register(app, service):
     @app.get("/api/viewpoints")
-    async def index(report_id: Optional[Key] = None):
+    async def index(report_id: Key | None = None):
         return [r for r in service.store.all("viewpoints") if not report_id or r["report_id"] == report_id]
 
     @app.get("/api/viewpoints/sources")
@@ -205,9 +224,9 @@ def register(app, service):
         result = []
         for raw in rows["reports"]:
             row = reports._public(raw)
-            result.append(dict(id=row["id"], title=row["title"], version=row["version"],
-                               updated=row["updated"], symbol=row.get("symbol"),
-                               deleted=row["id"] in deleted))
+            result.append({"id": row["id"], "title": row["title"], "version": row["version"],
+                           "updated": row["updated"], "symbol": row.get("symbol"),
+                           "deleted": row["id"] in deleted})
         return result
 
     @app.post("/api/viewpoints")

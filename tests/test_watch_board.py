@@ -6,14 +6,15 @@ from unittest.mock import patch
 
 from lab_case import ServiceCase
 from test_stock_research import fixture_quote, fixture_reports
+
 from equity_agent_lab import market
 from equity_agent_lab.workbench import watch
 from equity_agent_lab.workbench.store import Store
 
 
 def sample(value):
-    return dict(as_of="2025-01-17", source="tencent", warnings=["样本"],
-                values=[dict(label="指标", value=value)])
+    return {"as_of": "2025-01-17", "source": "tencent", "warnings": ["样本"],
+            "values": [{"label": "指标", "value": value}]}
 
 
 class BoardTests(ServiceCase):
@@ -42,8 +43,8 @@ class BoardTests(ServiceCase):
         self.assertEqual(row["reason"], "")
         self.assertEqual(row["invalid_if"], "")
         for groups in (["价值", " 价值 "], [""], ["未分组"], ["test,extra"]):
-            self.assertEqual(self.api.post(self.path + "/groups", json=dict(rev=1, groups=groups)).status_code, 422)
-        body = dict(rev=1, groups=["新组"])
+            self.assertEqual(self.api.post(self.path + "/groups", json={"rev": 1, "groups": groups}).status_code, 422)
+        body = {"rev": 1, "groups": ["新组"]}
         self.assertEqual(self.api.post(self.path + "/groups", json=body).json()["rev"], 2)
         self.assertEqual(self.api.post(self.path + "/groups", json=body).status_code, 409)
         self.assertEqual(self.api.post("/api/watch/quick", json={"symbol":"600001.SH"}).status_code, 409)
@@ -52,7 +53,7 @@ class BoardTests(ServiceCase):
             watch.group_members(self.store, "新组")
 
     def test_exact_name_only(self):
-        with patch.object(watch, "lookup", return_value=[dict(name="示例公司", symbol="600002.SH")]):
+        with patch.object(watch, "lookup", return_value=[{"name": "示例公司", "symbol": "600002.SH"}]):
             self.assertEqual(self.quick("示例公司")["symbol"], "600002.SH")
             self.assertEqual(self.api.post("/api/watch/quick", json={"symbol":"示例"}).status_code, 400)
 
@@ -85,8 +86,8 @@ class BoardTests(ServiceCase):
         info = dict(fixture_reports(), current=row, yoy={}, warnings=[], gaps=[], source="eastmoney")
         with patch.object(market, "get_quote", return_value=fixture_quote()), \
                 patch.object(watch.stock_research.disclosures, "financials", return_value=info):
-            response = self.api.post("/api/analysis", json=dict(
-                symbol="600001.SH", kind="fundamental", request_id="large"))
+            response = self.api.post("/api/analysis", json={
+                "symbol": "600001.SH", "kind": "fundamental", "request_id": "large"})
             response.raise_for_status()
             self.assertIn("127621723000.00 元", response.json()["excerpt"])
 
@@ -101,9 +102,9 @@ class BoardTests(ServiceCase):
             self.assertEqual(saved["as_of"], "2025-01-15")
             self.assertIsNone(self.api.get(self.path + "/snapshot?kind=technical").json())
         last = datetime.now(market.SHANGHAI).date() - timedelta(days=1)
-        bars = [dict(date=str(last - timedelta(days=5-i)), close=10+i, volume_lots=100) for i in range(6)]
-        feed = dict(symbol="600001.SH", currency="CNY", adjustment="none", source="tencent",
-                    missing_dates=[], data=bars, warnings=[])
+        bars = [{"date": str(last - timedelta(days=5-i)), "close": 10+i, "volume_lots": 100} for i in range(6)]
+        feed = {"symbol": "600001.SH", "currency": "CNY", "adjustment": "none", "source": "tencent",
+                "missing_dates": [], "data": bars, "warnings": []}
         with patch.object(market, "get_history", return_value=feed):
             path = self.path + "/snapshot?kind=technical"
             data = self.api.post(path, json={"rev": 1}).json()
@@ -155,7 +156,7 @@ class BoardTests(ServiceCase):
             self.assertEqual(new["warnings"], ["样本"])
             self.assertIsNotNone(datetime.fromisoformat(new["updated"]).utcoffset())
             self.assertEqual(self.api.post(path, json={"rev": 1}).status_code, 400)
-            self.api.post(self.path + "/groups", json=dict(rev=1, groups=["新组"])).raise_for_status()
+            self.api.post(self.path + "/groups", json={"rev": 1, "groups": ["新组"]}).raise_for_status()
             self.assertEqual(self.api.get(path + "&rev=1").status_code, 409)
             self.assertEqual(self.api.get(path + "&rev=2").json(), new)
             self.assertEqual(fetch.call_count, 3)

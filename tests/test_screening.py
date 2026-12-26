@@ -14,7 +14,6 @@ from equity_agent_lab.research import inputs, screen
 from equity_agent_lab.workbench import screening
 from equity_agent_lab.workbench.store import Store
 
-
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
 DAY = date(2025, 1, 9)
 
@@ -28,7 +27,7 @@ class ScreeningTests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.store = Store(temp.name)
-        self.results = self.store.root / "results"
+        self.results = self.store.root / "data/results"
         self.demo = json.loads((Path(__file__).resolve().parent / "fixtures/research.json").read_text(encoding="utf-8"))
         for history in self.demo["histories"].values():
             history["source"] = "tencent"

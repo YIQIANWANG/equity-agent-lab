@@ -4,7 +4,7 @@ import {
 } from 'lucide-react'
 import { api } from './api'
 import { DeleteResearch } from './DeleteResearch'
-import { useResource } from './Results'
+import { useResource } from './useResource'
 import { CalendarPanel } from './CalendarView'
 import './events.css'
 

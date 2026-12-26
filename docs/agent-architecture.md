@@ -15,7 +15,7 @@
 | 默认的 `~/.dsh/` | [DSH Desktop](https://github.com/deepseek-ai/deepseek-harness/blob/master/apps/desktop/README.zh.md) | 启动时若设置了 `DSH_HOME` 则改用指定目录。桌面端的插件包和配置补丁位于 `$DSH_HOME/profiles/desktop/`，切换项目时仍共用这份配置 |
 | 项目内的 `data/dsh-home/` | 工作台在桌面 GPT 模式下启动的 DSH 子进程 | 后端为该子进程设置独立的 `HOME` 和 `DSH_HOME`，放置运行时配置、插件依赖和会话状态。独立模型模式使用 `EAL_DSH_HOME` |
 
-`~` 表示当前系统用户的主目录。创建独立目录的代码在 [runtime.py 的 _launch](../equity_agent_lab/workbench/runtime.py#L106)。工作台复用桌面 GPT 时，[凭据适配器](../integrations/dsh/desktop-gpt.mjs)按限定的名称读取桌面凭据引用。桌面登录状态、插件组合和工作台会话各有自己的加载方式。不要把这几个目录合并，也不要为清理项目临时文件而删除 DSH 会话目录。
+`~` 表示当前系统用户的主目录。创建独立目录的代码在 [runtime.py 的 _launch](../equity_agent_lab/workbench/runtime.py)。工作台复用桌面 GPT 时，[凭据适配器](../integrations/dsh/desktop-gpt.mjs)按限定的名称读取桌面凭据引用。桌面登录状态、插件组合和工作台会话各有自己的加载方式。不要把这几个目录合并，也不要为清理项目临时文件而删除 DSH 会话目录。
 
 ### Desktop 打开哪个目录
 
@@ -110,9 +110,11 @@ flowchart TB
 | Skill | 定义研究方法、核验要求和交接格式。脚本执行权限由宿主决定。当前聊天不会执行个人 Skill 的任意命令 |
 | MCP 与权限 Hook | 保留一个研究服务，按业务动作扩展工具。只允许受限的只读查询与计算，草稿和确认写入由工作台处理。工具参数、策略白名单、业务权限和测试同步更新 |
 | 业务服务 | 复用报告、追踪、论点、事件、评审、回测和模拟已有接口。保存前校验目标版本、材料指纹及请求编号。相同请求只产生一份结果，冲突返回预览 |
-| 本地数据 | 业务记录留在 `data/`，已保存实验留在 `results/`。原始行情、财务表和公告正文按需处理，持久化范围沿用[数据边界](../README.md#数据与结果边界) |
+| 本地数据 | 工作台业务记录留在 `data/lab.sqlite3`，实验文件位于 `data/results/`，个人参考材料存放于 `data/strategy-references/`。原始行情、财务表和公告正文按需处理，持久化范围沿用[数据边界](../README.md#数据与结果边界) |
 
 ### 可分发的项目配置
+
+完整路径和升级步骤见[项目目录](../README.md#项目目录)。内置 JSON 随 `examples/strategies/` 分发。个人数据、DSH 运行文件和凭据不参加分发。下图只展示角色加载涉及的目录。
 
 新电脑通过仓库获得八个独立 Skill、一个主 Agent 和六个专业子 Agent 的定义，工作台单独初始化运行目录。加载方式见[现在怎样加载 Agent](#现在怎样加载-agent)。
 
@@ -134,7 +136,7 @@ equity-agent-lab/
     └── sessions/                    DSH 会话状态
 ```
 
-根目录的 `AGENTS.md` 给出工作约定，`.agents/skills/` 提供可独立调用的方法与资源。M26 的工作台加载器按 `agents/*/preset.yml` 发现角色，校验唯一 ID、提示词、工具权限和子 Agent 引用，再向 DSH 注册。快捷入口、计划预览和桌面预设共用角色定义中的 `label`。投研助手是唯一的主 Agent，排在首位，六个专业子 Agent 按它的 `children` 顺序排列。显示名调整不改变角色 ID 或工具权限。旧论点的五角色评审由[评审服务](../equity_agent_lab/workbench/reviews.py)依次发起独立调用。新工作台的[文档评审](../equity_agent_lab/workbench/opinions.py)按同一份报告、同一投研助手配置的型号发起五次隔离调用，前四方互不读取意见，风控汇总。每步核对原文引用并记录进度。只有规则可执行时才在同一事务中保存观点及日历事件。[观点复核](../equity_agent_lab/workbench/verdict.py)按证据时点判断，与模型分离。
+根目录的 `AGENTS.md` 给出工作约定，`.agents/skills/` 提供可独立调用的方法与资源。M26 的工作台加载器按 `agents/*/preset.yml` 发现角色，校验唯一 ID、提示词、工具权限和子 Agent 引用，再向 DSH 注册。快捷入口、计划预览和桌面预设共用角色定义中的 `label`。投研助手是唯一的主 Agent，排在首位，六个专业子 Agent 按它的 `children` 顺序排列。显示名调整不改变角色 ID 或工具权限。旧论点的五角色评审由[评审服务](../equity_agent_lab/workbench/reviews.py)依次发起独立调用。导入时由[整理服务](../equity_agent_lab/workbench/sources.py)验证主模型及配置版本，按同一份授权中的两项选择绑定型号。若同时授权评审，报告和评审任务在同一笔事务登记，前端切页不再影响任务。新工作台的[文档评审](../equity_agent_lab/workbench/opinions.py)按同一份报告、同一投研助手配置的型号发起五次隔离调用，前四方互不读取意见，风控汇总。每步核对原文引用并记录进度。只有规则可执行时才在同一事务中保存观点及日历事件。[观点复核](../equity_agent_lab/workbench/verdict.py)按证据时点判断，与模型分离。
 
 `integrations/` 集中放置外部系统适配代码。当前 [desktop-gpt.mjs](../integrations/dsh/desktop-gpt.mjs) 解析允许的桌面凭据引用，[research-policy.mjs](../integrations/dsh/research-policy.mjs) 校验研究工具和权限。两者由工作台加载。可复用的代码随仓库发布，凭据由各自宿主管理。
 
@@ -163,6 +165,8 @@ DSH 的[预设注册表](https://github.com/deepseek-ai/deepseek-harness/blob/ma
 4. **用量。** 每轮合计最多 12 次模型调用、24 次工具调用。每个协作者最多 4 次模型调用、6 次工具调用，至少留一次模型调用给主答。后端按各执行器最后的累计快照记录角色、环节和实际型号，分项计费后整轮只记一笔，缺失值保留未知。协作者失败时主答说明缺口，用户停止时取消后续步骤。
 
 ### 如何延续多轮上下文
+
+[事件处理](../equity_agent_lab/workbench/runtime.py)在核对会话后，对同一轮客户端内重复的有效事件序号去重，再分发正文、预算和工具回执。行情核验限定快照类型和目标证券。回测核验证券、时间区间与唯一策略版本。事件去重与模型服务的上下文缓存分别计量。
 
 - 常规主答成功后，工作台按角色保存 DSH 会话编号和上次主答的轮次。连续追问同一角色时直接恢复。若从财务分析切到风险分析再回到财务分析，恢复财务分析的 DSH 会话，只补入此后缺失且仍可用的成功问答摘录。协作角色的临时执行不更新自己的主答会话。
 - 摘录选取本工作台会话首次成功问答和最近四次成功问答，重叠的只取一次。问题最多 240 个字符，回答最多 320 个字符，长文本保留首尾。只取最后一次工具或证据事件后的回答内容，排除失败、取消、工具返回和证据原文。摘录来自后端内存，重启后无法跨角色补回旧摘录。关键依据应保存在研究文档或用关联材料明确提供。

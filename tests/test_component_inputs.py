@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from lab_case import ServiceCase
+
 from equity_agent_lab import market
 from equity_agent_lab.__main__ import main
 from equity_agent_lab.backtest import run_backtest
@@ -15,9 +16,8 @@ from equity_agent_lab.periodic.runner import JobError
 from equity_agent_lab.workbench import paper
 from equity_agent_lab.workbench.store import Conflict
 
-
 ROOT = Path(__file__).resolve().parents[1]
-WINDOW = dict(symbol="600001.SH", start="2025-01-06", end="2025-01-17")
+WINDOW = {"symbol": "600001.SH", "start": "2025-01-06", "end": "2025-01-17"}
 
 
 class ComponentInputs(ServiceCase):
@@ -25,11 +25,11 @@ class ComponentInputs(ServiceCase):
         super().setUp()
         self.history = json.loads((ROOT / "tests/fixtures/backtest.json").read_text())
         self.index = json.loads((ROOT / "tests/fixtures/component-index.json").read_text())
-        self.config = dict(json.loads((ROOT / "strategies/one-down.json").read_text()),
+        self.config = dict(json.loads((ROOT / "examples/strategies/one-down.json").read_text()),
                            name="index-filter", schema_version=2,
-                           universe=dict(source="fixture", known_on=WINDOW["start"], symbols=["600001.SH"]),
-                           market=dict(index="000300.SH", above_sma=2), factors={}, risk={},
-                           execution=dict(timing="next_open", on_blocked="defer"))
+                           universe={"source": "fixture", "known_on": WINDOW["start"], "symbols": ["600001.SH"]},
+                           market={"index": "000300.SH", "above_sma": 2}, factors={}, risk={},
+                           execution={"timing": "next_open", "on_blocked": "defer"})
         self.key = self.post("strategies", self.config)["id"]
         self.file = self.root / "strategy.json"
         self.file.write_text(json.dumps(self.config))
@@ -43,7 +43,7 @@ class ComponentInputs(ServiceCase):
         return response.json()
 
     def job(self, online):
-        job = dict(schema_version=1, command="backtest", strategy=self.file.name)
+        job = {"schema_version": 1, "command": "backtest", "strategy": self.file.name}
         if online:
             job.update(source="online", **WINDOW)
         else:
@@ -73,9 +73,9 @@ class ComponentInputs(ServiceCase):
             source.write_text(json.dumps(self.history))
             with self.assertRaises(JobError):
                 self.job(False)
-            sample = dict(mode="single", source="sample", strategies=[self.key], save=True)
+            sample = {"mode": "single", "source": "sample", "strategies": [self.key], "save": True}
             self.assertEqual(self.api.post("/api/validation", json=sample).status_code, 422)
-            self.assertFalse((self.root / "results").exists())
+            self.assertFalse((self.root / "data/results").exists())
 
     def test_online_single_runs_share_the_index_window_and_hash(self):
         history = dict(self.history, source="tencent")
@@ -103,7 +103,7 @@ class ComponentInputs(ServiceCase):
             failed = self.post("research/backtest", tool)
             self.assertEqual(failed["status"], "unavailable")
             self.assertNotIn("private-fixture", str(failed))
-            self.assertFalse((self.root / "results").exists())
+            self.assertFalse((self.root / "data/results").exists())
 
     def test_outside_universe_cannot_fetch_or_open_a_paper_account(self):
         with patch.object(market, "get_history") as bars, patch.object(market, "get_benchmark") as index:

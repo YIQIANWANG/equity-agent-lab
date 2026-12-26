@@ -8,7 +8,7 @@ from pathlib import Path
 
 from .engines import summarize
 from .providers import read_json, read_series, unique_fields
-from .storage import render, save, save_analysis, save_backtest, save_research
+from .storage import RESULTS, render, save, save_analysis, save_backtest, save_research
 
 
 def _read_json(path, number=Decimal):
@@ -32,7 +32,7 @@ def _backtest(args):
         history = online_history(strategy, args.symbol, args.start, args.end, adjustment="none")
     result = run_backtest(strategy, history, suspended_dates=args.suspended)
     if args.save:
-        print(f"结果文件 {save_backtest(result, Path('results'))}", file=sys.stderr)
+        print(f"结果文件 {save_backtest(result, RESULTS)}", file=sys.stderr)
     if not args.details:
         result.pop("orders")
         result.pop("equity_curve")
@@ -68,7 +68,7 @@ def _research(args):
         result = validate(plan, [_read_json(path) for path in args.strategy],
                           train_end=args.train_end, end=args.end, benchmark=args.benchmark, data=data)
     if args.save:
-        print(f"结果文件 {save_research(result, Path('results'))}", file=sys.stderr)
+        print(f"结果文件 {save_research(result, RESULTS)}", file=sys.stderr)
     print(json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False))
 
 
@@ -106,7 +106,7 @@ def _analyze(args):
             raise ValueError("离线研究数据须为 JSON 对象")
     result = analyze(selection, brief, data=data)
     if args.save:
-        print(f"结果文件 {save_analysis(result, Path('results'))}", file=sys.stderr)
+        print(f"结果文件 {save_analysis(result, RESULTS)}", file=sys.stderr)
     print(json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False))
 
 
@@ -193,9 +193,9 @@ def _periodic(args):
     from .periodic.history import record_id
 
     if args.command == "run":
-        result = run_job(args.job, directory=Path("results") if args.save else None)
+        result = run_job(args.job, directory=RESULTS if args.save else None)
         if args.save:
-            print(f"结果文件 results/{result['method']}-{record_id(result)}.json", file=sys.stderr)
+            print(f"结果文件 {RESULTS}/{result['method']}-{record_id(result)}.json", file=sys.stderr)
     elif args.command == "schedule":
         result = schedule(args.action, args.job, at=args.at, weekday=args.weekday, save=args.save)
     elif args.command == "compare":
@@ -222,7 +222,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(prog="python3 -m equity_agent_lab")
     commands = parser.add_subparsers(dest="command", required=True)
     summary = commands.add_parser("summarize", help="从标准输入读取 JSON 收盘序列，计算涨跌和回撤")
-    summary.add_argument("--save", action="store_true", help="额外保存结果摘要到当前目录的 results/")
+    summary.add_argument("--save", action="store_true", help="额外保存结果摘要到当前目录的 data/results/")
     _add_queries(commands)
     _add_backtest(commands)
     _add_research(commands)
@@ -248,7 +248,7 @@ def main() -> None:
             return
         result = summarize(read_series(sys.stdin))
         if args.save:
-            print(f"结果文件 {save(result, Path('results'))}", file=sys.stderr)
+            print(f"结果文件 {save(result, RESULTS)}", file=sys.stderr)
         sys.stdout.write(render(result))
     except (OSError, ValueError, DecimalException) as error:
         parser.error(str(error))

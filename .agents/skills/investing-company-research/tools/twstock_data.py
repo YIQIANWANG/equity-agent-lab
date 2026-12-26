@@ -29,6 +29,7 @@ import sys
 import urllib.parse
 import urllib.request
 from datetime import date, timedelta
+from http.client import HTTPException
 
 _API = "https://api.finmindtrade.com/api/v4/data"
 _TIMEOUT = 30
@@ -61,9 +62,12 @@ def _get(dataset, data_id=None, start_date=None, end_date=None):
         raise ConnectionError(f"FinMind 请求失败: HTTP {e.code} ({dataset})") from None
     except urllib.error.URLError:
         raise ConnectionError("FinMind 网络请求失败") from None
-    if payload.get("status") != 200:
+    if not isinstance(payload, dict) or payload.get("status") != 200:
         raise ConnectionError(f"FinMind 请求失败 ({dataset})")
-    return payload.get("data", [])
+    rows = payload.get("data", [])
+    if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
+        raise ConnectionError(f"FinMind 数据格式异常 ({dataset})")
+    return rows
 
 
 def _fmt_yi(value):
@@ -89,7 +93,7 @@ def _stock_name(stock_id):
     """从 TaiwanStockInfo 取股票名称与板块。"""
     try:
         rows = _get("TaiwanStockInfo", data_id=stock_id)
-    except Exception:
+    except (OSError, HTTPException, ValueError):
         return stock_id, ""
     if not rows:
         return stock_id, ""
@@ -145,7 +149,7 @@ def cmd_quote(stock_id):
             cap = p["close"] * shares
             print(f"\n  发行股数:   {_fmt_yi(shares)}股")
             print(f"  总市值:     {_fmt_yi(cap)}新台币（= 收盘 {p['close']} × 股数，手算口径）")
-    except Exception:
+    except (OSError, HTTPException, ValueError, TypeError, ArithmeticError):
         print("\n  ⚠️ 发行股数获取失败，市值请另行验算")
 
 
@@ -183,8 +187,8 @@ def cmd_valuation(stock_id):
             cap = p["close"] * shares
             print(f"  发行股数:   {_fmt_yi(shares)}股")
             print(f"  总市值:     {_fmt_yi(cap)}新台币")
-    except Exception:
-        pass
+    except (OSError, HTTPException, ValueError, TypeError, ArithmeticError):
+        return
 
 
 _IS_KEYS = {
@@ -219,11 +223,13 @@ def cmd_financials(stock_id):
     equity_by_year = {}
     try:
         bs = _get("TaiwanStockBalanceSheet", data_id=stock_id, start_date=start)
-        for r in bs:
-            if r["type"] == "EquityAttributableToOwnersOfParent" and r["date"][5:7] == "12":
-                equity_by_year[r["date"][:4]] = r["value"]
-    except Exception:
-        pass
+    except (OSError, HTTPException, ValueError):
+        bs = []
+    for r in bs:
+        date_text = r.get("date")
+        if (r.get("type") == "EquityAttributableToOwnersOfParent"
+                and isinstance(date_text, str) and date_text[5:7] == "12" and "value" in r):
+            equity_by_year[date_text[:4]] = r["value"]
 
     print("=" * 60)
     print(f"核心财务数据: {name} ({stock_id}) [{board}]  数据源: FinMind")

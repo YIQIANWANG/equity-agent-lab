@@ -10,7 +10,6 @@ from ..providers import unique_fields
 from .reports import check_research_text
 from .theses import Note, _day, _local
 
-
 _NAMES = {"bull": "多头", "bear": "空头", "industry": "行业", "finance": "财务"}
 ROLES = tuple(_NAMES)
 _TASKS = {
@@ -55,8 +54,8 @@ def material(thesis):
             check_research_text(row["text"], row["source"])
             if _day(row["date"]) > cutoff:
                 raise ValueError("证据可得日晚于论点保存日")
-            evidence.append(dict(id=f"E{len(evidence) + 1}", side=side, date=row["date"],
-                                 text=row["text"], source=row["source"]))
+            evidence.append({"id": f"E{len(evidence) + 1}", "side": side, "date": row["date"],
+                             "text": row["text"], "source": row["source"]})
     if not evidence:
         raise ValueError("论点缺少可审阅的证据，请先补充并保存新版本")
     return dict(data, evidence=evidence)
@@ -68,7 +67,7 @@ def _complete(opinions):
 
 
 def prompt(role, material, opinions=None, checks=None):
-    payload = dict(material=material)
+    payload = {"material": material}
     if role == "risk" and checks is not None:
         _complete(opinions)
         payload.update(opinions=opinions, checks=checks)
@@ -205,5 +204,5 @@ def checks(material, opinions):
     for source, refs in sources.values():
         roles = [r for r in ROLES if set(refs).intersection(rows[r]["refs"])]
         if len(refs) > 1 or len(roles) > 1:
-            duplicates.append(dict(source=source, refs=refs, roles=roles))
-    return dict(conflicts=conflicts, duplicates=duplicates, gaps=gaps)
+            duplicates.append({"source": source, "refs": refs, "roles": roles})
+    return {"conflicts": conflicts, "duplicates": duplicates, "gaps": gaps}

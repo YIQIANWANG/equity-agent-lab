@@ -13,7 +13,6 @@ from equity_agent_lab.research import screen, validate
 from equity_agent_lab.research.inputs import Inputs
 from equity_agent_lab.research.performance import score_performance
 
-
 ROOT = Path(__file__).resolve().parents[1]
 A, B, C = "600036.SH", "000001.SZ", "600519.SH"
 AS_OF, TRAIN, END = "2025-01-09", "2025-01-17", "2025-01-24"
@@ -27,7 +26,7 @@ class ResearchTests(unittest.TestCase):
     def setUp(self):
         self.plan = read("examples/screen.json")
         self.bundle = read("tests/fixtures/research.json")
-        self.strategies = [read(f"strategies/{name}-down.json") for name in ("one", "three")]
+        self.strategies = [read(f"examples/strategies/{name}-down.json") for name in ("one", "three")]
         self.histories = self.bundle["histories"]
         self.universe = self.plan["universe"]
         network = patch("equity_agent_lab.market.common.urlopen", side_effect=AssertionError("offline"))
@@ -144,9 +143,9 @@ class ResearchTests(unittest.TestCase):
                     screen(self.plan, self.bundle)
                 with self.assertRaisesRegex(ValueError, "合成"):
                     self.validate()
-        with patch.dict(self.bundle["benchmark"], source="csindex"):
-            with self.assertRaisesRegex(ValueError, "合成"):
-                self.validate()
+        with patch.dict(self.bundle["benchmark"], source="csindex"), \
+                self.assertRaisesRegex(ValueError, "合成"):
+            self.validate()
 
     def test_nonpositive_earnings_exclude_only_that_company_when_pe_is_required(self):
         self.use_financials()
@@ -171,9 +170,9 @@ class ResearchTests(unittest.TestCase):
         self.assertEqual(before["selection"]["selected"], after["selection"]["selected"])
         self.assertNotEqual(before["training"]["frozen_sha256"], after["training"]["frozen_sha256"])
         for field, bad in (("notice_date", AS_OF), ("update_date", TRAIN), ("symbol", B)):
-            with self.subTest(field=field), patch.dict(report, {field: bad}):
-                with self.assertRaisesRegex(ValueError, A):
-                    self.validate()
+            with self.subTest(field=field), patch.dict(report, {field: bad}), \
+                    self.assertRaisesRegex(ValueError, A):
+                self.validate()
 
     def test_hand_calculation_includes_first_open_and_counts_only_scored_sessions(self):
         r = self.validate()
@@ -240,9 +239,9 @@ class ResearchTests(unittest.TestCase):
                 self.validate(**options)
         for other in ({"name": "one-down"}, {"initial_cash": 5000},
                       {"costs": {**self.strategies[0]["costs"], "slippage_bps": 0}}):
-            with self.subTest(strategy=other), patch.dict(self.strategies[1], other):
-                with self.assertRaises(ValueError):
-                    self.validate()
+            with self.subTest(strategy=other), patch.dict(self.strategies[1], other), \
+                    self.assertRaises(ValueError):
+                self.validate()
 
     def test_benchmark_identity_coverage_and_normalization(self):
         original = self.validate()

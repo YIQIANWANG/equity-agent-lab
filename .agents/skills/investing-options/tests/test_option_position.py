@@ -1,11 +1,11 @@
 """Behavioral acceptance tests; run with python -m unittest discover -s tests -v."""
 import importlib.util
 import json
-from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "option_position.py"
 
@@ -128,13 +128,13 @@ class OptionPositionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "input.json"; output = Path(directory) / "output.json"
             source.write_text(json.dumps(position([leg(premium=0.1)])), encoding="utf-8")
-            done = subprocess.run([sys.executable, str(SCRIPT), "--input", str(source), "--output", str(output)], capture_output=True, text=True)
+            done = subprocess.run([sys.executable, str(SCRIPT), "--input", str(source), "--output", str(output)], check=False, capture_output=True, text=True)
             self.assertEqual(done.returncode, 0, done.stderr)
             result = json.loads(output.read_text(encoding="utf-8"))
             self.assertEqual(result["break_even"]["points"], ["100.1"])
             for bad in ['{"legs":[],"legs":[]}', '{"fees":NaN}']:
                 source.write_text(bad, encoding="utf-8")
-                failed = subprocess.run([sys.executable, str(SCRIPT), "--input", str(source)], capture_output=True, text=True)
+                failed = subprocess.run([sys.executable, str(SCRIPT), "--input", str(source)], check=False, capture_output=True, text=True)
                 self.assertEqual(failed.returncode, 2)
                 self.assertIn("error", json.loads(failed.stderr))
 

@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { ArrowLeft, ArrowUpRight, ChevronRight, MessageCircle, Plus, RefreshCw, ShieldCheck, Users } from 'lucide-react'
 import { agentModel, api, modelLabel, type ModelCatalog } from './api'
-import { useResource } from './Results'
+import { useResource } from './useResource'
 import { sides, type Thesis } from './Theses'
 import './reviews.css'
 

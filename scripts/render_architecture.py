@@ -65,8 +65,8 @@ def edge_path(edge, boxes):
 
 def render(data):
     title = escape(data["title"])
-    out = ['<svg xmlns="http://www.w3.org/2000/svg" width="1680" height="1144" viewBox="0 0 1680 1144" '
-           'role="img" aria-labelledby="title desc" lang="zh-CN">',
+    out = [('<svg xmlns="http://www.w3.org/2000/svg" width="1680" height="1144" viewBox="0 0 1680 1144" '
+            'role="img" aria-labelledby="title desc" lang="zh-CN">'),
            f'  <title id="title">{title}</title>', f'  <desc id="desc">{escape(data["description"])}</desc>',
            DEFS, '  <rect width="1680" height="1144" fill="#fbfaf7"/>',
            '  <g id="heading">', f'    <text class="heading" x="52" y="65">{title}</text>',
@@ -155,9 +155,9 @@ def main():
     browser = os.environ.get("CHROME") or CHROME
     if sys.platform == "darwin":
         import pwd
-        if Path.home().resolve() != Path(pwd.getpwuid(os.getuid()).pw_dir).resolve():
-            if Path(browser).resolve().name not in {"headless_shell", "chrome-headless-shell"}:
-                raise SystemExit("临时 HOME 不能启动系统浏览器。请用 CHROME 指定 Chromium Headless Shell。")
+        if (Path.home().resolve() != Path(pwd.getpwuid(os.getuid()).pw_dir).resolve()
+                and Path(browser).resolve().name not in {"headless_shell", "chrome-headless-shell"}):
+            raise SystemExit("临时 HOME 不能启动系统浏览器。请用 CHROME 指定 Chromium Headless Shell。")
     data = json.loads((DOCS / "architecture.json").read_text(encoding="utf-8"))
     svg = render(data).encode("utf-8")
     scratch = ROOT / "tmp"

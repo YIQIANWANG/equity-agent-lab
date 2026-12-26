@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
 """三引擎适用性前置检查（出深度卡前强制跑）。
 
 回答一个问题：这个标的能不能承受 ②EPV / ③DCF 的企业口径定价？
@@ -28,15 +27,16 @@ import json
 import sys
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import valuation_policy
 
 WACC_SPREAD_MIN = Decimal("0.02")  # WACC−g 下限：低于 2 个百分点即视为分母过窄
-NETDEBT_TO_MCAP = Decimal("1")    # 净债务 / 整体市值 阈值
+NETDEBT_TO_MCAP = Decimal(1)    # 净债务 / 整体市值 阈值
 
 
 def dec(value, name):
-    if isinstance(value, bool):
+    if value is True or value is False:
         raise ValueError(f"{name} 不能为布尔值")
     try:
         return Decimal(str(value))
@@ -72,7 +72,7 @@ def evaluate(facts):
     epv_g = Decimal(str(valuation_policy.growth(facts.get("epv") or {}, default=0.0)))
 
     ke = rf + beta * erp
-    kd_after = kd * (Decimal("1") - tax)
+    kd_after = kd * (Decimal(1) - tax)
     wacc = ke * we + kd_after * wd
     spread = min(wacc - g, wacc - epv_g)
 
@@ -91,8 +91,8 @@ def evaluate(facts):
         "id": "P1",
         "name": "穿透可定价",
         "hit": (pen_cash is not None and pen_cash <= 0),
-        "detail": ("现金结余 %s ≤ 0，①无正门槛价" % pen_cash) if (pen_cash is not None and pen_cash <= 0)
-        else ("现金结余 %s > 0" % pen_cash) if pen_cash is not None
+        "detail": f"现金结余 {pen_cash} ≤ 0，①无正门槛价" if (pen_cash is not None and pen_cash <= 0)
+        else f"现金结余 {pen_cash} > 0" if pen_cash is not None
         else "未提供已核现金结余，留待①引擎出数后复核",
         "value": None if pen_cash is None else str(pen_cash),
     })

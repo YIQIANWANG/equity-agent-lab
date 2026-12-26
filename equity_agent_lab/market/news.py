@@ -37,7 +37,7 @@ def search(name: str) -> list:
     finally:
         conn.close()
     text = raw.decode("utf-8-sig").strip()
-    wrapper = re.fullmatch(r"cb\((.*)\);?", text, re.S)
+    wrapper = re.fullmatch(r"cb\((.*)\);?", text, re.DOTALL)
     parsed = json.loads(wrapper[1] if wrapper else text)
     rows = parsed["result"][kind]
     if not isinstance(rows, list) or len(rows) > PAGE_SIZE or not all(isinstance(r, dict) for r in rows):

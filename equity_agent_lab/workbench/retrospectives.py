@@ -1,26 +1,39 @@
 """Due-date retrospectives over immutable theses. Market data never enters the store."""
-from typing import Literal, Optional
+from __future__ import annotations
+
+from typing import Literal
 
 from pydantic import Field, StrictBool
 
 from ..backtest.data import fingerprint
 from ..market import parse_symbol
 from ..research import attribution
-from . import events, retrospective_paper, reviews, store as records
+from . import events, retrospective_paper, reviews
+from . import store as records
 from .reports import check_research_text
 from .store import Conflict
-from .theses import Day, Input, Key, Note, _day, _local, get_thesis, require_active, visible_theses
+from .theses import (
+    Day,
+    Input,
+    Key,
+    Note,
+    _day,
+    _local,
+    get_thesis,
+    require_active,
+    visible_theses,
+)
 
 
 class Compare(Input):
     thesis_id: Key
-    symbol: Optional[str] = Field(default=None, min_length=1, max_length=16)
-    paper_id: Optional[Key] = None
+    symbol: str | None = Field(default=None, min_length=1, max_length=16)
+    paper_id: Key | None = None
 
 
 class Save(Compare):
     draft_id: Key
-    preview_id: Optional[Key] = None
+    preview_id: Key | None = None
     comparison_gap: str = Field(default="", max_length=300)
     judgment: Literal["supported", "refuted", "unclear"]
     outcome: Note
@@ -97,8 +110,8 @@ def _draft(store, thesis, at):
     facts.sort(key=lambda r: (r["date"], r["id"]), reverse=True)
     papers = (retrospective_paper.options(store, basis["symbol"], _local(thesis["updated"]), at)
               if basis["symbol"] else [])
-    return dict(today=at.date().isoformat(), basis=basis, events=facts, reviews=decisions,
-                draft_id=digest, papers=papers)
+    return {"today": at.date().isoformat(), "basis": basis, "events": facts, "reviews": decisions,
+            "draft_id": digest, "papers": papers}
 
 
 def _symbol(thesis, body):
@@ -121,7 +134,7 @@ def _preview(store, thesis, body, at):
         raise ValueError("复盘仅支持真实行情")
     paper = retrospective_paper.summarize(store, body.paper_id, code, start, at, dates) if body.paper_id else None
     digest = fingerprint([thesis["digest"], performance, paper])
-    return dict(preview_id=digest, performance=performance, paper=paper), dates
+    return {"preview_id": digest, "performance": performance, "paper": paper}, dates
 
 
 def _validate(thesis, body):
@@ -191,7 +204,7 @@ def _save(store, body):
     _validate(thesis, body)
     if _decisions(store, thesis, at)[1] != body.draft_id:
         raise Conflict("论点或评审决定已变化，请重新核对")
-    preview = dict(performance=None, paper=None)
+    preview = {"performance": None, "paper": None}
     if body.preview_id:
         # No network request under the SQLite write lock.
         preview, dates = _preview(store, thesis, body, at)
@@ -255,8 +268,8 @@ def register(app, store):
                 _checked(row, row["id"], at)
                 items.append({k: row[k] for k in ("id", "thesis_id", "title", "version", "updated",
                                                  "review_on", "judgment", "execution", "limit", "symbol")})
-        return dict(today=today.isoformat(), theses=[_basis(t, latest[t["series_id"]] == t["id"]) for t in theses],
-                    items=sorted(items, key=lambda r: r["updated"], reverse=True))
+        return {"today": today.isoformat(), "theses": [_basis(t, latest[t["series_id"]] == t["id"]) for t in theses],
+                "items": sorted(items, key=lambda r: r["updated"], reverse=True)}
 
     @app.get("/api/retrospectives/draft/{key}")
     def draft(key: Key):

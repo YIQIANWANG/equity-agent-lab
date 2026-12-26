@@ -36,8 +36,9 @@ import os
 import re
 import sys
 import time
+from collections.abc import Iterable
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any, final
 
 SCHEMA_VERSION = 1
 
@@ -100,6 +101,7 @@ def save_ledger(path: Path, data: dict[str, Any]) -> None:
     os.replace(tmp, path)
 
 
+@final
 class _LedgerLock:
     """Best-effort cross-process lock (O_EXCL lockfile, stdlib only).
 
@@ -383,7 +385,7 @@ def _sentences(prose: str) -> list[str]:
     out: list[str] = []
     for line in prose.splitlines():
         stripped = line.strip()
-        if not stripped or stripped.startswith("#") or stripped.startswith("|"):
+        if not stripped or stripped.startswith(("#", "|")):
             continue
         if stripped.startswith(">"):
             stripped = stripped.lstrip("> ").strip()

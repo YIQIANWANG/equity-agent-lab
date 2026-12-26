@@ -1,13 +1,13 @@
 """Point-in-time factors on validated unadjusted daily bars. No data fetching."""
+from __future__ import annotations
 
 from datetime import date
-from decimal import Decimal, ROUND_HALF_UP, localcontext
+from decimal import ROUND_HALF_UP, Decimal, localcontext
 from statistics import variance
-from typing import Optional
 
 from ..backtest.data import Bar
+from ..market.common import DataError
 from ..market.disclosures import _METRICS
-
 
 _WINDOW = frozenset({"momentum_pct", "max_drawdown_pct", "volatility_pct"})
 FINANCIAL_FACTORS = frozenset({"weighted_roe_pct", "basic_eps", "pe",
@@ -62,7 +62,7 @@ def _report_date(report: dict, key: str) -> date:
         raise ValueError(f"财报 {key} 日期缺失或无效") from None
 
 
-def reported_metrics(report: Optional[dict], as_of: date, names: set[str]) -> dict[str, Decimal]:
+def reported_metrics(report: dict | None, as_of: date, names: set[str]) -> dict[str, Decimal]:
     """Read disclosed M1 fields without requiring a price for financial analysis."""
     if not isinstance(report, dict) or report.get("kind") != "financials":
         raise ValueError("缺少指定报告期的财务摘要")
@@ -83,7 +83,7 @@ def reported_metrics(report: Optional[dict], as_of: date, names: set[str]) -> di
 
     metrics = report.get("data")
     if not isinstance(metrics, dict):
-        raise ValueError("缺少财务指标")
+        raise DataError("缺少财务指标")
     if not names or not names <= _METRICS.keys():
         raise ValueError("需要指定有效的财报字段")
     result = {}
@@ -102,7 +102,7 @@ def reported_metrics(report: Optional[dict], as_of: date, names: set[str]) -> di
     return result
 
 
-def _financials(report: Optional[dict], last: Bar, names: set[str]) -> dict[str, Decimal]:
+def _financials(report: dict | None, last: Bar, names: set[str]) -> dict[str, Decimal]:
     required = names - {"pe"}
     if "pe" in names:
         required = required | {"basic_eps"}
@@ -117,7 +117,7 @@ def _financials(report: Optional[dict], last: Bar, names: set[str]) -> dict[str,
 
 
 def calculate_factors(bars: list[Bar], lookback: int, names: set[str],
-                      report: Optional[dict] = None) -> dict[str, Decimal]:
+                      report: dict | None = None) -> dict[str, Decimal]:
     """Use the last close as the decision date. Keep 40 significant digits for ranking."""
     if not isinstance(names, (set, frozenset)) or not names or not names <= FACTORS:
         raise ValueError("需要指定已支持的因子")

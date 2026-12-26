@@ -9,7 +9,6 @@ from equity_agent_lab import market
 from equity_agent_lab.providers import read_json
 from equity_agent_lab.research.attribution import compare
 
-
 SAMPLES = Path(__file__).resolve().parent / "fixtures"
 START = datetime(2025, 1, 6, 6, 59, 59, 999999, tzinfo=timezone.utc)
 DUE = date(2025, 1, 17)
@@ -38,10 +37,10 @@ class Attribution(unittest.TestCase):
             result, dates = compare("sh600001", START, DUE, NOW)
         self.assertEqual(dates, self.dates)
         self.assertRegex(result["input_sha256"], r"^[a-f0-9]{64}$")
-        self.assertEqual(result, dict(symbol="600001.SH", benchmark="000300.SH", start=dates[0], end=dates[-1],
-                                      sessions=10, source="synthetic", benchmark_source="synthetic", synthetic=True,
-                                      stock_pct=3.773585, benchmark_pct=3.061224, excess_pp=0.71236,
-                                      has_dividend=False, input_sha256=result["input_sha256"]))
+        self.assertEqual(result, {"symbol": "600001.SH", "benchmark": "000300.SH", "start": dates[0], "end": dates[-1],
+                                  "sessions": 10, "source": "synthetic", "benchmark_source": "synthetic", "synthetic": True,
+                                  "stock_pct": 3.773585, "benchmark_pct": 3.061224, "excess_pp": 0.71236,
+                                  "has_dividend": False, "input_sha256": result["input_sha256"]})
         self.calendar.assert_called_once_with(date(2025, 1, 6), DUE)
         self.history.assert_called_once_with("600001.SH", dates[0], dates[-1], sessions=self.days)
         self.benchmark.assert_called_once_with("000300.SH", dates[0], dates[-1], sessions=self.days)
@@ -100,18 +99,18 @@ class Attribution(unittest.TestCase):
 
     def test_rejects_wrong_sources_granularity_actions_missing_rows_and_bad_prices(self):
         for row, changes in [
-                (self.stock, dict(source="tencent")), (self.stock, dict(source="eastmoney")),
-                (self.index, dict(source="csindex")), (self.stock, dict(symbol="600002.SH")),
-                (self.index, dict(symbol="000905.SH")), (self.index, dict(kind="history")),
-                (self.index, dict(currency="USD")), (self.index, dict(timezone="UTC")),
-                (self.stock, dict(adjustment="forward")), (self.stock, dict(adjustment_evidence="qfqday")),
-                (self.stock, dict(missing_dates=[self.dates[1]])), (self.index, dict(truncated=True)),
-                (self.stock, dict(interval="week")), (self.index, dict(granularity="minute")),
-                (self.stock["data"][2], dict(unsupported_action=True)),
-                (self.stock, dict(data=self.stock["data"][:-1])), (self.index, dict(data=self.index["data"][1:])),
-                (self.index["data"][1], dict(date=self.dates[0])), (self.stock["data"][2], dict(close=10.201)),
-                (self.index["data"][2], dict(close=True)), (self.index["data"][3], dict(close=0)),
-                (self.index["data"][4], dict(close=float("nan"))), (self.index["data"][5], dict(close=-10))]:
+                (self.stock, {"source": "tencent"}), (self.stock, {"source": "eastmoney"}),
+                (self.index, {"source": "csindex"}), (self.stock, {"symbol": "600002.SH"}),
+                (self.index, {"symbol": "000905.SH"}), (self.index, {"kind": "history"}),
+                (self.index, {"currency": "USD"}), (self.index, {"timezone": "UTC"}),
+                (self.stock, {"adjustment": "forward"}), (self.stock, {"adjustment_evidence": "qfqday"}),
+                (self.stock, {"missing_dates": [self.dates[1]]}), (self.index, {"truncated": True}),
+                (self.stock, {"interval": "week"}), (self.index, {"granularity": "minute"}),
+                (self.stock["data"][2], {"unsupported_action": True}),
+                (self.stock, {"data": self.stock["data"][:-1]}), (self.index, {"data": self.index["data"][1:]}),
+                (self.index["data"][1], {"date": self.dates[0]}), (self.stock["data"][2], {"close": 10.201}),
+                (self.index["data"][2], {"close": True}), (self.index["data"][3], {"close": 0}),
+                (self.index["data"][4], {"close": float("nan")}), (self.index["data"][5], {"close": -10})]:
             with self.subTest(changes=changes), patch.dict(row, changes), self.assertRaises(ValueError):
                 compare("600001", START, DUE, NOW)
 

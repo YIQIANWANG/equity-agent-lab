@@ -1,8 +1,9 @@
-from datetime import datetime, date
+from datetime import date, datetime
 from unittest import TestCase
 from unittest.mock import patch
 
 import minute_fixture
+
 from equity_agent_lab.market import SHANGHAI
 from equity_agent_lab.workbench import minute_feed as feed
 
@@ -53,13 +54,13 @@ class FeedTests(TestCase):
         now = datetime(2025, 1, 6, 16, tzinfo=SHANGHAI)
         prior = date(2025, 1, 3)
         code = "600519.SH"
-        day = dict(date="2025-01-06", close=10.2)
-        daily = dict(symbol=code, source="tencent", missing_dates=[], adjustment="none",
-                     data=[dict(date="2025-01-03", close=10), day])
-        minutes = dict(symbol=code, source="tencent", interval=60, adjustment="none", warnings=[],
-                       truncated=False, missing_dates=[], data=[
-                           dict(time=t.isoformat(), open=10, close=10.2, high=10.2, low=10, volume_lots=10)
-                           for t in feed.bar_ends(now.date(), 60)])
+        day = {"date": "2025-01-06", "close": 10.2}
+        daily = {"symbol": code, "source": "tencent", "missing_dates": [], "adjustment": "none",
+                 "data": [{"date": "2025-01-03", "close": 10}, day]}
+        minutes = {"symbol": code, "source": "tencent", "interval": 60, "adjustment": "none", "warnings": [],
+                   "truncated": False, "missing_dates": [], "data": [
+                           {"time": t.isoformat(), "open": 10, "close": 10.2, "high": 10.2, "low": 10, "volume_lots": 10}
+                           for t in feed.bar_ends(now.date(), 60)]}
         def fetch():
             return feed.load([code], {now.date()}, [60], now)
         with patch.object(feed.market, "trading_days", return_value={prior}), \

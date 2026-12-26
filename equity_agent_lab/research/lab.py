@@ -2,7 +2,7 @@
 from copy import deepcopy
 from dataclasses import replace
 from datetime import datetime, time
-from decimal import Decimal, ROUND_HALF_UP, localcontext
+from decimal import ROUND_HALF_UP, Decimal, localcontext
 
 from ..backtest.broker import execute
 from ..backtest.data import fingerprint
@@ -60,7 +60,7 @@ def _checks(prepared, extra):
     checks = []
 
     def check(label, detail, warn=False):
-        checks.append(dict(label=label, detail=detail, level="warning" if warn else "ok"))
+        checks.append({"label": label, "detail": detail, "level": "warning" if warn else "ok"})
 
     count = len(selection["evidence"])
     check("数据粒度", f"已核对 {count} 只股票的未复权日线、交易日历和选股日基准点位。")
@@ -136,11 +136,11 @@ def _prepare(config, data):
     _, _, anchor = inputs.benchmark(config["benchmark"], as_of, as_of)
     start = inputs.dates.index(as_of) + 1
     split = inputs.dates.index(config["train_end"]) + 1
-    preview = dict(config=config, checks=_checks(prepared, extra), selected=selection["selected"],
-                   train_start=inputs.dates[start], test_start=inputs.dates[split],
-                   train_sessions=split - start, test_sessions=len(inputs.dates) - split,
-                   selection_sha256=selection["run_sha256"], anchor_sha256=anchor,
-                   calendar_sha256=fingerprint(inputs.dates))
+    preview = {"config": config, "checks": _checks(prepared, extra), "selected": selection["selected"],
+               "train_start": inputs.dates[start], "test_start": inputs.dates[split],
+               "train_sessions": split - start, "test_sessions": len(inputs.dates) - split,
+               "selection_sha256": selection["run_sha256"], "anchor_sha256": anchor,
+               "calendar_sha256": fingerprint(inputs.dates)}
     return dict(preview, id=preview_id(preview)), prepared
 
 
@@ -158,12 +158,12 @@ def _row(result, extra=0):
     def total(field):
         return sum(Decimal(str(s.get(field, 0))) for s in securities)
 
-    return dict(name=spec["name"], version=spec["version"], extra_bps=extra,
-                return_pct=metrics["return_pct"], max_drawdown_pct=metrics["max_drawdown_pct"],
-                benchmark_pct=result["benchmark"]["return_pct"], excess_return_pp=result["excess_return_pp"],
-                fills=result["fills"], fees=float(total("total_fees")), slippage=float(total("total_slippage")),
-                rejections=int(total("rejections")), cancellations=int(total("cancellations")),
-                deferred_sessions=int(total("deferred_sessions")), pending=sum(bool(s["pending"]) for s in securities))
+    return {"name": spec["name"], "version": spec["version"], "extra_bps": extra,
+            "return_pct": metrics["return_pct"], "max_drawdown_pct": metrics["max_drawdown_pct"],
+            "benchmark_pct": result["benchmark"]["return_pct"], "excess_return_pp": result["excess_return_pp"],
+            "fills": result["fills"], "fees": float(total("total_fees")), "slippage": float(total("total_slippage")),
+            "rejections": int(total("rejections")), "cancellations": int(total("cancellations")),
+            "deferred_sessions": int(total("deferred_sessions")), "pending": sum(bool(s["pending"]) for s in securities)}
 
 
 def _regimes(window, curves, initial_cash):
@@ -187,10 +187,10 @@ def _regimes(window, curves, initial_cash):
         for growth, reference in days:
             portfolio *= growth
             benchmark *= reference
-        result.append(dict(kind=kind, days=len(days),
-                           return_pct=float(round((portfolio - 1) * 100, 6)) if days else None,
-                           benchmark_pct=float(round((benchmark - 1) * 100, 6)) if days else None,
-                           excess_return_pp=float(round((portfolio - benchmark) * 100, 6)) if days else None))
+        result.append({"kind": kind, "days": len(days),
+                       "return_pct": float(round((portfolio - 1) * 100, 6)) if days else None,
+                       "benchmark_pct": float(round((benchmark - 1) * 100, 6)) if days else None,
+                       "excess_return_pp": float(round((portfolio - benchmark) * 100, 6)) if days else None})
     return result
 
 
@@ -211,6 +211,6 @@ def run(preview, *, data=None):
         warnings = list(baseline["warnings"])
         if not scenarios[0]["fills"]:
             warnings.append("原成本样本外没有成交，请结合拒单、顺延和待执行信号核对。")
-        return dict(winner=train["winner"], training=[_row(row) for row in train["results"]],
-                    scenarios=scenarios, regimes=_regimes(window, curves, winner.initial_cash),
-                    frozen_sha256=train["frozen_sha256"], run_sha256=baseline["run_sha256"], warnings=warnings)
+        return {"winner": train["winner"], "training": [_row(row) for row in train["results"]],
+                "scenarios": scenarios, "regimes": _regimes(window, curves, winner.initial_cash),
+                "frozen_sha256": train["frozen_sha256"], "run_sha256": baseline["run_sha256"], "warnings": warnings}

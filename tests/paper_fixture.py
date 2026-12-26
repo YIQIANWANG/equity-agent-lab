@@ -1,6 +1,6 @@
 """Offline market clock shared by browser and service tests, never installed in production."""
 from contextlib import contextmanager
-from datetime import datetime, date
+from datetime import date, datetime
 from pathlib import Path
 from unittest.mock import patch
 

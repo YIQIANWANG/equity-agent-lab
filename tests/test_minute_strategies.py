@@ -2,13 +2,17 @@ import json
 from concurrent.futures import ThreadPoolExecutor
 
 from lab_case import ServiceCase
+
 from equity_agent_lab.workbench import minute_strategies
 from equity_agent_lab.workbench.store import Store
 
 
 class MinuteStrategies(ServiceCase):
     url = "/api/minute-strategies"
-    body = dict(name="动量-5m", version=1, interval=5, fast=3, slow=8)
+
+    def setUp(self):
+        super().setUp()
+        self.body = {"name": "动量-5m", "version": 1, "interval": 5, "fast": 3, "slow": 8}
 
     def test_defaults_and_daily_isolation(self):
         examples = self.api.get(self.url).json()
@@ -37,11 +41,11 @@ class MinuteStrategies(ServiceCase):
         self.assertEqual(len({r["id"] for r in rows}), 5)
 
     def test_rejects_invalid_or_ambiguous_parameters(self):
-        cases = [dict(name=""), dict(name="x/y"), dict(name="a"*65), dict(version=0), dict(version=True),
-                 dict(interval=True), dict(interval=5.0), dict(interval=4), dict(interval="5"),
-                 dict(fast=False), dict(fast=8), dict(fast=0), dict(slow=2), dict(slow=501),
-                 dict(commission_bps=-1), dict(minimum_commission=2.001), dict(sell_tax_bps="5"),
-                 dict(transfer_bps=0.00001), dict(slippage_bps=1001), dict(slippage_bps=False), dict(id="x")]
+        cases = [{"name": ""}, {"name": "x/y"}, {"name": "a"*65}, {"version": 0}, {"version": True},
+                 {"interval": True}, {"interval": 5.0}, {"interval": 4}, {"interval": "5"},
+                 {"fast": False}, {"fast": 8}, {"fast": 0}, {"slow": 2}, {"slow": 501},
+                 {"commission_bps": -1}, {"minimum_commission": 2.001}, {"sell_tax_bps": "5"},
+                 {"transfer_bps": 0.00001}, {"slippage_bps": 1001}, {"slippage_bps": False}, {"id": "x"}]
         for changes in cases:
             with self.subTest(changes=changes):
                 self.assertEqual(self.api.post(self.url, json=dict(self.body, **changes)).status_code, 422)

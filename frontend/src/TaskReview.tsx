@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import { agentModel, api, modelLabel, sessionPath, type ModelCatalog } from './api'
-import { useResource } from './Results'
+import { useResource } from './useResource'
 import { Materials, type Material } from './Reviews'
 
 type Preview = {

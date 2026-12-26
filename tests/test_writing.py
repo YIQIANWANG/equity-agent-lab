@@ -26,7 +26,7 @@ class WritingTests(unittest.IsolatedAsyncioTestCase):
         self.chat = Chat(self.store, None, catalog)
 
     async def call(self, **changes):
-        args = dict(role="stock", key="private-key", prompt="private-input", authorized=True)
+        args = {"role": "stock", "key": "private-key", "prompt": "private-input", "authorized": True}
         return await writing.generate(self.chat, **dict(args, **changes))
 
     async def test_isolated_runner_and_usage_omit_material(self):
@@ -35,7 +35,7 @@ class WritingTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(message, "投研评审：private-input")
             self.assertFalse(await approve("shell"))
             emit("session", "private-session")
-            emit("usage", dict(input_tokens=17, output_tokens=2, data="private-data"))
+            emit("usage", {"input_tokens": 17, "output_tokens": 2, "data": "private-data"})
             emit("delta", " private-")
             emit("delta", "output ")
 
@@ -51,13 +51,13 @@ class WritingTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_authorization_and_reservation_precede_calls(self):
         self.chat.run = AsyncMock()
-        for bad in (dict(authorized=False), dict(authorized=1), dict(key=""),
-                    dict(prompt=" "), dict(role="job"), dict(model_id="unknown")):
+        for bad in ({"authorized": False}, {"authorized": 1}, {"key": ""},
+                    {"prompt": " "}, {"role": "job"}, {"model_id": "unknown"}):
             with self.assertRaises(ValueError):
                 await self.call(**bad)
-        with patch.object(self.store, "put", side_effect=sqlite3.OperationalError):
-            with self.assertRaisesRegex(ValueError, "未调用"):
-                await self.call()
+        with patch.object(self.store, "put", side_effect=sqlite3.OperationalError), \
+                self.assertRaisesRegex(ValueError, "未调用"):
+            await self.call()
         self.chat.run.assert_not_called()
         self.assertEqual(self.store.all("turns"), [])
 
@@ -77,7 +77,7 @@ class WritingTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_timeout_error_tool_empty_and_oversized_output(self):
         async def run(message, resume, emit, approve):
-            emit("usage", dict(input_tokens=4))
+            emit("usage", {"input_tokens": 4})
             if scenario == "timeout":
                 await asyncio.sleep(1)
             if scenario == "exception":
@@ -98,6 +98,22 @@ class WritingTests(unittest.IsolatedAsyncioTestCase):
             self.chat.run.assert_awaited_once()
         self.assertEqual([(r["status"], r["input_tokens"]) for r in self.store.all("usage")],
                          [("error", 4)] * 5)
+
+    async def test_provider_failure_keeps_details_private_and_reserves_request(self):
+        class ProviderFailure(Exception):
+            pass
+
+        marker = "private-provider-marker"
+        self.chat.run = AsyncMock(side_effect=ProviderFailure(marker))
+        with self.assertNoLogs(level="WARNING"), self.assertRaises(ValueError) as exc:
+            await self.call()
+        self.assertIn("模型调用失败", str(exc.exception))
+        self.assertNotIn(marker, str(exc.exception))
+        self.assertNotIn(marker, str(self.store.snapshot("usage", "turns")))
+        self.assertEqual(self.store.all("usage")[0]["status"], "error")
+        with self.assertRaises(Conflict):
+            await self.call()
+        self.chat.run.assert_awaited_once()
 
     async def test_cancelled_call_cannot_be_reissued(self):
         self.chat.run = AsyncMock(side_effect=asyncio.CancelledError)

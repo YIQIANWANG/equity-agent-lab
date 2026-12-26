@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
 """precheck.py 回归：四项判据 + 三种裁决 + 缺字段拒绝。"""
 import copy
 import pathlib
@@ -10,7 +9,7 @@ from decimal import Decimal
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-import precheck  # noqa: E402
+import precheck
 
 
 def pack(**over):
@@ -100,7 +99,7 @@ class TestGuards(unittest.TestCase):
     def test_wacc_math_matches_formula(self):
         r = precheck.evaluate(pack())
         ke = Decimal("0.05") + Decimal("1.0") * Decimal("0.051")
-        kd_after = Decimal("0.04") * (Decimal("1") - Decimal("0.25"))
+        kd_after = Decimal("0.04") * (Decimal(1) - Decimal("0.25"))
         expect = ke * Decimal("0.9") + kd_after * Decimal("0.1")
         self.assertAlmostEqual(float(Decimal(r["wacc"])), float(expect), places=12)
 

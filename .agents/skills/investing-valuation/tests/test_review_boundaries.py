@@ -1,11 +1,11 @@
 """Independent review regressions (独立维护版：方法测试自原快卡线迁入). All evidence/amounts are synthetic."""
-from pathlib import Path
-from decimal import Decimal
 import json
 import subprocess
 import sys
 import tempfile
 import unittest
+from decimal import Decimal
+from pathlib import Path
 
 from test_valuation_model import fixture, load_model
 
@@ -31,7 +31,7 @@ class TestReviewBoundaries(unittest.TestCase):
                 row['amount'] = '100'
             with self.subTest(aa=value):
                 result = load_model().calculate(data)
-                self.assertGreater(Decimal(result['precise_return_pct']), Decimal('5'),
+                self.assertGreater(Decimal(result['precise_return_pct']), Decimal(5),
                                    '保留原公式算术底稿，不能用改公式修复误绿')
                 self.assertEqual(result['decision']['color'], 'gray')
                 self.assertIsNone(result['target_price'])
@@ -77,7 +77,7 @@ class TestReviewBoundaries(unittest.TestCase):
             {'year': year, 'dividends': '10', 'profit': '100', 'source': 'synthetic FY'}
             for year in (2023, 2024, 2025)])
         result = load_model().calculate(data)
-        self.assertEqual(Decimal(result['payout_pct']), Decimal('10'))
+        self.assertEqual(Decimal(result['payout_pct']), Decimal(10))
         self.assertEqual(Decimal(result['precise_return_pct']), Decimal('1.8'))
         self.assertNotEqual(result['decision']['color'], 'green')
         self.assertTrue(result['warnings'])
@@ -119,7 +119,7 @@ class TestReviewBoundaries(unittest.TestCase):
             src.write_text(raw, encoding='utf-8')
             proc = subprocess.run([sys.executable, '-B', str(ROOT/'scripts/valuation_model.py'),
                                    '--data', str(src), '--out', str(out), '--card-out', str(card)],
-                                  text=True, capture_output=True, timeout=30)
+                                  check=False, text=True, capture_output=True, timeout=30)
             self.assertEqual(proc.returncode, 0, proc.stderr)
             actual = json.loads(out.read_text())
             self.assertEqual(actual['precise_return_pct'], expected['precise_return_pct'])

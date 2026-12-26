@@ -1,14 +1,14 @@
 """On-demand data for mainland Chinese equities. No local market data cache."""
+from __future__ import annotations
 
 from datetime import date, datetime, time
-from typing import Optional
 
 from . import disclosures, history, quotes
 from .benchmark import get_benchmark
 from .common import SHANGHAI, DataError, Symbol, parse_symbol
 from .trading import trading_days
 
-__all__ = ["DataError", "get_quote", "get_history", "get_financials", "get_announcements", "get_benchmark"]
+__all__ = ["DataError", "get_announcements", "get_benchmark", "get_financials", "get_history", "get_quote"]
 
 
 def _result(kind: str, symbol: Symbol, payload: dict) -> dict:
@@ -44,7 +44,7 @@ def get_quote(symbol: str) -> dict:
 
 
 def get_history(symbol: str, start: str, end: str, adjustment: str = "none", *,
-                sessions: Optional[set[date]] = None) -> dict:
+                sessions: set[date] | None = None) -> dict:
     """Only closed daily observations. Missing sessions remain visible in JSON."""
     security = parse_symbol(symbol)
     first, last = _interval(start, end)
@@ -76,7 +76,7 @@ def get_history(symbol: str, start: str, end: str, adjustment: str = "none", *,
     return _result("history", security, result)
 
 
-def get_financials(symbol: str, period: str, as_of: str = None) -> dict:
+def get_financials(symbol: str, period: str, as_of: str | None = None) -> dict:
     security = parse_symbol(symbol)
     cutoff = _day(as_of) if as_of is not None else datetime.now(SHANGHAI).date()
     return _result("financials", security, disclosures.financials(security, _day(period), cutoff))

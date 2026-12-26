@@ -10,6 +10,7 @@ from uuid import uuid4
 
 from lab_case import ServiceCase
 from review_fixture import review_reply
+
 from equity_agent_lab import market
 from equity_agent_lab.workbench import context, models, paper, store
 from equity_agent_lab.workbench.retrospectives import _key
@@ -44,11 +45,11 @@ class Retrospectives(ServiceCase):
         self.mock(market.common, "urlopen", side_effect=AssertionError("unexpected network access"))
         self.account = paper.activate(self.store, self.ids[1], "600001", now=self.at("2025-01-06T08:00"))
         stock = self.post("watch", symbol="600001.SH", reason="跟踪新合同", metrics=["price"], invalid_if="流失")
-        self.thesis = dict(request_id=str(uuid4()), title="收入结构改善", hypothesis="新客户将降低收入集中度",
-                           invalid_if="大客户占比上升", review_on="2025-01-17", authorized=True,
-                           support=[dict(text="签约数量增加", source="合同公告", date="2025-01-02")],
-                           opposition=[], opposition_gap="缺少分部数据",
-                           origin=dict(kind="watch", id=stock["id"], version=1))
+        self.thesis = {"request_id": str(uuid4()), "title": "收入结构改善", "hypothesis": "新客户将降低收入集中度",
+                       "invalid_if": "大客户占比上升", "review_on": "2025-01-17", "authorized": True,
+                       "support": [{"text": "签约数量增加", "source": "合同公告", "date": "2025-01-02"}],
+                       "opposition": [], "opposition_gap": "缺少分部数据",
+                       "origin": {"kind": "watch", "id": stock["id"], "version": 1}}
         self.at("2025-01-06T09:00")
         self.original = self.post("theses", **self.thesis)
         self.key = self.original["id"]
@@ -69,15 +70,15 @@ class Retrospectives(ServiceCase):
 
     def body(self, key=None, **changes):
         draft = self.draft(key)
-        return dict(dict(thesis_id=draft["basis"]["id"], draft_id=draft["draft_id"],
-                         symbol=draft["basis"]["symbol"], comparison_gap="暂缺可核对数据",
-                         judgment="refuted", outcome="头部客户占比上升", date="2025-01-17",
-                         source="合成季报第八页", execution="unfilled", execution_note="未能按计划建仓",
-                         limit="price_limit", unfilled_reason="当日触及涨停", lesson="拆分客户数和收入贡献",
-                         authorized=True), **changes)
+        return dict({"thesis_id": draft["basis"]["id"], "draft_id": draft["draft_id"],
+                     "symbol": draft["basis"]["symbol"], "comparison_gap": "暂缺可核对数据",
+                     "judgment": "refuted", "outcome": "头部客户占比上升", "date": "2025-01-17",
+                     "source": "合成季报第八页", "execution": "unfilled", "execution_note": "未能按计划建仓",
+                     "limit": "price_limit", "unfilled_reason": "当日触及涨停", "lesson": "拆分客户数和收入贡献",
+                     "authorized": True}, **changes)
 
     def preview(self, **changes):
-        args = dict(thesis_id=self.key, symbol="600001.SH")
+        args = {"thesis_id": self.key, "symbol": "600001.SH"}
         return self.post(BASE + "/preview", **dict(args, **changes))
 
     def decision(self, note):
@@ -119,8 +120,8 @@ class Retrospectives(ServiceCase):
         revised = self.post("theses", **dict(self.thesis, previous_id=self.key, title="修订判断"))
 
         def event(text, key=None, **changes):
-            data = dict(thesis_id=key or self.key, text=text, kind="opposition",
-                        date="2025-01-17", source="核对记录", authorized=True)
+            data = {"thesis_id": key or self.key, "text": text, "kind": "opposition",
+                    "date": "2025-01-17", "source": "核对记录", "authorized": True}
             self.post("events", **dict(data, **changes))
 
         event("新版反证", revised["id"])
@@ -158,7 +159,7 @@ class Retrospectives(ServiceCase):
         self.at("2025-01-16T23:59:59")
         self.assertEqual(self.get(BASE)["items"], [])
         self.get(BASE + "/" + saved["id"], 409)
-        self.post("sessions", 409, title="未来", context=dict(kind="retrospective", id=saved["id"]))
+        self.post("sessions", 409, title="未来", context={"kind": "retrospective", "id": saved["id"]})
 
     def test_rejects_test_prices_even_when_both_providers_agree(self):
         self.stock["source"] = self.index["source"] = "synthetic"
@@ -187,7 +188,7 @@ class Retrospectives(ServiceCase):
         row = str(self.store.all(BASE))
         for key in ("volume_lots", "curve", "orders", "cash_after", "initial_cash", "signals_by_day"):
             self.assertNotIn(key, row)
-        self.assertFalse((self.root / "results").exists())
+        self.assertFalse((self.root / "data/results").exists())
 
     def test_changed_prices_different_stock_and_future_account_are_never_saved(self):
         self.preview(symbol="600036.SH", expected=400)
@@ -215,7 +216,7 @@ class Retrospectives(ServiceCase):
         report = self.post("reports", session_id=sid, turn="first", title="600036.SH 合成报告",
                            excerpt="合同数量不能代表收入占比", evidence_date="2025-01-03",
                            source="合成公告", authorized=True)
-        origin = dict(kind="report", id=report["id"], version=1)
+        origin = {"kind": "report", "id": report["id"], "version": 1}
         thesis = self.post("theses", **dict(self.thesis, origin=origin, request_id=str(uuid4())))
         key = thesis["id"]
         self.at("2025-01-17T16:00")
@@ -249,13 +250,13 @@ class Retrospectives(ServiceCase):
     def test_no_plan_missing_evidence_invalid_fields_and_authorization(self):
         body = self.body()
         self.assertEqual(self.api.post("/api/" + BASE, json=body, headers={"X-Lab-Token": ""}).status_code, 403)
-        for status, changes in [(400, dict(authorized=False)), (422, dict(authorized=1)),
-                                (422, dict(performance={"stock_pct": 10})), (422, dict(updated="2025-01-17")),
-                                (400, dict(source="密码：private-fixture")), (400, dict(outcome='{"close": 8}')),
-                                (400, dict(limit="none")), (400, dict(unfilled_reason="")),
-                                (400, dict(execution="no_plan")), (400, dict(comparison_gap="")),
-                                (400, dict(symbol="600036.SH")), (400, dict(paper_id=self.account["id"])),
-                                (400, dict(preview_id="0" * 64)), (409, dict(draft_id="0" * 64))]:
+        for status, changes in [(400, {"authorized": False}), (422, {"authorized": 1}),
+                                (422, {"performance": {"stock_pct": 10}}), (422, {"updated": "2025-01-17"}),
+                                (400, {"source": "密码：private-fixture"}), (400, {"outcome": '{"close": 8}'}),
+                                (400, {"limit": "none"}), (400, {"unfilled_reason": ""}),
+                                (400, {"execution": "no_plan"}), (400, {"comparison_gap": ""}),
+                                (400, {"symbol": "600036.SH"}), (400, {"paper_id": self.account["id"]}),
+                                (400, {"preview_id": "0" * 64}), (409, {"draft_id": "0" * 64})]:
             with self.subTest(fields=list(changes)):
                 response = self.post(BASE, status, **dict(body, **changes))
                 self.assertNotIn("private-fixture", str(response))
@@ -271,7 +272,7 @@ class Retrospectives(ServiceCase):
         self.post(BASE, 409, **before)
         body = self.body()
         saved = self.post(BASE, **body)
-        session = self.post("sessions", title="讨论", context=dict(kind="retrospective", id=saved["id"]))
+        session = self.post("sessions", title="讨论", context={"kind": "retrospective", "id": saved["id"]})
         self.assertEqual(session["role"], "chat")
         ref = session["context"]
         original = context.prompt(self.store, ref, "复核")
@@ -303,9 +304,9 @@ class Retrospectives(ServiceCase):
 
     def test_hidden_sample_does_not_block_review_of_the_same_thesis(self):
         key = _key(self.key)
-        old = self.store.put(BASE, key, dict(thesis_id=self.key, performance={"synthetic": True}))
-        ref = dict(kind="retrospective", id=key)
-        self.store.put("sessions", "old", dict(title="样本讨论", context=ref))
+        old = self.store.put(BASE, key, {"thesis_id": self.key, "performance": {"synthetic": True}})
+        ref = {"kind": "retrospective", "id": key}
+        self.store.put("sessions", "old", {"title": "样本讨论", "context": ref})
         body = self.body()
         saved = self.post(BASE, **body)
         self.assertEqual(self.post(BASE, **body), saved)

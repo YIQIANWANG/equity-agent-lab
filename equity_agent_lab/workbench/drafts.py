@@ -21,7 +21,7 @@ def resolve_codes(text):
     """Empty means no explicit code, None means contradictory or invalid."""
     plain = re.sub(r"https?://\S+", "", text)
     found = set()
-    for m in re.finditer(r"(?<![0-9A-Za-z.])(?:sh|sz)?[0-9]{6}(?:\.(?:sh|sz|bj|hk))?(?![a-zA-Z0-9]|\.[0-9])",plain,re.I):
+    for m in re.finditer(r"(?<![0-9A-Za-z.])(?:sh|sz)?[0-9]{6}(?:\.(?:sh|sz|bj|hk))?(?![a-zA-Z0-9]|\.[0-9])",plain,re.IGNORECASE):
         raw=m.group()
         if raw.isdigit() and (not raw.startswith(("0","6","3")) or
                 re.match(r"\s*(?:元|股(?!票|价|份)|吨|万元|亿元|万股|手|港元|美元|%)",plain[m.end():])):

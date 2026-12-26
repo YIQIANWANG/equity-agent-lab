@@ -1,15 +1,15 @@
 """Validate and normalize an M1 daily history response for cash equity simulation."""
+from __future__ import annotations
 
 import hashlib
 import json
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date
-from decimal import Decimal, ROUND_HALF_UP
-from typing import Iterable, Optional
+from decimal import ROUND_HALF_UP, Decimal
 
-from ..market.common import Symbol, parse_symbol
-
+from ..market.common import DataError, Symbol, parse_symbol
 
 CENT = Decimal("0.01")
 
@@ -45,12 +45,12 @@ def _number(value, key, *, price=False) -> Decimal:
 @dataclass(frozen=True)
 class Bar:
     day: date
-    opening: Optional[Decimal] = None
-    close: Optional[Decimal] = None
-    upper: Optional[Decimal] = None
-    lower: Optional[Decimal] = None
+    opening: Decimal | None = None
+    close: Decimal | None = None
+    upper: Decimal | None = None
+    lower: Decimal | None = None
     dividend: Decimal = Decimal(0)
-    blocked: Optional[str] = None
+    blocked: str | None = None
 
 
 def price_limits(symbol: Symbol, day: date, reference: Decimal) -> tuple[Decimal, Decimal]:
@@ -87,7 +87,7 @@ def prepare_history(history: dict, suspended_dates: Iterable[str], *, minimum_tr
     previous = None
     for row in rows:
         if not isinstance(row, dict):
-            raise ValueError("日线格式无效")
+            raise DataError("日线格式无效")
         day = _day(row.get("date"))
         if day in gaps or (bars and day <= bars[-1].day):
             raise ValueError("交易日期重复、逆序或与缺口冲突")

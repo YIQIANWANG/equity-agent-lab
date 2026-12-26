@@ -15,7 +15,6 @@ from equity_agent_lab.workbench.paper import activate, advance
 from equity_agent_lab.workbench.store import Conflict, Store
 from equity_agent_lab.workbench.strategies import strategies
 
-
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -53,8 +52,8 @@ class PaperTests(unittest.TestCase):
 
     def test_hidden_sample_cannot_reserve_a_live_account_key(self):
         key = fingerprint(["paper", self.one["id"], "600001.SH"])
-        old = self.store.put("paper", key, dict(source="synthetic", symbol="600001.SH",
-                                                strategy_id=self.one["id"], cash=13))
+        old = self.store.put("paper", key, {"source": "synthetic", "symbol": "600001.SH",
+                                            "strategy_id": self.one["id"], "cash": 13})
         self.assertIsNone(self.store.find("paper", key))
         with self.store.atomic(dry_run=True) as tx:
             activate(tx, self.one["id"], "600001", now=clock(6, 10))
@@ -81,7 +80,7 @@ class PaperTests(unittest.TestCase):
 
     def test_failed_replacement_preserves_sample_inside_a_caught_transaction(self):
         key = fingerprint(["paper", self.one["id"], "600001.SH"])
-        old = self.store.put("paper", key, dict(source="synthetic"))
+        old = self.store.put("paper", key, {"source": "synthetic"})
         with self.store.atomic() as tx:
             # Fail only the second insert, after the hidden account was moved.
             with tx.connection() as conn:
@@ -97,19 +96,19 @@ class PaperTests(unittest.TestCase):
 
     def test_archive_slot_and_unrelated_hidden_rows_are_never_overwritten(self):
         key = fingerprint(["paper", self.one["id"], "600001.SH"])
-        sample = dict(source="synthetic")
+        sample = {"source": "synthetic"}
         self.store.put("paper", key, sample)
         self.store.put("legacy-sample:paper", key, dict(sample, cash=9))
-        self.store.put("lab", key, dict(preview={"config": {"source": "sample"}}))
-        self.store.put("pool_links", key, dict(kind="lab", synthetic=True, entry_id="a", target_id="b"))
+        self.store.put("lab", key, {"preview": {"config": {"source": "sample"}}})
+        self.store.put("pool_links", key, {"kind": "lab", "synthetic": True, "entry_id": "a", "target_id": "b"})
         with self.store.connection() as conn:
             rows = conn.execute("SELECT * FROM records WHERE id=? ORDER BY kind", (key,)).fetchall()
         with self.assertRaises(Conflict):
             self.open_account()
         with self.assertRaises(Conflict):
-            self.store.put("lab", key, dict(preview={"config": {"source": "online"}}))
+            self.store.put("lab", key, {"preview": {"config": {"source": "online"}}})
         with self.assertRaises(Conflict):
-            self.store.put("pool_links", key, dict(kind="lab", synthetic=False, entry_id="a", target_id="b"))
+            self.store.put("pool_links", key, {"kind": "lab", "synthetic": False, "entry_id": "a", "target_id": "b"})
         with self.store.connection() as conn:
             self.assertEqual(conn.execute("SELECT * FROM records WHERE id=? ORDER BY kind", (key,)).fetchall(), rows)
 
@@ -203,9 +202,9 @@ class PaperTests(unittest.TestCase):
 
     def test_fallback_and_inconsistent_ledger_never_publish(self):
         key = activate(self.store, self.three["id"], "600001.SH", now=clock(6, 8))["id"]
-        with patch.dict(self.data, source="eastmoney"):
-            with self.assertRaisesRegex(ValueError, "缺少公司行为"):
-                advance(self.store, key, now=clock(10))
+        with patch.dict(self.data, source="eastmoney"), \
+                self.assertRaisesRegex(ValueError, "缺少公司行为"):
+            advance(self.store, key, now=clock(10))
         self.assertIsNone(self.store.get("paper", key)["as_of"])
         original = advance(self.store, key, now=clock(10))
         self.assertTrue(original["orders"])

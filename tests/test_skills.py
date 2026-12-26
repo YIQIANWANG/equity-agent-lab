@@ -2,7 +2,7 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from equity_agent_lab.workbench.preset import SKILLS, validate_skills, company_methods
+from equity_agent_lab.workbench.preset import SKILLS, company_methods, validate_skills
 
 
 class ProjectSkillTests(unittest.TestCase):

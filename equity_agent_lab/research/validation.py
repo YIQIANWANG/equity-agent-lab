@@ -1,7 +1,7 @@
 """Chronological holdout with a frozen stock list, strategy and equal initial sleeves."""
 
 from dataclasses import dataclass
-from decimal import Decimal, ROUND_HALF_UP, localcontext
+from decimal import ROUND_HALF_UP, Decimal, localcontext
 
 from ..backtest import METHOD, _simulate, parse_strategy
 from ..backtest.components import market_gate

@@ -71,19 +71,21 @@ def _scan(payload, code):
         for term in _TERMS:
             if _mentions(text, term):
                 matches.setdefault(term, []).append(page)
-    return dict(conflict=bool(codes - {code}), code_pages=code_pages, locations=matches,
-                scanned_pages=min(count, MAX_PAGES), truncated=count > MAX_PAGES)
+    return {"conflict": bool(codes - {code}), "code_pages": code_pages, "locations": matches,
+            "scanned_pages": min(count, MAX_PAGES), "truncated": count > MAX_PAGES}
 
 
 def _worker(path, code):
     # A stalled HTTP peer or expensive object graph cannot outlive the parent
     # timeout. No PDF bytes, extracted text or provider messages travel back.
+    from pypdf.errors import PyPdfError
+
     payload = _download(path)
     digest = hashlib.sha256(payload).hexdigest()
     try:
         return dict(sha256=digest, **_scan(payload, code))
-    except Exception:
-        return dict(sha256=digest)
+    except (PyPdfError, ValueError, TypeError, OSError, ArithmeticError, LookupError, RecursionError):
+        return {"sha256": digest}
 
 
 def _inspect(path, code):
@@ -104,9 +106,9 @@ def _item(row, code, start, end):
     pdf, detail = _PDF.fullmatch(url), _DETAIL.fullmatch(url)
     if not pdf and (not detail or (detail[1], detail[2]) != (code, row["date"])):
         raise ValueError
-    item = dict(title=title, date=row["date"], available_on=row["date"], url=url, pages=[], code_pages=[],
-                keywords=[], locations={}, state="index_only", sha256=None, scanned_pages=0, truncated=False,
-                correction=any(key in title for key in _CORRECTIONS), reason="仅有公告详情索引")
+    item = {"title": title, "date": row["date"], "available_on": row["date"], "url": url, "pages": [], "code_pages": [],
+            "keywords": [], "locations": {}, "state": "index_only", "sha256": None, "scanned_pages": 0, "truncated": False,
+            "correction": any(key in title for key in _CORRECTIONS), "reason": "仅有公告详情索引"}
     if not pdf:
         return item
     folder = date.fromisoformat(pdf[2])
@@ -152,8 +154,8 @@ def check(symbol: str, start: date, end: date, *, index=None) -> dict:
         raise ValueError("公告原件核对需要起始日")
     if index is None:
         index = disclosure_research.announcements(info["symbol"], start, end)
-    warnings = ["以巨潮披露自然日标注可得日，日内时点未知。指纹对应本次取得的版本，不能证明历史版本未变。"
-                "页码从 1 开始，仅核对代码及主题词，不代表核实财务数字。"]
+    warnings = [("以巨潮披露自然日标注可得日，日内时点未知。指纹对应本次取得的版本，不能证明历史版本未变。"
+                "页码从 1 开始，仅核对代码及主题词，不代表核实财务数字。")]
     rows = index.get("items")
     if not isinstance(rows, list) or any(index.get(key) != value for key, value in info.items()):
         rows = []

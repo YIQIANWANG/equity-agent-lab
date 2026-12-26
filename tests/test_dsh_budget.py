@@ -5,7 +5,6 @@ import subprocess
 import unittest
 from pathlib import Path
 
-
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -65,5 +64,5 @@ for (const config of [{probe:true}, {reviewSha256:"b".repeat(64)}]) {
 """
         test = subprocess.run([shutil.which("node"), "--input-type=module", "-"], cwd=ROOT,
                               input=script, env={"PATH": os.defpath}, text=True,
-                              capture_output=True, timeout=10)
+                              capture_output=True, check=False, timeout=10)
         self.assertEqual(test.returncode, 0, test.stderr)

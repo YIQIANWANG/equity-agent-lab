@@ -36,7 +36,7 @@ def _number(value):
 def _card(kind, text, day, source, state, url=None):
     if state not in ("ok", "partial", "conflict") or len(text) > 300 or len(source) > 280:
         raise ValueError
-    return dict(kind=kind, text=text, date=day.isoformat(), source=source, url=url, state=state)
+    return {"kind": kind, "text": text, "date": day.isoformat(), "source": source, "url": url, "state": state}
 
 
 def _quote(symbol, at, row):

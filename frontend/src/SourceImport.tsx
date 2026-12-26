@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { api } from './api'
+import { agentModel, api, type ModelCatalog } from './api'
 import './source-import.css'
 
 type Kind = 'web' | 'pdf' | 'image'
@@ -22,6 +22,8 @@ export function SourceImport({token, close, open}: {
   const [kind, choose] = useState<Kind>('web')
   const [preview, show] = useState<Extracted>()
   const [title, setTitle] = useState('')
+  const [catalog, setCatalog] = useState<ModelCatalog>()
+  const model = catalog?.models.find(item => item.id === agentModel(catalog))
   const [authorized, authorize] = useState(false)
   const [analyze, review] = useState(false)
   const [symbol, setSymbol] = useState('')
@@ -42,6 +44,21 @@ export function SourceImport({token, close, open}: {
     request.current = ''
   }
 
+  async function refreshModel() {
+    authorize(false)
+    review(false)
+    setCatalog(undefined)
+    fail('')
+    lock(true)
+    try {
+      setCatalog(await api<ModelCatalog>('models', token))
+    } catch {
+      fail('无法读取投研助手的模型，请刷新型号。')
+    } finally {
+      lock(false)
+    }
+  }
+
   async function submit(event: FormEvent) {
     event.preventDefault()
     if (busy) return
@@ -52,21 +69,18 @@ export function SourceImport({token, close, open}: {
         const value = kind === 'web' ? field.current!.value.trim() : await encode(field.current?.files?.[0])
         if (!active.current) return
         const result = await api<Extracted>('sources/extract', token, {kind, value})
-        if (active.current) show(result)
-      } else if (authorized && preview.text.trim() && title.trim()) {
+        if (active.current) {
+          show(result)
+          await refreshModel()
+        }
+      } else if (authorized && model && catalog && preview.text.trim() && title.trim()) {
         // Reuse the authorization ID after an ambiguous response if the reviewed input is unchanged.
         request.current ||= crypto.randomUUID()
         const result = await api<{id:string}>('sources/organize', token, {
           request_id: request.current, authorized, title: title.trim(), text: preview.text.trim(), source: preview.source,
+          model_id: model.id, model_rev: catalog.rev,
+          review: analyze ? { authorized: true, symbol: symbol.trim() } : undefined,
         })
-        if (active.current && analyze) {
-          try {
-            await api('viewpoints', token, { request_id: 'import_' + request.current,
-              authorized: true, report_id: result.id, symbol: symbol.trim() })
-          } catch {
-            throw new Error('文档已保存，尚未确认五方评审是否启动。请在研究文档中核对进度和用量。')
-          }
-        }
         if (active.current) open(result.id)
       }
     } catch (e) {
@@ -106,11 +120,17 @@ export function SourceImport({token, close, open}: {
           <label>提取内容<textarea aria-label="提取内容" required rows={14} maxLength={16000} value={preview.text}
             onChange={e => {show({...preview, text:e.target.value}); changed()}} /></label>
           <div className="archive-consent">
-            <label><input type="checkbox" checked={authorized} onChange={e => { authorize(e.target.checked); review(false) }} />
+            <div className="report-bar">
+              <strong>{model ? model.model + ' · ' + model.provider + (model.mode === 'desktop' ? ' · 桌面 GPT' : ' · 独立 DSH')
+                : catalog ? '投研助手模型不可用，请先配置模型' : busy ? '正在核对投研助手的模型…' : '暂时无法读取型号'}</strong>
+              <button type="button" className="quiet" onClick={() => void refreshModel()}>刷新型号</button>
+            </div>
+            <label><input type="checkbox" disabled={!model} checked={authorized} onChange={e => { authorize(e.target.checked); review(false) }} />
               授权使用投研助手的模型整理一次</label>
             <p>请先校对上方文字并清除敏感内容。生成时会将标题与核对后的文字发送到模型，可能产生费用。来源和整理结果将保存到研究文档。</p>
             <label><input type="checkbox" disabled={!authorized} checked={analyze} onChange={e => review(e.target.checked)} />
               另授权对生成的文档进行五方评审，最多再调用五次投研助手的模型</label>
+            {analyze && <p>评审会使用上方同一型号。提交后离开本页不会取消任务，可在研究文档中查看进度。</p>}
             {analyze && <label>评审标的<input value={symbol} required maxLength={9} placeholder="沪深股票代码"
               onChange={e => setSymbol(e.target.value)} /></label>}
           </div>

@@ -4,7 +4,7 @@ import re
 from decimal import Decimal
 
 from ..market import _day
-from ..market.common import parse_symbol
+from ..market.common import DataError, parse_symbol
 from .factors import FACTORS, FINANCIAL_FACTORS
 
 
@@ -36,7 +36,7 @@ def _universe(spec, cutoff):
         raise ValueError("股票池资料晚于选股日，禁止使用未来成分")
     count = _positive(spec["expected_count"], "expected_count")
     if not isinstance(spec["members"], list):
-        raise ValueError("members 应为股票池成员数组")
+        raise DataError("members 应为股票池成员数组")
     members = {}
     for item in spec["members"]:
         _keys(item, {"symbol", "since"}, ("until", "delisted_on"))
@@ -100,7 +100,7 @@ def parse_plan(config):
 
     suspended = config.get("suspended_dates", {})
     if not isinstance(suspended, dict):
-        raise ValueError("suspended_dates 须为按证券代码索引的日期列表")
+        raise DataError("suspended_dates 须为按证券代码索引的日期列表")
     for code, dates in suspended.items():
         if code not in active or not isinstance(dates, list) or len({_day(d) for d in dates}) != len(dates):
             raise ValueError("停牌日期重复、格式错误或证券不在选股日股票池中")

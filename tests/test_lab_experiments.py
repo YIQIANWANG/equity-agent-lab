@@ -8,12 +8,12 @@ from unittest.mock import patch
 
 from lab_case import ServiceCase
 from validation_fixture import experiment, validation_fixture
+
 from equity_agent_lab import market
 from equity_agent_lab.backtest.data import fingerprint
 from equity_agent_lab.research import lab
 from equity_agent_lab.workbench import context
 from equity_agent_lab.workbench.store import Store
-
 
 LAB = "/api/lab"
 PREVIEW = LAB + "/preflight"
@@ -39,12 +39,12 @@ class LockedExperiments(ServiceCase):
 
     def test_preview_is_read_only_and_rejects_ambiguous_or_untrusted_options(self):
         before = self.store.path.read_bytes()
-        for change in [dict(strategies=[]), dict(strategies=self.ids[:1] * 2),
-                       dict(strategies=["a" * 64]), dict(source="sample"), dict(plan={}),
-                       dict(train_end="2025-01-18"), dict(strategies=self.ids * 7),
-                       dict(extra_bps=True), dict(extra_bps=0), dict(extra_bps=501), dict(extra_bps=2.5),
-                       dict(frequency="minute"), dict(benchmark="000905.SH"), dict(authorized=True),
-                       dict(plan={"secret": "private-fixture"}, source="online")]:
+        for change in [{"strategies": []}, {"strategies": self.ids[:1] * 2},
+                       {"strategies": ["a" * 64]}, {"source": "sample"}, {"plan": {}},
+                       {"train_end": "2025-01-18"}, {"strategies": self.ids * 7},
+                       {"extra_bps": True}, {"extra_bps": 0}, {"extra_bps": 501}, {"extra_bps": 2.5},
+                       {"frequency": "minute"}, {"benchmark": "000905.SH"}, {"authorized": True},
+                       {"plan": {"secret": "private-fixture"}, "source": "online"}]:
             with self.subTest(change=change):
                 result = self.api.post(PREVIEW, json=dict(self.body, **change))
                 self.assertIn(result.status_code, (400, 422))
@@ -53,7 +53,7 @@ class LockedExperiments(ServiceCase):
         self.assertEqual(self.post(PREVIEW, dict(self.body, strategies=self.ids[::-1])), first)
         self.assertEqual(self.api.get(LAB).json(), [])
         self.assertEqual(self.store.path.read_bytes(), before)
-        self.assertFalse((self.root / "results").exists())
+        self.assertFalse((self.root / "data/results").exists())
 
     def test_authentication_and_explicit_confirmation_at_both_write_steps(self):
         confirmation = self.confirmation()
@@ -70,15 +70,15 @@ class LockedExperiments(ServiceCase):
                 self.post(LOCK, body)
         for url in (LAB, path):
             self.assertEqual(self.api.get(url, headers={"X-Lab-Token": ""}).status_code, 403)
-        for attempt in (dict(extra_bps=5), dict(strategies=self.ids[:1]), dict(end="2025-01-23")):
+        for attempt in ({"extra_bps": 5}, {"strategies": self.ids[:1]}, {"end": "2025-01-23"}):
             result = self.api.post(path + "/run", json=dict(attempt, authorized=True))
             self.assertEqual(result.status_code, 422)
         self.assertIsNone(self.api.get(path).json()["result"])
 
     def test_preview_drift_stops_lock_or_execution_and_retains_original_settings(self):
         confirmation = self.confirmation()
-        for changed in [dict(extra_bps=20), dict(end="2025-01-23"), dict(train_end="2025-01-16"),
-                        dict(strategies=self.ids[:1]), dict(preflight_id="a" * 64)]:
+        for changed in [{"extra_bps": 20}, {"end": "2025-01-23"}, {"train_end": "2025-01-16"},
+                        {"strategies": self.ids[:1]}, {"preflight_id": "a" * 64}]:
             self.assertEqual(self.api.post(LOCK, json=dict(confirmation, **changed)).status_code, 409)
         first = self.market["benchmark"]["data"][0]
         with patch.dict(first, close=101):
@@ -123,7 +123,7 @@ class LockedExperiments(ServiceCase):
     def test_only_completed_experiments_can_be_discussed_and_no_raw_series_are_retained(self):
         locked = self.post(LOCK, self.confirmation())
         key = locked["id"]
-        ref = dict(title="实验复核", context=dict(kind="lab", id=key))
+        ref = {"title": "实验复核", "context": {"kind": "lab", "id": key}}
         self.assertIn(self.api.post("/api/sessions", json=ref).status_code, (400, 409))
         completed = self.post(f"{LAB}/{key}/run", {"authorized": True})
         session = self.post("/api/sessions", ref)
@@ -144,7 +144,7 @@ class LockedExperiments(ServiceCase):
         key = preview["id"] = lab.preview_id(preview)
 
         def old_lock(stamp):
-            row = dict(preview=preview, locked_at=stamp, updated=stamp, result=None)
+            row = {"preview": preview, "locked_at": stamp, "updated": stamp, "result": None}
             return dict(row, digest=fingerprint(row))
 
         self.store.put("lab", key, old_lock)
@@ -164,6 +164,6 @@ class LockedExperiments(ServiceCase):
         with closing(sqlite3.connect(self.store.path)) as db, db:
             db.execute("UPDATE records SET body=? WHERE kind='lab' AND id=?", (json.dumps(record), key))
         for response in [self.api.get(path), self.api.post(path + "/run", json={"authorized": True}),
-                         self.api.post("/api/sessions", json=dict(title="复核", context=dict(kind="lab", id=key)))]:
+                         self.api.post("/api/sessions", json={"title": "复核", "context": {"kind": "lab", "id": key}})]:
             self.assertIn(response.status_code, (400, 409))
         self.assertEqual(self.store.all("sessions"), [])

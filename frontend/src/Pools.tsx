@@ -1,7 +1,8 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { ArrowUpRight, History, Link2, ListChecks, MessageCircle, Plus, RefreshCw } from 'lucide-react'
 import { api } from './api'
-import { useResource, type Version } from './Results'
+import type { Version } from './Results'
+import { useResource } from './useResource'
 import './pools.css'
 
 const titles = { research: '研究候选池', strategy: '策略观察池' }

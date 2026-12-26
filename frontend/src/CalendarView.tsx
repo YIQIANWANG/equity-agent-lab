@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { ArrowUpRight, ChevronDown, ChevronLeft, ChevronRight, RefreshCw, X } from 'lucide-react'
-import { useResource } from './Results'
+import { useResource } from './useResource'
 import { DeleteResearch } from './DeleteResearch'
 import './calendar-view.css'
 

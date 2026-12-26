@@ -1,12 +1,12 @@
 """Exercise the release CLI against isolated metadata, never the checkout."""
+import json
+import os
+import tempfile
+import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from datetime import date
 from io import StringIO
-import json
-import os
 from pathlib import Path
-import tempfile
-import unittest
 from unittest.mock import patch
 
 from scripts import release

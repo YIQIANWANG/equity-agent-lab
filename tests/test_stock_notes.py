@@ -10,9 +10,9 @@ from equity_agent_lab.workbench import models, runtime, watch
 class AnalysisTests(ServiceCase):
     def setUp(self):
         super().setUp()
-        self.body = dict(request_id="t", symbol="600519", kind="both")
-        self.fixture = dict(as_of="2025-01-17", source="synthetic",
-                            values=[dict(label="MA20", value="3 元")], warnings=[])
+        self.body = {"request_id": "t", "symbol": "600519", "kind": "both"}
+        self.fixture = {"as_of": "2025-01-17", "source": "synthetic",
+                        "values": [{"label": "MA20", "value": "3 元"}], "warnings": []}
 
     def test_capture_and_link(self):
         with patch("equity_agent_lab.workbench.watch.snapshot", return_value=self.fixture) as snap:
@@ -20,7 +20,7 @@ class AnalysisTests(ServiceCase):
             self.assertEqual(self.api.post("/api/analysis", json=self.body).json(), report)
             self.assertEqual(snap.call_count, 2)
             self.assertIn(report["summary"], report["excerpt"])
-        body = dict(report_id=report["id"], condition="站上均线", due_on="2099-01-01")
+        body = {"report_id": report["id"], "condition": "站上均线", "due_on": "2099-01-01"}
         for _ in range(2):
             self.api.post("/api/analysis/observe", json=body).raise_for_status()
         self.assertEqual(len(self.api.get("/api/calendar?scope=stock").json()["items"]), 1)

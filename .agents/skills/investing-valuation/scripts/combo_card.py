@@ -14,7 +14,19 @@ CLI success is a JSON layout audit after measuring the full document,
 checking metric count/footer/overflow, and validating a newly captured PNG.
 Runtime scratch/profile state is isolated under the selected temporary directory.
 """
-import argparse, copy, html, json, math, os, pathlib, re, shutil, struct, subprocess, sys, tempfile
+import argparse
+import copy
+import html
+import json
+import math
+import os
+import pathlib
+import re
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
 
 CSS = """
 * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -83,10 +95,14 @@ FLAG = {"ok": "✅", "warn": "⚠️", "bad": "❌", "unknown": "—"}
 CLS = {key: key for key in FLAG}
 
 
+class CardSchemaError(ValueError):
+    """The submitted JSON contains a field of the wrong kind for this card."""
+
+
 def normalize_data(data):
     """Validate display inputs; never infer financial results or green status."""
     if not isinstance(data, dict):
-        raise ValueError("卡片输入必须是 JSON 对象")
+        raise CardSchemaError("卡片输入必须是 JSON 对象")
     d = copy.deepcopy(data)
     if "sections" in d and any(key in d for key in ("sec1", "sec2", "metrics")):
         raise ValueError("不能混用 sections 与旧格式指标，避免静默遗漏")
@@ -99,7 +115,7 @@ def normalize_data(data):
                 {"title": d.get(f"{key}_title", title),
                  "bar": d.get(f"{key}_bar", "#4a6fa5"), "metrics": d[key]}
                 for key, title in (("sec1", "资产视角"), ("sec2", "现金视角"))
-                if key in d and d[key]
+                if d.get(key)
             ]
         elif "metrics" in d:
             d["sections"] = [{"title": "现金视角", "metrics": d["metrics"]}]
@@ -355,11 +371,11 @@ def screenshot(data, out_path, scale=2, chrome=None):
             profile = tempfile.mkdtemp(dir=folder, prefix="profile-")
             return subprocess.run(common + [f"--user-data-dir={profile}",
                                   f"--window-size=750,{height}", "--virtual-time-budget=1500",
-                                  mode, page.as_uri()], capture_output=True, text=True, timeout=40)
+                                  mode, page.as_uri()], check=False, capture_output=True, text=True, timeout=40)
 
         def measure(height):
             result = render_page(height, "--dump-dom")
-            match = re.search(r'<pre id="card-audit"[^>]*>(.*?)</pre>', result.stdout, re.S)
+            match = re.search(r'<pre id="card-audit"[^>]*>(.*?)</pre>', result.stdout, re.DOTALL)
             if result.returncode or not match:
                 raise ValueError("无法测量卡片版面: "+result.stderr[-500:])
             return json.loads(html.unescape(match.group(1)))

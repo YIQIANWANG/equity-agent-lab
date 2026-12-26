@@ -66,7 +66,7 @@ def _public(row):
 def _save(store, spec):
     definition = spec.model_dump()
     key = _key(spec.name, spec.version)
-    return _public(store.put(_KIND, key, dict(definition=definition, digest=fingerprint(definition))))
+    return _public(store.put(_KIND, key, {"definition": definition, "digest": fingerprint(definition)}))
 
 
 def _seed(store):

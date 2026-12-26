@@ -1,12 +1,12 @@
 """本地工具的财务校验契约；全部为虚构测试数据，不访问网络。"""
 import contextlib
 import io
-from pathlib import Path
 import runpy
 import subprocess
 import sys
 import unittest
-
+from pathlib import Path
+from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 FINANCIAL_PATHS = (
@@ -20,6 +20,44 @@ AUDIT_PATHS = (
 def quiet_call(function, *args, **kwargs):
     with contextlib.redirect_stdout(io.StringIO()):
         return function(*args, **kwargs)
+
+
+class TestSupplementalData(unittest.TestCase):
+    def test_quote_fails_over_but_does_not_hide_programming_errors(self):
+        fetch = runpy.run_path(str(ROOT / 'tools/ashare_data.py'))['_fetch_52w']
+        good = subprocess.CompletedProcess([], 0, stdout=b'{"data":{"f174":21,"f175":11}}')
+        for issue in (subprocess.TimeoutExpired("curl", 15),
+                      subprocess.CompletedProcess([], 0, stdout=b'{"data":[]}'),
+                      subprocess.CompletedProcess([], 1, stdout=b'')):
+            with self.subTest(issue=issue), patch('subprocess.run', side_effect=[issue, good]) as run:
+                self.assertEqual(fetch("600001"), (21, 11))
+                self.assertEqual(run.call_count, 2)
+        with patch('subprocess.run', side_effect=ConnectionError):
+            self.assertEqual(fetch("600001"), ("-", "-"))
+        with patch('subprocess.run', side_effect=AssertionError), self.assertRaises(AssertionError):
+            fetch("600001")
+
+    def test_optional_finmind_name_handles_unavailable_or_malformed_rows(self):
+        lookup = runpy.run_path(str(ROOT / 'tools/twstock_data.py'))['_stock_name']
+        responses = (ConnectionError(), io.BytesIO(b'{"status":200,"data":[null]}'),
+                     io.BytesIO(b'{"status":200,"data":[{"type":"twse","stock_name":"Example"}]}'))
+        with patch.dict('os.environ', clear=True), patch('urllib.request.urlopen', side_effect=responses):
+            self.assertEqual(lookup('9999'), ('9999', ''))
+            self.assertEqual(lookup('9999'), ('9999', ''))
+            self.assertEqual(lookup('9999'), ('Example', '上市'))
+
+    def test_optional_scan_failure_keeps_pdf_metadata(self):
+        read = runpy.run_path(str(ROOT / 'scripts/pdf_read.py'))['read_meta']
+        reader, scanner = Mock(), Mock()
+        reader.PdfReader.return_value = Mock(is_encrypted=False, metadata={'/Title': 'Example'}, pages=[])
+        scanner.open.side_effect = ValueError('invalid text layer')
+        stderr = io.StringIO()
+        with (patch.dict(read.__globals__, _need=Mock(side_effect=[reader, scanner])),
+              contextlib.redirect_stderr(stderr)):
+            report = read('fixture.pdf', None)
+        self.assertEqual(report['metadata'], {'Title': 'Example'})
+        self.assertEqual(report['likely_scanned_pages'], [])
+        self.assertIn('scanned-page check failed', stderr.getvalue())
 
 
 class TestFinancialValidation(unittest.TestCase):
@@ -93,7 +131,7 @@ class TestFinancialValidation(unittest.TestCase):
             ]:
                 with self.subTest(copy=path.parent.parent.name, args=args):
                     result = subprocess.run([sys.executable, '-B', str(path)] + args,
-                                            capture_output=True, text=True)
+                                            check=False, capture_output=True, text=True)
                     self.assertNotEqual(result.returncode, 0)
                     self.assertNotIn('Traceback', result.stderr)
 

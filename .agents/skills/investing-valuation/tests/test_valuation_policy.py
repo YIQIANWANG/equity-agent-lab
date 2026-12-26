@@ -1,11 +1,11 @@
 """现行估值政策：检验错币种、无来源参数和被忽略的 g 会改变真实计算。"""
 import importlib.util
 import json
-from pathlib import Path
-import sys
 import subprocess
+import sys
 import tempfile
 import unittest
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
@@ -169,7 +169,7 @@ class ValuationPolicyTests(unittest.TestCase):
             src, out = Path(tmp) / 'input.json', Path(tmp) / 'out.json'
             src.write_text(json.dumps(epv_input()))
             result = subprocess.run([sys.executable, '-B', str(ROOT / 'scripts/epv_standard.py'),
-                                     '--data', str(src), '--out', str(out)], capture_output=True, text=True)
+                                     '--data', str(src), '--out', str(out)], check=False, capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(json.loads(out.read_text())['g'], 0.)
 
@@ -180,7 +180,7 @@ class ValuationPolicyTests(unittest.TestCase):
             del data['fcff0']
             src.write_text(json.dumps(data))
             result = subprocess.run([sys.executable, '-B', str(ROOT / 'scripts/dcf_standard.py'),
-                                     '--data', str(src), '--out', str(out)], capture_output=True, text=True)
+                                     '--data', str(src), '--out', str(out)], check=False, capture_output=True, text=True)
             self.assertNotEqual(result.returncode, 0)
             self.assertFalse(out.exists())
 

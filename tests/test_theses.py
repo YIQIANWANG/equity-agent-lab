@@ -8,6 +8,7 @@ from unittest.mock import patch
 from uuid import uuid4
 
 from lab_case import ServiceCase
+
 from equity_agent_lab.workbench import context
 
 
@@ -17,16 +18,16 @@ class ThesisTests(ServiceCase):
         clock = patch("equity_agent_lab.workbench.store.now", return_value="2025-01-20T15:59:59+00:00")
         self.clock = clock.start()
         self.addCleanup(clock.stop)
-        self.watch = dict(symbol="600001.SH", reason="新增客户有望改善收入结构",
-                          metrics=["price"], invalid_if="客户集中度上升")
+        self.watch = {"symbol": "600001.SH", "reason": "新增客户有望改善收入结构",
+                      "metrics": ["price"], "invalid_if": "客户集中度上升"}
         item = self.api.post("/api/watch", json=self.watch).json()
-        self.origin = dict(kind="watch", id=item["id"], version=item["rev"])
+        self.origin = {"kind": "watch", "id": item["id"], "version": item["rev"]}
         self.path = "/api/watch/" + item["id"]
-        self.fact = dict(date="2025-01-17", text="新签客户增加", source="合成公告第 2 页")
-        self.body = dict(request_id=str(uuid4()), previous_id=None, origin=self.origin,
-                         title="收入结构", hypothesis=self.watch["reason"], invalid_if=self.watch["invalid_if"],
-                         review_on="2025-01-31", support=[self.fact], support_gap="",
-                         opposition=[], opposition_gap="待核实续约率", authorized=True)
+        self.fact = {"date": "2025-01-17", "text": "新签客户增加", "source": "合成公告第 2 页"}
+        self.body = {"request_id": str(uuid4()), "previous_id": None, "origin": self.origin,
+                     "title": "收入结构", "hypothesis": self.watch["reason"], "invalid_if": self.watch["invalid_if"],
+                     "review_on": "2025-01-31", "support": [self.fact], "support_gap": "",
+                     "opposition": [], "opposition_gap": "待核实续约率", "authorized": True}
 
     def draft(self, kind, id, version):
         return self.api.get(f"/api/theses/draft/{kind}/{id}", params={"version": version})
@@ -42,7 +43,7 @@ class ThesisTests(ServiceCase):
         return result.json()["items"]
 
     def test_watch_candidates_are_unsaved_and_require_a_current_source(self):
-        event = dict(rev=1, date=self.fact["date"], note=self.fact["text"], source=self.fact["source"])
+        event = {"rev": 1, "date": self.fact["date"], "note": self.fact["text"], "source": self.fact["source"]}
         self.api.post(self.path + "/events", json=event).raise_for_status()
         origin = dict(self.origin, version=2)
         before = self.store.path.read_bytes()
@@ -58,7 +59,7 @@ class ThesisTests(ServiceCase):
 
     def test_draft_omits_unsafe_or_oversized_fields_without_discarding_valid_ones(self):
         path = self.path + "/events"
-        event = dict(rev=1, date=self.fact["date"], note=self.fact["text"], source="密码：private-fixture")
+        event = {"rev": 1, "date": self.fact["date"], "note": self.fact["text"], "source": "密码：private-fixture"}
         row = self.api.post(path, json=event).json()
         fields = {key: self.watch[key] for key in ("reason", "invalid_if", "metrics")}
         for name, text in [("reason", "Bearer private-fixture"), ("reason", "字" * 1001),
@@ -97,14 +98,14 @@ class ThesisTests(ServiceCase):
         versions = []
         for text in ("利润率可能回升。仍需核对成本。", "最新判断已改变。"):
             turn = str(uuid4())
-            self.api.post(path + "/turns", json=dict(request_id=turn, message=text)).raise_for_status()
+            self.api.post(path + "/turns", json={"request_id": turn, "message": text}).raise_for_status()
             self.api.get(path + "/events").raise_for_status()
-            body = dict(title="成本复核", excerpt=text, session_id=sid, turn=turn, authorized=True,
-                        evidence_date="2025-01-15", source="合成报告第 1 页",
-                        previous_id=versions[-1]["id"] if versions else None)
+            body = {"title": "成本复核", "excerpt": text, "session_id": sid, "turn": turn, "authorized": True,
+                    "evidence_date": "2025-01-15", "source": "合成报告第 1 页",
+                    "previous_id": versions[-1]["id"] if versions else None}
             versions.append(self.api.post("/api/reports", json=body).json())
         first = versions[0]
-        origin = dict(kind="report", id=first["id"], version=1)
+        origin = {"kind": "report", "id": first["id"], "version": 1}
         draft = self.draft(**origin).json()
         self.assertIn("利润率可能回升", draft["hypothesis"])
         self.assertNotIn("仍需核对成本", draft["hypothesis"])
@@ -118,12 +119,12 @@ class ThesisTests(ServiceCase):
         self.assertEqual(saved["origin"], draft["origin"])
 
     def test_authorization_and_server_owned_fields(self):
-        for change in [dict(authorized=False), dict(authorized=1), dict(authorized="true"),
-                       dict(origin=dict(self.origin, label="伪造来源")),
-                       dict(origin=dict(self.origin, id="0" * 64)),
-                       dict(origin=dict(self.origin, kind="report")), dict(previous_id="f" * 64),
-                       dict(updated="2024-01-01T00:00:00+00:00"), dict(version=5), dict(title=" "),
-                       dict(hypothesis=" "), dict(invalid_if="")]:
+        for change in [{"authorized": False}, {"authorized": 1}, {"authorized": "true"},
+                       {"origin": dict(self.origin, label="伪造来源")},
+                       {"origin": dict(self.origin, id="0" * 64)},
+                       {"origin": dict(self.origin, kind="report")}, {"previous_id": "f" * 64},
+                       {"updated": "2024-01-01T00:00:00+00:00"}, {"version": 5}, {"title": " "},
+                       {"hypothesis": " "}, {"invalid_if": ""}]:
             with self.subTest(change=change):
                 response = self.api.post("/api/theses", json={**self.body, **change})
                 self.assertIn(response.status_code, (400, 409, 422))
@@ -134,13 +135,13 @@ class ThesisTests(ServiceCase):
         self.assertEqual(self.api.post("/api/theses", json=self.body).status_code, 403)
 
     def test_each_side_needs_evidence_or_an_explicit_gap_and_valid_dates(self):
-        for change in [dict(opposition_gap=" "), dict(support=[]), dict(support_gap="还需核对"),
-                       dict(context=[self.fact]), dict(context=[dict(self.fact, date="2025-01-21")]),
-                       dict(support_note="密码：private-fixture"), dict(opposition_note="x"*301),
-                       dict(support=[self.fact, self.fact]), dict(support=[dict(self.fact, source=" ")]),
-                       dict(support=[dict(self.fact, date="2025-01-21")]),
-                       dict(opposition=[dict(self.fact, date="2025-02-30")], opposition_gap=""),
-                       dict(review_on="2025-01-19"), dict(review_on="2025-02-29")]:
+        for change in [{"opposition_gap": " "}, {"support": []}, {"support_gap": "还需核对"},
+                       {"context": [self.fact]}, {"context": [dict(self.fact, date="2025-01-21")]},
+                       {"support_note": "密码：private-fixture"}, {"opposition_note": "x"*301},
+                       {"support": [self.fact, self.fact]}, {"support": [dict(self.fact, source=" ")]},
+                       {"support": [dict(self.fact, date="2025-01-21")]},
+                       {"opposition": [dict(self.fact, date="2025-02-30")], "opposition_gap": ""},
+                       {"review_on": "2025-01-19"}, {"review_on": "2025-02-29"}]:
             with self.subTest(change=change):
                 result = self.api.post("/api/theses", json={**self.body, **change})
                 self.assertIn(result.status_code, (400, 422))
@@ -149,12 +150,12 @@ class ThesisTests(ServiceCase):
 
     def test_private_and_raw_input_is_neither_echoed_nor_saved(self):
         before = self.store.path.read_bytes()
-        for change in [dict(hypothesis="令牌：private-fixture"), dict(title="API_KEY=private-fixture"),
-                       dict(invalid_if="Bearer private-fixture"), dict(opposition_gap="密钥：private-fixture"),
-                       dict(support=[dict(self.fact, source="https://example.org/?token=private-fixture")]),
-                       dict(support=[dict(self.fact, text='{"open":12,"close":15}')]),
-                       dict(opposition=[dict(self.fact, text="日期,收盘价\n2025-01-17,11.50")],
-                            opposition_gap="")]:
+        for change in [{"hypothesis": "令牌：private-fixture"}, {"title": "API_KEY=private-fixture"},
+                       {"invalid_if": "Bearer private-fixture"}, {"opposition_gap": "密钥：private-fixture"},
+                       {"support": [dict(self.fact, source="https://example.org/?token=private-fixture")]},
+                       {"support": [dict(self.fact, text='{"open":12,"close":15}')]},
+                       {"opposition": [dict(self.fact, text="日期,收盘价\n2025-01-17,11.50")],
+                        "opposition_gap": ""}]:
             with self.subTest(field=list(change)):
                 result = self.api.post("/api/theses", json={**self.body, **change})
                 self.assertIn(result.status_code, (400, 422))
@@ -182,14 +183,14 @@ class ThesisTests(ServiceCase):
         self.api.post(self.path + "/delete", json={"rev": 1}).raise_for_status()
         self.clock.return_value = "2025-01-21T02:00:00+00:00"
         self.assertEqual(self.save(review_on="2025-01-20"), first)
-        revision = dict(request_id=str(uuid4()), previous_id=first["id"], hypothesis="新判断")
+        revision = {"request_id": str(uuid4()), "previous_id": first["id"], "hypothesis": "新判断"}
         second = self.save(**revision)
         self.assertEqual((second["series_id"], second["version"]), (first["series_id"], 2))
         self.assertEqual(second["origin"], first["origin"])
         self.assertNotEqual(second["digest"], first["digest"])
         self.assertEqual(self.save(**revision), second)
         new = self.api.post("/api/watch", json=dict(self.watch, reason="新建追踪项")).json()
-        for change in [dict(hypothesis="覆盖原有请求"),
+        for change in [{"hypothesis": "覆盖原有请求"},
                        dict(revision, request_id=str(uuid4()), hypothesis="分支")]:
             self.assertEqual(self.api.post("/api/theses", json={**self.body, **change}).status_code, 409)
         forged = dict(self.body, request_id=str(uuid4()), previous_id=second["id"],
@@ -246,7 +247,7 @@ class ThesisTests(ServiceCase):
         with closing(sqlite3.connect(self.store.path)) as conn, conn:
             conn.execute("UPDATE records SET body=? WHERE kind='theses' AND id=?",
                          (json.dumps(row, ensure_ascii=False), first["id"]))
-        session = dict(title="回看", context=dict(kind="thesis", id=first["id"]))
+        session = {"title": "回看", "context": {"kind": "thesis", "id": first["id"]}}
         for response in (self.api.get("/api/theses"), self.api.post("/api/sessions", json=session)):
             self.assertEqual(response.status_code, 400)
             self.assertNotIn(row["hypothesis"], response.text)
@@ -259,16 +260,16 @@ class ThesisTests(ServiceCase):
         evidence = dict(self.fact, text="产业发展阶段待观察")
         revised = self.save(previous_id=old["id"], request_id=str(uuid4()), context=[evidence],
                             support_note="短期判断可能受到补贴影响", opposition_note="反证仍在核实")
-        prompt = context.prompt(self.store, dict(kind="thesis", id=revised["id"]), "复核")
+        prompt = context.prompt(self.store, {"kind": "thesis", "id": revised["id"]}, "复核")
         for value in (evidence["text"], revised["support_note"], revised["opposition_note"], "待核观点"):
             self.assertIn(value, prompt)
-            self.assertNotIn(value, context.prompt(self.store, dict(kind="thesis", id=old["id"]), "复核"))
+            self.assertNotIn(value, context.prompt(self.store, {"kind": "thesis", "id": old["id"]}, "复核"))
         self.assertEqual(self.items(), [revised, old])
 
     def test_chat_resolves_only_the_chosen_version(self):
         first = self.save()
-        session = self.api.post("/api/sessions", json=dict(title="回看论点",
-                                context=dict(kind="thesis", id=first["id"]))).json()
+        session = self.api.post("/api/sessions", json={"title": "回看论点",
+                                "context": {"kind": "thesis", "id": first["id"]}}).json()
         self.assertEqual(session["role"], "chat")
         self.save(request_id=str(uuid4()), previous_id=first["id"], hypothesis="后来的判断")
         self.api.post(self.path + "/delete", json={"rev": 1}).raise_for_status()

@@ -8,21 +8,22 @@ from unittest.mock import patch
 from uuid import uuid4
 
 from lab_case import ServiceCase
+
 from equity_agent_lab.workbench import context
 
 
 def stage(name):
-    return dict(kind="stage", name=name, symbol="")
+    return {"kind": "stage", "name": name, "symbol": ""}
 
 
 def company(name, symbol=""):
-    return dict(kind="company", name=name, symbol=symbol)
+    return {"kind": "company", "name": name, "symbol": symbol}
 
 
 def edge(upstream, downstream, **changes):
-    row = dict(upstream=upstream, downstream=downstream, mechanism="加工成本随采购价变化",
-               source="合成报告第 2 页", date="2025-01-21", confidence="inferred",
-               uncertainty="合同调价周期尚未披露", thesis_id=None)
+    row = {"upstream": upstream, "downstream": downstream, "mechanism": "加工成本随采购价变化",
+           "source": "合成报告第 2 页", "date": "2025-01-21", "confidence": "inferred",
+           "uncertainty": "合同调价周期尚未披露", "thesis_id": None}
     return {**row, **changes}
 
 
@@ -35,8 +36,8 @@ class ChainTests(ServiceCase):
         self.firm = company("样本企业", "sh600001")
         self.part = stage("组装")
         self.link = edge(self.firm, self.part)
-        self.body = dict(request_id=str(uuid4()), title="合成设备链", scope="华东设备交付",
-                         previous_id=None, relations=[self.link], authorized=True)
+        self.body = {"request_id": str(uuid4()), "title": "合成设备链", "scope": "华东设备交付",
+                     "previous_id": None, "relations": [self.link], "authorized": True}
 
     def save(self, **changes):
         result = self.api.post("/api/chains", json={**self.body, **changes})
@@ -77,9 +78,9 @@ class ChainTests(ServiceCase):
         first = self.save()
         separate = self.save(request_id=str(uuid4()), title="家具链", scope="家居零售",
                              relations=[edge(self.part, company("家具商"))])
-        self.assertEqual(self.paths()["paths"], [dict(chain_id=first["id"], direction="downstream", steps=[0])])
+        self.assertEqual(self.paths()["paths"], [{"chain_id": first["id"], "direction": "downstream", "steps": [0]}])
         self.assertEqual(self.paths("家具商")["paths"],
-                         [dict(chain_id=separate["id"], direction="upstream", steps=[0])])
+                         [{"chain_id": separate["id"], "direction": "upstream", "steps": [0]}])
         revised = self.save(request_id=str(uuid4()), previous_id=first["id"],
                             relations=[edge(company("另一家企业"), self.part)])
         self.assertEqual(revised["series_id"], first["series_id"])
@@ -133,13 +134,13 @@ class ChainTests(ServiceCase):
         self.assertEqual(self.api.get("/api/chains").json()["today"], "2025-01-21")
         response = self.api.post("/api/chains", headers={"X-Lab-Token": ""}, json=self.body)
         self.assertEqual(response.status_code, 403)
-        bad = [dict(authorized=False), dict(authorized=1), dict(authorized="true"), dict(scope=" "),
-               dict(version=1), dict(updated=self.clock.return_value), dict(relations=[]),
-               dict(relations=[edge(self.firm, stage(str(i))) for i in range(33)])]
-        for fields in (dict(date="2025-01-22"), dict(date="2025-02-30"), dict(source=" "),
-                       dict(mechanism=" "), dict(uncertainty=" "), dict(confidence="guaranteed"),
-                       dict(thesis_id="0" * 64)):
-            bad.append(dict(relations=[dict(self.link, **fields)]))
+        bad = [{"authorized": False}, {"authorized": 1}, {"authorized": "true"}, {"scope": " "},
+               {"version": 1}, {"updated": self.clock.return_value}, {"relations": []},
+               {"relations": [edge(self.firm, stage(str(i))) for i in range(33)]}]
+        for fields in ({"date": "2025-01-22"}, {"date": "2025-02-30"}, {"source": " "},
+                       {"mechanism": " "}, {"uncertainty": " "}, {"confidence": "guaranteed"},
+                       {"thesis_id": "0" * 64}):
+            bad.append({"relations": [dict(self.link, **fields)]})
         for change in bad:
             with self.subTest(change=change):
                 response = self.api.post("/api/chains", json={**self.body, **change})
@@ -148,11 +149,11 @@ class ChainTests(ServiceCase):
 
     def test_rejected_input_is_not_returned_or_stored(self):
         before = self.store.path.read_bytes()
-        for change in [dict(scope="密码：private-fixture"), dict(title="Bearer private-fixture"),
-                       dict(relations=[dict(self.link, downstream=stage("令牌：private-fixture"))]),
-                       dict(relations=[dict(self.link, source="https://example.org/?token=private-fixture")]),
-                       dict(relations=[dict(self.link, mechanism='{"close":12,"volume":22}')]),
-                       dict(relations=[dict(self.link, uncertainty="日期,收盘价\n2025-01-21,11.50")])]:
+        for change in [{"scope": "密码：private-fixture"}, {"title": "Bearer private-fixture"},
+                       {"relations": [dict(self.link, downstream=stage("令牌：private-fixture"))]},
+                       {"relations": [dict(self.link, source="https://example.org/?token=private-fixture")]},
+                       {"relations": [dict(self.link, mechanism='{"close":12,"volume":22}')]},
+                       {"relations": [dict(self.link, uncertainty="日期,收盘价\n2025-01-21,11.50")]}]:
             response = self.api.post("/api/chains", json={**self.body, **change})
             self.assertIn(response.status_code, (400, 422))
             self.assertNotIn("private-fixture", response.text)
@@ -161,12 +162,12 @@ class ChainTests(ServiceCase):
     def test_clock_rollback_hides_future_versions_from_retry_paths_and_chat(self):
         self.link["date"] = "2025-01-18"
         first = self.save()
-        session = dict(title="历史讨论", context=dict(kind="chain", id=first["id"]))
+        session = {"title": "历史讨论", "context": {"kind": "chain", "id": first["id"]}}
         prior = self.api.post("/api/sessions", json=session).json()
         self.clock.return_value = "2025-01-20T15:59:59+00:00"
         self.assertEqual(self.api.get("/api/chains").json()["items"], [])
         self.assertEqual(self.api.post("/api/chains", json=self.body).status_code, 400)
-        result = self.api.get("/api/chains/paths", params=dict(company="600001", version_id=first["id"]))
+        result = self.api.get("/api/chains/paths", params={"company": "600001", "version_id": first["id"]})
         self.assertEqual(result.status_code, 400)
         self.assertEqual(self.api.post("/api/sessions", json=session).status_code, 400)
         with self.assertRaises(ValueError):
@@ -202,16 +203,16 @@ class ChainTests(ServiceCase):
         self.assertEqual(self.api.get("/api/chains").json()["items"], [winner, first])
 
     def test_discussion_pins_chain_and_thesis_without_including_thesis_content(self):
-        watch = self.api.post("/api/watch", json=dict(symbol="600001", reason="研究采购成本",
-                              metrics=["price"], invalid_if="合同终止")).json()
-        body = dict(request_id=str(uuid4()), title="成本假设", hypothesis="未授权分享的论点正文",
-                    invalid_if="终止供货", review_on="2025-01-30", authorized=True,
-                    origin=dict(kind="watch", id=watch["id"], version=watch["rev"]),
-                    support=[], opposition=[], support_gap="待查合同", opposition_gap="待查替代渠道")
+        watch = self.api.post("/api/watch", json={"symbol": "600001", "reason": "研究采购成本",
+                              "metrics": ["price"], "invalid_if": "合同终止"}).json()
+        body = {"request_id": str(uuid4()), "title": "成本假设", "hypothesis": "未授权分享的论点正文",
+                "invalid_if": "终止供货", "review_on": "2025-01-30", "authorized": True,
+                "origin": {"kind": "watch", "id": watch["id"], "version": watch["rev"]},
+                "support": [], "opposition": [], "support_gap": "待查合同", "opposition_gap": "待查替代渠道"}
         thesis = self.api.post("/api/theses", json=body).json()
         chain = self.save(relations=[dict(self.link, thesis_id=thesis["id"])])
-        session = self.api.post("/api/sessions", json=dict(title="复核影响",
-                                context=dict(kind="chain", id=chain["id"]))).json()
+        session = self.api.post("/api/sessions", json={"title": "复核影响",
+                                "context": {"kind": "chain", "id": chain["id"]}}).json()
         self.assertEqual(session["role"], "chat")
         updated = self.api.post("/api/theses", json=dict(body, request_id=str(uuid4()),
                                 previous_id=thesis["id"], hypothesis="新版论点正文")).json()
@@ -236,7 +237,7 @@ class ChainTests(ServiceCase):
         row["relations"][0]["source"] = "篡改后的证据"
         with closing(sqlite3.connect(self.store.path)) as conn, conn:
             conn.execute("UPDATE records SET body=? WHERE kind='chains' AND id=?", (json.dumps(row), chain["id"]))
-        session = dict(title="复核", context=dict(kind="chain", id=chain["id"]))
+        session = {"title": "复核", "context": {"kind": "chain", "id": chain["id"]}}
         for response in (self.api.get("/api/chains"), self.api.get("/api/chains/paths?company=600001"),
                          self.api.post("/api/sessions", json=session)):
             self.assertEqual(response.status_code, 400)

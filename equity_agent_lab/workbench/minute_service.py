@@ -19,7 +19,7 @@ def leaders(accounts, now):
     """Do not rank a partial strategy or use a previous session in today's list."""
     day = now.astimezone(SHANGHAI).date()
     today = day.isoformat()
-    result = dict(today=today, items=[], pending=[])
+    result = {"today": today, "items": [], "pending": []}
     if day.weekday() >= 5:
         return result
     by_name = {}
@@ -38,8 +38,8 @@ def leaders(accounts, now):
             continue
         opening = sum(Decimal(str(d["opening"])) for _, d in rows)
         profit = sum(Decimal(str(d["profit"])) for _, d in rows)
-        result["items"].append(dict(id=rows[0][0], name=name, opening=float(opening), profit=float(profit),
-                                    return_pct=float(profit * 100 / opening), accounts=len(rows)))
+        result["items"].append({"id": rows[0][0], "name": name, "opening": float(opening), "profit": float(profit),
+                                "return_pct": float(profit * 100 / opening), "accounts": len(rows)})
     result["items"].sort(key=lambda item: (-item["return_pct"], item["name"]))
     result["items"] = result["items"][:3]
     return result
@@ -81,13 +81,17 @@ class MinuteService(PollingService):
     async def _update(self, key, now):
         try:
             async with self.limit:
-                await asyncio.to_thread(paper.advance, self.store, key, now)
-            self.errors.pop(key, None)
-        except Exception as e:
-            message = "更新失败，请检查交易日历、分钟行情覆盖及账户状态"
-            if isinstance(e, DataError) or type(e) is ValueError:
-                message = str(e)[:240]
-            self.errors[key] = (now + timedelta(minutes=2), message)
+                result, = await asyncio.gather(
+                    asyncio.to_thread(paper.advance, self.store, key, now), return_exceptions=True)
+            if isinstance(result, asyncio.CancelledError):
+                raise result
+            if isinstance(result, Exception):
+                message = "更新失败，请检查交易日历、分钟行情覆盖及账户状态"
+                if isinstance(result, DataError) or type(result) is ValueError:
+                    message = str(result)[:240]
+                self.errors[key] = (now + timedelta(minutes=2), message)
+            else:
+                self.errors.pop(key, None)
         finally:
             self.active.pop(key, None)
 
@@ -108,7 +112,7 @@ def register(app, service):
 
     @app.get("/api/minute-paper")
     async def accounts():
-        return dict(items=[service.public(paper.checked(r)) for r in store.all("minute_paper")])
+        return {"items": [service.public(paper.checked(r)) for r in store.all("minute_paper")]}
 
     @app.get("/api/minute-paper/leaders")
     def top():

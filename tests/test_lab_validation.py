@@ -3,6 +3,7 @@ from unittest.mock import patch
 
 from lab_case import ServiceCase
 from validation_fixture import SAMPLES, portfolio, single, validation_fixture
+
 from equity_agent_lab import market
 from equity_agent_lab.backtest.data import fingerprint
 from equity_agent_lab.periodic import run_job
@@ -17,7 +18,7 @@ class Experiments(ServiceCase):
         row = preview["traces"][0]
         self.assertEqual(row["curve"][-1]["nav"], 1.037972)
         self.assertEqual(row["orders"][0]["date"], "2025-01-10")
-        self.assertFalse((self.root / "results").exists())
+        self.assertFalse((self.root / "data/results").exists())
         self.assertEqual(self.store.all("charts"), [])
         self.assertEqual(preview["summary"]["source"], "tencent")
         with patch.object(market, "get_history", wraps=market.get_history) as source:
@@ -28,7 +29,7 @@ class Experiments(ServiceCase):
     def test_sample_route_removed_and_online_mode_never_falls_back(self):
         data = dict(single(), strategies=self.ids[-1:], save=True)
         with patch.object(market, "get_history") as source:
-            old = self.api.post("/api/validation/sample", json=dict(mode="single", strategy_id=self.ids[-1]))
+            old = self.api.post("/api/validation/sample", json={"mode": "single", "strategy_id": self.ids[-1]})
             self.assertIn(old.status_code, (404, 405))
             self.assertEqual(self.api.post("/api/validation", json=dict(data, source="sample")).status_code, 422)
             source.assert_not_called()
@@ -36,14 +37,14 @@ class Experiments(ServiceCase):
             self.assertEqual(self.api.post("/api/validation", json=data).status_code, 400)
             source.side_effect = market.DataError("offline")
             self.assertGreaterEqual(self.api.post("/api/validation", json=data).status_code, 400)
-        self.assertFalse((self.root / "results").exists())
+        self.assertFalse((self.root / "data/results").exists())
         self.assertEqual(self.store.all("charts"), [])
 
     def test_offline_chart_cannot_be_reopened_by_id(self):
-        old = run_job(SAMPLES / "jobs/holdout.json", directory=self.root / "results")
+        old = run_job(SAMPLES / "jobs/holdout.json", directory=self.root / "data/results")
         key = old["run_sha256"]
-        traces = [dict(phase="training", curve=[])]
-        self.store.put("charts", key, dict(traces=traces, digest=fingerprint([key, traces])))
+        traces = [{"phase": "training", "curve": []}]
+        self.store.put("charts", key, {"traces": traces, "digest": fingerprint([key, traces])})
         self.assertEqual(self.api.get("/api/validation/" + key).status_code, 400)
 
     @validation_fixture()

@@ -7,14 +7,14 @@ import csv
 import json
 import os
 import sys
+from contextlib import suppress
 
 
 def _reconfigure_stdio() -> None:
     for stream in (sys.stdout, sys.stderr):
-        try:
+        # Redirected streams may not expose a writable text configuration.
+        with suppress(AttributeError, TypeError, ValueError, OSError):
             stream.reconfigure(encoding="utf-8")
-        except Exception:
-            pass
 
 
 def _need(module: str, package: str):
@@ -58,9 +58,8 @@ def read_meta(path: str, password: str | None) -> dict:
     pypdf = _need("pypdf", "pypdf")
     reader = pypdf.PdfReader(path)
     encrypted = reader.is_encrypted
-    if encrypted:
-        if password is None or not reader.decrypt(password):
-            return {"encrypted": True, "note": "Provide --password to read metadata of an encrypted file."}
+    if encrypted and (password is None or not reader.decrypt(password)):
+        return {"encrypted": True, "note": "Provide --password to read metadata of an encrypted file."}
     meta = {}
     if reader.metadata:
         for key, value in reader.metadata.items():
@@ -76,16 +75,22 @@ def read_meta(path: str, password: str | None) -> dict:
         })
     # scanned-page heuristic: no extractable text but page has images
     likely_scanned = []
+    pdfplumber = _need("pdfplumber", "pdfplumber")
+    # The optional scan uses different exception classes across library versions.
+    scan_errors = (OSError, ValueError, TypeError, LookupError, ArithmeticError, RuntimeError)
+    with suppress(ImportError):
+        from pdfminer.pdfexceptions import PDFException
+        scan_errors += (PDFException,)
+    with suppress(ImportError):
+        from pdfplumber.utils.exceptions import PdfminerException
+        scan_errors += (PdfminerException,)
     try:
-        pdfplumber = _need("pdfplumber", "pdfplumber")
         with pdfplumber.open(path, password=password) as pdf:
             for pageno, page in enumerate(pdf.pages, start=1):
                 text = (page.extract_text() or "").strip()
                 if not text and page.images:
                     likely_scanned.append(pageno)
-    except SystemExit:
-        raise
-    except Exception as exc:  # pragma: no cover - heuristic only
+    except scan_errors as exc:
         print(f"Warning: scanned-page check failed: {exc}", file=sys.stderr)
     out = {
         "encrypted": encrypted,
@@ -106,10 +111,9 @@ FIELD_TYPES = {"/Tx": "text", "/Btn": "button", "/Ch": "choice", "/Sig": "signat
 def read_fields(path: str, password: str | None) -> dict:
     pypdf = _need("pypdf", "pypdf")
     reader = pypdf.PdfReader(path)
-    if reader.is_encrypted:
-        if password is None or not reader.decrypt(password):
-            print("File is encrypted; pass --password.", file=sys.stderr)
-            raise SystemExit(3)
+    if reader.is_encrypted and (password is None or not reader.decrypt(password)):
+        print("File is encrypted; pass --password.", file=sys.stderr)
+        raise SystemExit(3)
     fields = reader.get_fields() or {}
     out = {}
     for name, field in fields.items():

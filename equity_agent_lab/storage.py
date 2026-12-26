@@ -11,6 +11,13 @@ from tempfile import TemporaryDirectory
 
 from .engines import PriceSummary
 
+RESULTS = Path("data/results")
+
+
+def check_result_directory(directory: Path) -> None:
+    if directory.is_symlink() or (directory.parts[-2:] == RESULTS.parts and directory.parent.is_symlink()):
+        raise ValueError("结果目录不能是软链接")
+
 
 def render(summary: PriceSummary) -> str:
     return json.dumps(asdict(summary), indent=2, allow_nan=False) + "\n"
@@ -76,9 +83,12 @@ def staging_file(destination: Path, prefix: str, payload: bytes):
 def _write(directory: Path, method: str, digest: str, text: str) -> Path:
     if not re.fullmatch(r"[a-z0-9-]+", method) or not re.fullmatch(r"[0-9a-f]{64}", digest):
         raise ValueError("结果类型或指纹无效")
-    if directory.is_symlink():
-        raise ValueError("结果目录不能是软链接")
-    directory.mkdir(parents=True, exist_ok=True)
+    check_result_directory(directory)
+    # mkdir(parents=True) only applies mode to the leaf. Protect a fresh data/
+    # before the CLI creates it ahead of the database or model configuration.
+    if directory.parts[-2:] == RESULTS.parts:
+        directory.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     path = directory / f"{method}-{digest}.json"
     payload = text.replace("\n", os.linesep).encode("utf-8")
     with ExitStack() as cleanup:

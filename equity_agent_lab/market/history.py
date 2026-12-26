@@ -44,8 +44,8 @@ def _bars(rows: list, start: date, end: date) -> list[dict]:
         opening, close, high, low, lots = values
         if not (0 < low <= opening <= high and low <= close <= high) or lots < 0:
             raise DataError(f"{day} 日线需正价、高低价包围开收盘价、成交量非负")
-        result[day] = dict(date=day.isoformat(), open=opening, high=high, low=low,
-                           close=close, volume_lots=lots)
+        result[day] = {"date": day.isoformat(), "open": opening, "high": high, "low": low,
+                       "close": close, "volume_lots": lots}
         # Tencent sometimes attaches ex-date information after the six OHLCV fields.
         # Preserve only a normalized cash amount, never the announcement text.
         if (len(row) > 6 and isinstance(row[6], dict)
@@ -155,5 +155,5 @@ def history(symbol: Symbol, start: date, end: date, adjustment: str) -> dict:
                         "响应通常不回显口径，币种按沪深 A 股推定。")
     if adjustment == "forward":
         warnings.append("前复权按供应商当前基准回溯，历史价格可能随后续分红送转改变。")
-    return dict(source=source, adjustment=adjustment, adjustment_evidence=evidence,
-                warnings=warnings, data=bars)
+    return {"source": source, "adjustment": adjustment, "adjustment_evidence": evidence,
+            "warnings": warnings, "data": bars}

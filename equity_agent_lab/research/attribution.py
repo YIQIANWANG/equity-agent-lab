@@ -7,7 +7,6 @@ from ..backtest.data import fingerprint, prepare_history
 from .inputs import _check_daily
 from .performance import _positive, _rounded
 
-
 _BENCHMARK = "000300.SH"
 
 
@@ -66,11 +65,11 @@ def _prices(code, days, dates):
     inputs = fingerprint([digest, _BENCHMARK, index["source"], [str(n.normalize()) for n in levels]])
     stock_pct = (bars[-1].close - bars[0].close) * 100 / bars[0].close
     benchmark_pct = (levels[-1] - levels[0]) * 100 / levels[0]
-    return dict(symbol=code, benchmark=_BENCHMARK, start=start, end=end, sessions=len(days),
-                stock_pct=_rounded(stock_pct), benchmark_pct=_rounded(benchmark_pct),
-                excess_pp=_rounded(stock_pct - benchmark_pct), input_sha256=inputs,
-                source=stock["source"], benchmark_source=index["source"], synthetic=synthetic,
-                has_dividend=any(bar.dividend for bar in bars[1:]))
+    return {"symbol": code, "benchmark": _BENCHMARK, "start": start, "end": end, "sessions": len(days),
+            "stock_pct": _rounded(stock_pct), "benchmark_pct": _rounded(benchmark_pct),
+            "excess_pp": _rounded(stock_pct - benchmark_pct), "input_sha256": inputs,
+            "source": stock["source"], "benchmark_source": index["source"], "synthetic": synthetic,
+            "has_dividend": any(bar.dividend for bar in bars[1:])}
 
 
 def compare(symbol: str, started: datetime, due: date, now: datetime) -> tuple[dict, list[str]]:

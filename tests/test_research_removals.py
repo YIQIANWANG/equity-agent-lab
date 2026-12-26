@@ -6,6 +6,7 @@ from threading import Event
 from unittest.mock import patch
 
 from lab_case import ServiceCase
+
 from equity_agent_lab.market import SHANGHAI
 from equity_agent_lab.workbench import models, reports, viewpoints
 from equity_agent_lab.workbench.store import Conflict, Store
@@ -24,9 +25,9 @@ class ResearchRemovals(ServiceCase):
         self.doc = reports.create_document(
             self.store, request_id="demo", title="合成文档", excerpt="收入增长", summary="收入增长",
             source="合成", evidence_date=self.today, symbol="600519.SH")
-        self.grant = dict(report_id=self.doc["id"], request_id="grant", authorized=True, symbol="600519.SH")
-        self.panel = dict(rule=dict(kind="ma", period=20, direction="up", trigger_by=self.due, horizon=2))
-        self.closed = dict(done=True, due_on=self.due, status="到期未触发", reason="完整核验")
+        self.grant = {"report_id": self.doc["id"], "request_id": "grant", "authorized": True, "symbol": "600519.SH"}
+        self.panel = {"rule": {"kind": "ma", "period": 20, "direction": "up", "trigger_by": self.due, "horizon": 2}}
+        self.closed = {"done": True, "due_on": self.due, "status": "到期未触发", "reason": "完整核验"}
 
     def post(self, path, body, expected=200):
         result = self.api.post("/api/" + path, json=body)
@@ -38,7 +39,7 @@ class ResearchRemovals(ServiceCase):
 
     def remove(self, kind, item, expected=200):
         result = self.post(f"research/{kind}/{item['id']}/delete",
-                           dict(confirmed=True, updated=item["updated"]), expected)
+                           {"confirmed": True, "updated": item["updated"]}, expected)
         if expected == 200:
             self.assertEqual(result, {"removed": True})
 
@@ -192,12 +193,12 @@ class ResearchRemovals(ServiceCase):
         self.remove("viewpoint", self.store.get("viewpoints", item["id"]))
 
     def test_stock_observation_requires_authorization_confirmation_and_current_revision(self):
-        body = dict(report_id=self.doc["id"], due_on=self.due, condition="站上均线")
+        body = {"report_id": self.doc["id"], "due_on": self.due, "condition": "站上均线"}
         item = self.post("analysis/observe", body)
         path = f"research/deadline/{item['id']}/delete"
-        payload = dict(confirmed=True, updated=item["updated"])
+        payload = {"confirmed": True, "updated": item["updated"]}
         self.assertEqual(self.api.post("/api/" + path, json=payload, headers={"X-Lab-Token": ""}).status_code, 403)
-        self.post(path, dict(updated=item["updated"]), 422)
+        self.post(path, {"updated": item["updated"]}, 422)
         self.post(path, dict(payload, confirmed=1), 422)
         self.post(path, dict(payload, confirmed=False), 400)
         self.post(path, dict(payload, updated="old"), 409)
@@ -211,24 +212,24 @@ class ResearchRemovals(ServiceCase):
         self.calendars(stock_only=[renewed])
 
     def thesis(self):
-        watch = self.post("watch", dict(symbol="600001", reason="合成", metrics=["price"], invalid_if="下跌"))
-        return dict(request_id="series", title="订单", hypothesis="增长", invalid_if="下跌",
-                    origin=dict(kind="watch", id=watch["id"], version=watch["rev"]), review_on=self.due,
-                    support=[], opposition=[], support_gap="无", opposition_gap="无", authorized=True)
+        watch = self.post("watch", {"symbol": "600001", "reason": "合成", "metrics": ["price"], "invalid_if": "下跌"})
+        return {"request_id": "series", "title": "订单", "hypothesis": "增长", "invalid_if": "下跌",
+                "origin": {"kind": "watch", "id": watch["id"], "version": watch["rev"]}, "review_on": self.due,
+                "support": [], "opposition": [], "support_gap": "无", "opposition_gap": "无", "authorized": True}
 
     def event(self, thesis):
-        return dict(thesis_id=thesis["id"], kind="catalyst", date=self.due, text="公布收入",
-                    source="合成", authorized=True)
+        return {"thesis_id": thesis["id"], "kind": "catalyst", "date": self.due, "text": "公布收入",
+                "source": "合成", "authorized": True}
 
     def test_retired_thesis_releases_only_its_own_report_reference(self):
         key = self.doc["id"]
         item = self.ready()
-        origin = dict(kind="report", id=key, version=self.doc["version"])
+        origin = {"kind": "report", "id": key, "version": self.doc["version"]}
         thesis = self.post("theses", dict(self.thesis(), origin=origin))
-        self.post("reports/" + key + "/status", dict(deleted=True))
+        self.post("reports/" + key + "/status", {"deleted": True})
 
         def protected():
-            return key in self.post("reports/trash/preview", dict(ids=[key]))["blocked"]
+            return key in self.post("reports/trash/preview", {"ids": [key]})["blocked"]
 
         self.assertTrue(protected())
         self.remove("thesis", thesis)

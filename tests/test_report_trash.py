@@ -3,7 +3,8 @@ import json
 from unittest.mock import patch
 
 from lab_case import ServiceCase
-from equity_agent_lab.workbench import reports
+
+from equity_agent_lab.workbench import models, reports
 from equity_agent_lab.workbench.store import Conflict, Store
 
 
@@ -17,11 +18,11 @@ class TrashTests(ServiceCase):
         return self.api.post("/api/reports/" + key + "/status", json={"deleted": deleted})
 
     def preview(self, ids):
-        return self.api.post("/api/reports/trash/preview", json=dict(ids=ids))
+        return self.api.post("/api/reports/trash/preview", json={"ids": ids})
 
     def confirm(self, ids, plan, confirmed=True):
         return self.api.post("/api/reports/trash/purge",
-                             json=dict(ids=ids, approval=plan["approval"], confirmed=confirmed))
+                             json={"ids": ids, "approval": plan["approval"], "confirmed": confirmed})
 
     def test_only_confirmed_versions_are_erased_and_old_requests_cannot_resurrect_them(self):
         first, second = self.save("first"), self.save("second")
@@ -35,7 +36,7 @@ class TrashTests(ServiceCase):
         self.assertEqual(self.confirm([first], plan, 1).status_code, 422)
         self.change(second).raise_for_status()
         self.assertEqual(self.confirm([first, second], plan).status_code, 409)
-        self.assertEqual(self.confirm([first], plan).json(), dict(removed=1, blocked={}))
+        self.assertEqual(self.confirm([first], plan).json(), {"removed": 1, "blocked": {}})
         self.assertEqual(self.confirm([first], plan).status_code, 409)
         self.assertEqual(self.change(first, False).status_code, 400)
         self.assertIsNone(self.store.find("reports", first))
@@ -55,7 +56,7 @@ class TrashTests(ServiceCase):
         self.change(key).raise_for_status()
         self.assertEqual(self.confirm([key], plan).status_code, 409)
         plan = self.preview([key]).json()
-        self.store.put("viewpoints", "linked", dict(report_id=key))
+        self.store.put("viewpoints", "linked", {"report_id": key})
         self.assertEqual(self.confirm([key], plan).status_code, 409)
         blocked = self.preview([key]).json()
         self.assertIn(key, blocked["blocked"])
@@ -65,12 +66,12 @@ class TrashTests(ServiceCase):
     def test_mixed_bin_keeps_referenced_documents(self):
         selected = []
         for kind, link in (
-            ("theses", lambda key: dict(origin=dict(kind="report", id=key))),
-            ("viewpoints", lambda key: dict(report_id=key)),
-            ("deadlines", lambda key: dict(report_id=key)),
-            ("routine_runs", lambda key: dict(reports=[dict(report_id=key)])),
-            ("archives", lambda key: dict(saved=dict(report=key))),
-            ("sessions", lambda key: dict(context=dict(kind="report", id=key))),
+            ("theses", lambda key: {"origin": {"kind": "report", "id": key}}),
+            ("viewpoints", lambda key: {"report_id": key}),
+            ("deadlines", lambda key: {"report_id": key}),
+            ("routine_runs", lambda key: {"reports": [{"report_id": key}]}),
+            ("archives", lambda key: {"saved": {"report": key}}),
+            ("sessions", lambda key: {"context": {"kind": "report", "id": key}}),
         ):
             key = self.save(kind)
             self.store.put(kind, "linked", link(key))
@@ -81,7 +82,7 @@ class TrashTests(ServiceCase):
         ids = [free, *selected]
         plan = self.preview(ids).json()
         self.assertEqual(set(plan["blocked"]), set(selected))
-        self.assertEqual(self.confirm(ids, plan).json(), dict(removed=1, blocked=plan["blocked"]))
+        self.assertEqual(self.confirm(ids, plan).json(), {"removed": 1, "blocked": plan["blocked"]})
         self.assertIsNone(self.store.find("reports", free))
         for key in selected:
             self.change(key, False).raise_for_status()
@@ -89,14 +90,14 @@ class TrashTests(ServiceCase):
 
     def test_archived_discussion_protects_document_until_session_deletion(self):
         key = self.save("discussion")
-        session = self.api.post("/api/sessions", json=dict(
-            title="讨论", context=dict(kind="report", id=key))).json()
+        session = self.api.post("/api/sessions", json={
+            "title": "讨论", "context": {"kind": "report", "id": key}}).json()
         path = "/api/sessions/" + session["id"] + "/status"
-        self.api.post(path, json=dict(action="archive", epoch=1)).raise_for_status()
+        self.api.post(path, json={"action": "archive", "epoch": 1}).raise_for_status()
         self.change(key).raise_for_status()
         archived = self.preview([key]).json()
         self.assertIn(key, archived["blocked"])
-        self.api.post(path, json=dict(action="delete", epoch=2)).raise_for_status()
+        self.api.post(path, json={"action": "delete", "epoch": 2}).raise_for_status()
         self.assertEqual(self.confirm([key], archived).status_code, 409)
         new = self.preview([key]).json()
         self.assertFalse(new["blocked"])
@@ -108,16 +109,16 @@ class TrashTests(ServiceCase):
 
         self.app.state.chat.run = answer
         first = self.save("first")
-        session = self.api.post("/api/sessions", json=dict(
-            title="讨论", context=dict(kind="report", id=first))).json()
+        session = self.api.post("/api/sessions", json={
+            "title": "讨论", "context": {"kind": "report", "id": first}}).json()
         path = "/api/sessions/" + session["id"]
-        self.api.post(path + "/turns", json=dict(request_id="one", message="测试")).raise_for_status()
+        self.api.post(path + "/turns", json={"request_id": "one", "message": "测试"}).raise_for_status()
         self.api.get(path + "/events").raise_for_status()
-        body = dict(session_id=session["id"], turn="one", title="测试报告", excerpt="归档结论",
-                    authorized=True, evidence_date="2025-01-17", source="合成材料")
+        body = {"session_id": session["id"], "turn": "one", "title": "测试报告", "excerpt": "归档结论",
+                "authorized": True, "evidence_date": "2025-01-17", "source": "合成材料"}
         last = self.api.post("/api/reports", json=dict(body, previous_id=first)).raise_for_status().json()["id"]
         other = self.api.post("/api/reports", json=dict(body, title="另一份结论")).raise_for_status().json()["id"]
-        self.api.post(path + "/status", json=dict(action="delete", epoch=1)).raise_for_status()
+        self.api.post(path + "/status", json={"action": "delete", "epoch": 1}).raise_for_status()
         for key in [first, last, other]:
             self.change(key).raise_for_status()
         ids = [first, last]
@@ -132,10 +133,10 @@ class TrashTests(ServiceCase):
 
         self.app.state.chat.run = answer
         sid = self.api.post("/api/sessions", json={"title": "研究"}).json()["id"]
-        self.api.post("/api/sessions/" + sid + "/turns", json=dict(request_id="one", message="测试")).raise_for_status()
+        self.api.post("/api/sessions/" + sid + "/turns", json={"request_id": "one", "message": "测试"}).raise_for_status()
         self.api.get("/api/sessions/" + sid + "/events").raise_for_status()
-        body = dict(session_id=sid, turn="one", title="版本测试", excerpt="归档结论",
-                    authorized=True, evidence_date="2025-01-17", source="合成材料")
+        body = {"session_id": sid, "turn": "one", "title": "版本测试", "excerpt": "归档结论",
+                "authorized": True, "evidence_date": "2025-01-17", "source": "合成材料"}
         first = self.api.post("/api/reports", json=body).json()["id"]
         last = self.api.post("/api/reports", json=dict(body, previous_id=first)).json()["id"]
         self.change(first).raise_for_status()
@@ -179,12 +180,15 @@ class TrashTests(ServiceCase):
         self.assertNotIn(mark.encode(), self.store.path.read_bytes())
 
     def test_analysis_and_import_retries_do_not_call_external_services_again(self):
-        analysis = dict(request_id="stock", symbol="600519", kind="technical")
-        source = dict(request_id="file", title="测试", source="合成材料", text="原文段落",
-                      authorized=True)
-        sample = dict(as_of="2025-01-17", source="synthetic", values=[dict(label="MA20", value="12")],
-                      warnings=[])
-        answer = json.dumps(dict(summary="摘要", body="研究结论", edges=[]))
+        analysis = {"request_id": "stock", "symbol": "600519", "kind": "technical"}
+        catalog = self.app.state.chat.catalog
+        catalog._register(models.FileModel(provider="offline", model="draft"), "file")
+        model = catalog.defaults["investment-assistant"] = next(iter(catalog.routes))
+        source = {"request_id": "file", "title": "测试", "source": "合成材料", "text": "原文段落",
+                  "authorized": True, "model_id": model, "model_rev": catalog.rev}
+        sample = {"as_of": "2025-01-17", "source": "synthetic", "values": [{"label": "MA20", "value": "12"}],
+                  "warnings": []}
+        answer = json.dumps({"summary": "摘要", "body": "研究结论", "edges": []})
         with patch("equity_agent_lab.workbench.watch.snapshot", return_value=sample) as load, \
                 patch("equity_agent_lab.workbench.writing.generate", return_value=answer) as generate:
             requests = [("/api/analysis", analysis), ("/api/sources/organize", source)]

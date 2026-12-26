@@ -176,7 +176,7 @@ def _price(symbol, start, rule, due, cutoff):
         if trigger is None:
             if day > start and previous <= 0 < side:
                 trigger = index
-                facts = dict(triggered_on=day.isoformat(), trigger_price=float(price))
+                facts = {"triggered_on": day.isoformat(), "trigger_price": float(price)}
             previous = side
             continue
         if side < 0 or index == trigger + horizon:

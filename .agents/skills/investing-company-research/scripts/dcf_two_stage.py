@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
 """两阶段 FCFF 标准 DCF 计算器（配 references/standard-dcf-workflow.md）。
 
 核心纪律：全部数字脚本计算禁手算；敏感性网格/三情景/反推必须由本模块同一
@@ -43,16 +42,20 @@ def dcf(g_rev, ebitda_m, da_pct, capex_abs, capex_pct, wacc, g_term, rev0,
         pv = fcff / (1 + wacc) ** (i + 1)
         pv_fcff += pv
         last_fcff = fcff
-        rows.append(dict(year=(base_year + i) if base_year else i + 1,
-                         rev=rev[i], ebitda=ebitda, ebit=ebit, ebit_m=ebit / rev[i],
-                         da=da, capex=capex, fcff=fcff, pv=pv))
+        rows.append({
+            "year": (base_year + i) if base_year else i + 1,
+            "rev": rev[i], "ebitda": ebitda, "ebit": ebit, "ebit_m": ebit / rev[i],
+            "da": da, "capex": capex, "fcff": fcff, "pv": pv,
+        })
     tv = last_fcff * (1 + g_term) / (wacc - g_term)
     pv_tv = tv / (1 + wacc) ** n
     ev = pv_fcff + pv_tv
     equity = ev + net_cash + inv_assets * (1 - haircut)
     ps = equity / shares * fx
-    return dict(ev=ev, pv_fcff=pv_fcff, pv_tv=pv_tv, tv=tv, last_fcff=last_fcff,
-                equity=equity, ps=ps, rows=rows)
+    return {
+        "ev": ev, "pv_fcff": pv_fcff, "pv_tv": pv_tv, "tv": tv, "last_fcff": last_fcff,
+        "equity": equity, "ps": ps, "rows": rows,
+    }
 
 
 def grid(kwargs, waccs, gs):
@@ -73,8 +76,8 @@ def solve_implied(kwargs, target_ps, param, lo, hi, iters=100):
     flo, fhi = f(lo), f(hi)
     decreasing = flo > fhi
     if (flo - target_ps) * (fhi - target_ps) > 0:
-        raise ValueError('目标值不在 lo/hi 覆盖的价值区间内：%.1f ~ %.1f vs %.1f'
-                         % (min(flo, fhi), max(flo, fhi), target_ps))
+        raise ValueError(f'目标值不在 lo/hi 覆盖的价值区间内：{float(min(flo, fhi)):.1f} ~ '
+                         f'{float(max(flo, fhi)):.1f} vs {float(target_ps):.1f}')
     for _ in range(iters):
         mid = (lo + hi) / 2
         fm = f(mid)
@@ -86,14 +89,15 @@ def solve_implied(kwargs, target_ps, param, lo, hi, iters=100):
 
 
 # ----------------------- 腾讯 2026-09 基准案例（校准用） -----------------------
-TENCENT = dict(
-    g_rev=[0.11, 0.09, 0.08, 0.07, 0.065, 0.06, 0.055, 0.05, 0.045, 0.04],
-    ebitda_m=[0.395, 0.400, 0.405, 0.410, 0.410, 0.410, 0.410, 0.410, 0.410, 0.410],
-    da_pct=[0.058, 0.077, 0.092, 0.105, 0.112, 0.114, 0.115, 0.115, 0.115, 0.115],
-    capex_abs=[1900, 2100, 1600, 1500, 1500, None, None, None, None, None],
-    capex_pct=[None] * 5 + [0.120, 0.115, 0.110, 0.110, 0.110],
-    rev0=7517.7, tax=0.18, net_cash=582.0, inv_assets=8751.0, haircut=0.30,
-    shares=90.95, fx=1 / 0.8545, base_year=2026)
+TENCENT = {
+    "g_rev": [0.11, 0.09, 0.08, 0.07, 0.065, 0.06, 0.055, 0.05, 0.045, 0.04],
+    "ebitda_m": [0.395, 0.400, 0.405, 0.410, 0.410, 0.410, 0.410, 0.410, 0.410, 0.410],
+    "da_pct": [0.058, 0.077, 0.092, 0.105, 0.112, 0.114, 0.115, 0.115, 0.115, 0.115],
+    "capex_abs": [1900, 2100, 1600, 1500, 1500, None, None, None, None, None],
+    "capex_pct": [None] * 5 + [0.120, 0.115, 0.110, 0.110, 0.110],
+    "rev0": 7517.7, "tax": 0.18, "net_cash": 582.0, "inv_assets": 8751.0, "haircut": 0.30,
+    "shares": 90.95, "fx": 1 / 0.8545, "base_year": 2026,
+}
 TENCENT_WACC = 0.103
 TENCENT_G = 0.030
 TENCENT_PRICE = 426.0

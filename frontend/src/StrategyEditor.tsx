@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react'
+import './strategies.css'
 
 type Cross = { fast: number; slow: number }
 export type Spec = {

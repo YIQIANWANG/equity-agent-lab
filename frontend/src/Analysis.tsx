@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { agentModel, api, type ModelCatalog } from './api'
-import { useResource } from './Results'
+import { useResource } from './useResource'
 import './analysis.css'
 
 type Note = { id: string; symbol: string; title: string; summary: string; source: string; deleted?: boolean }

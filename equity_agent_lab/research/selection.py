@@ -1,6 +1,6 @@
 """Build a dated shortlist without observing subsequent returns or disclosures."""
 
-from decimal import Decimal, ROUND_HALF_UP, localcontext
+from decimal import ROUND_HALF_UP, Decimal, localcontext
 
 from ..backtest.data import fingerprint
 from .factors import NonPositiveEarnings, calculate_factors

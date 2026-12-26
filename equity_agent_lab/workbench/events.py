@@ -1,6 +1,8 @@
 """Confirmed catalysts, evidence and immutable, per-thesis change briefs."""
+from __future__ import annotations
+
 import unicodedata
-from typing import Literal, Optional
+from typing import Literal
 
 from pydantic import StrictBool
 
@@ -8,20 +10,29 @@ from ..backtest.data import fingerprint
 from . import store as records
 from .reports import check_research_text
 from .store import Conflict
-from .theses import Evidence, Input, Key, _day, _local, get_thesis, require_active, visible_theses
+from .theses import (
+    Evidence,
+    Input,
+    Key,
+    _day,
+    _local,
+    get_thesis,
+    require_active,
+    visible_theses,
+)
 
 
 class Event(Evidence):
     thesis_id: Key
     kind: Literal["catalyst", "support", "opposition", "neutral"]
-    catalyst_id: Optional[Key] = None
+    catalyst_id: Key | None = None
     authorized: StrictBool
 
 
 class Brief(Input):
     thesis_id: Key
     event_ids: list[Key]
-    prior_plan_ids: Optional[list[Key]] = None
+    prior_plan_ids: list[Key] | None = None
     authorized: StrictBool
 
 
@@ -80,8 +91,8 @@ def _calendar(store, as_of):
             t["reminder_deleted"] = True
     items = [e for e in items if e["thesis_id"] in ids and e["id"] not in deleted]
     reports = [r for r in reports if r["thesis_id"] in ids]
-    return dict(today=at.date().isoformat(), as_of=cutoff.isoformat(),
-                theses=theses, items=items, reports=reports)
+    return {"today": at.date().isoformat(), "as_of": cutoff.isoformat(),
+            "theses": theses, "items": items, "reports": reports}
 
 
 def _check_event(body, thesis, items, today):
@@ -203,13 +214,13 @@ def brief_context(store, key):
             raise ValueError("简报引用的计划与事件不一致")
         prior = pinned
     label = f'{thesis["title"]} · 论点 v{thesis["version"]} · 事件简报第 {report["version"]} 期'
-    return label, dict(thesis=_summary(thesis), version=report["version"], updated=report["updated"],
-                       events=items, prior_plans=[entry(ref) for ref in sorted(prior)])
+    return label, {"thesis": _summary(thesis), "version": report["version"], "updated": report["updated"],
+                   "events": items, "prior_plans": [entry(ref) for ref in sorted(prior)]}
 
 
 def register(app, store):
     @app.get("/api/events")
-    def calendar(as_of: Optional[str] = None):
+    def calendar(as_of: str | None = None):
         return _calendar(store, as_of)
 
     @app.get("/api/events/reports/{key}")
@@ -222,9 +233,9 @@ def register(app, store):
     @app.post("/api/events")
     def save(body: Event):
         created, item = _save(store, body)
-        return dict(created=created, item=item)
+        return {"created": created, "item": item}
 
     @app.post("/api/events/reports")
     def publish(body: Brief):
         created, report = _save(store, body)
-        return dict(created=created, report=report)
+        return {"created": created, "report": report}

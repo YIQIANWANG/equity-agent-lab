@@ -1,6 +1,7 @@
 from unittest.mock import patch
 
 from lab_case import ServiceCase
+
 from equity_agent_lab import market
 from equity_agent_lab.workbench.watch import get_watch
 
@@ -11,17 +12,17 @@ class WatchTests(ServiceCase):
         network = patch.object(market.common, "urlopen", side_effect=AssertionError("offline"))
         network.start()
         self.addCleanup(network.stop)
-        self.definition = dict(reason="收入结构变化", metrics=["price", "change_pct"], invalid_if="销量下降")
+        self.definition = {"reason": "收入结构变化", "metrics": ["price", "change_pct"], "invalid_if": "销量下降"}
         self.body = dict(self.definition, symbol="sh600001")
-        self.entry = dict(date="2025-01-17", note="查阅公告", source="合成公告 001 第 2 页")
+        self.entry = {"date": "2025-01-17", "note": "查阅公告", "source": "合成公告 001 第 2 页"}
         self.row = self.api.post("/api/watch", json=self.body).json()
         self.key = self.row["id"]
         self.path = "/api/watch/" + self.key
-        self.quote = dict(kind="quote", symbol="600001.SH", source="tencent",
-                          fetched_at="2025-01-17T15:32:00+08:00", freshness="last_session",
-                          warnings=["合成快照"], data=dict(quote_time="2025-01-17T15:00:00+08:00",
-                          price=12.34, change_pct=-1.23, high=13, low=11, volume_lots=99,
-                          name="非选取字段", private="unselected"))
+        self.quote = {"kind": "quote", "symbol": "600001.SH", "source": "tencent",
+                      "fetched_at": "2025-01-17T15:32:00+08:00", "freshness": "last_session",
+                      "warnings": ["合成快照"], "data": {"quote_time": "2025-01-17T15:00:00+08:00",
+                          "price": 12.34, "change_pct": -1.23, "high": 13, "low": 11, "volume_lots": 99,
+                          "name": "非选取字段", "private": "unselected"}}
 
     def test_canonical_uniqueness_and_validation(self):
         self.assertEqual(self.row["symbol"], "600001.SH")
@@ -29,16 +30,16 @@ class WatchTests(ServiceCase):
         self.assertEqual(set(self.row), {"id", "rev", "symbol", "reason", "metrics",
                                          "invalid_if", "events", "updated"})
         self.assertEqual(self.api.post("/api/watch", json=dict(self.body, symbol="600001")).status_code, 409)
-        for override in (dict(metrics=[]), dict(metrics=["open"]), dict(metrics=["price", "price"]),
-                         dict(reason="  "), dict(invalid_if=""), dict(events=[])):
+        for override in ({"metrics": []}, {"metrics": ["open"]}, {"metrics": ["price", "price"]},
+                         {"reason": "  "}, {"invalid_if": ""}, {"events": []}):
             with self.subTest(change=override):
                 self.assertEqual(self.api.post("/api/watch", json={**self.body, **override}).status_code, 422)
         self.assertEqual(self.api.get("/api/watch").json(), [self.row])
 
     def test_events_are_sorted_and_invalid_entries_do_not_advance_the_revision(self):
         path = self.path + "/events"
-        for change in (dict(date="2025-02-30"), dict(date="2999-01-01"), dict(source=" "),
-                       dict(note=""), dict(rev=True), dict(rev="1"), dict(symbol="000001")):
+        for change in ({"date": "2025-02-30"}, {"date": "2999-01-01"}, {"source": " "},
+                       {"note": ""}, {"rev": True}, {"rev": "1"}, {"symbol": "000001"}):
             with self.subTest(change=change):
                 response = self.api.post(path, json={**self.entry, "rev": 1, **change})
                 self.assertIn(response.status_code, (400, 422))
@@ -79,16 +80,16 @@ class WatchTests(ServiceCase):
         with patch.object(market, "get_quote", return_value=self.quote) as fetch:
             result = self.api.get(self.path + "/quote")
             fetch.assert_called_once_with("600001.SH")
-        self.assertEqual(result.json(), dict(source="tencent", freshness="last_session",
-                         values={"price": 12.34, "change_pct": -1.23}, warnings=["合成快照"],
-                         quote_time="2025-01-17T15:00:00+08:00", fetched_at="2025-01-17T15:32:00+08:00"))
+        self.assertEqual(result.json(), {"source": "tencent", "freshness": "last_session",
+                         "values": {"price": 12.34, "change_pct": -1.23}, "warnings": ["合成快照"],
+                         "quote_time": "2025-01-17T15:00:00+08:00", "fetched_at": "2025-01-17T15:32:00+08:00"})
         self.assertEqual(result.headers["cache-control"], "no-store")
         self.assertEqual(self.store.path.read_bytes(), before)
 
     def test_bad_snapshot_or_outage_cannot_remove_notes_or_disclose_raw_data(self):
-        for change in (dict(symbol="000001.SZ"), dict(freshness="stale"), dict(warnings="unselected"),
-                       dict(data={}), dict(fetched_at="invalid"),
-                       dict(data=dict(self.quote["data"], price=float("nan")))):
+        for change in ({"symbol": "000001.SZ"}, {"freshness": "stale"}, {"warnings": "unselected"},
+                       {"data": {}}, {"fetched_at": "invalid"},
+                       {"data": dict(self.quote["data"], price=float("nan"))}):
             with self.subTest(change=change), patch.object(market, "get_quote", return_value={**self.quote, **change}):
                 result = self.api.get(self.path + "/quote")
                 self.assertEqual(result.status_code, 400)

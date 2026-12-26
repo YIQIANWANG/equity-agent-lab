@@ -1,21 +1,22 @@
 """DSH stdio sessions. Interactive chat may opt into a bounded process pool."""
+from __future__ import annotations
+
 import asyncio
 import hashlib
 import json
 import os
 import re
 import signal
-from datetime import date
-from tempfile import TemporaryDirectory
 from contextlib import suppress
+from datetime import date
 from pathlib import Path
-from typing import Optional
+from tempfile import TemporaryDirectory
 from uuid import uuid4
 
 from ..backtest.strategy import strategy_key
-from .preset import SKILLS
 from .dsh_home import prepare, project_home
-
+from .external import ProviderFailure, private_result
+from .preset import SKILLS
 
 _NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.:-]{0,127}")
 # Never infer a safe action from an approval reason, suffix or different server.
@@ -68,8 +69,8 @@ def _originals(section, links):
                     or digest is not None and not re.fullmatch("[0-9a-f]{64}", digest)
                     or state == "verified" and not (pages and digest)):
                 continue
-            items.append(dict(date=day, title=_title(row["title"]), url=row["url"], pages=pages,
-                              state=state, sha256=digest, correction=row.get("correction") is True))
+            items.append({"date": day, "title": _title(row["title"]), "url": row["url"], "pages": pages,
+                          "state": state, "sha256": digest, "correction": row.get("correction") is True})
         except (TypeError, KeyError, ValueError):
             continue
     return items
@@ -97,20 +98,37 @@ def _backtest(section, request):
         return None
 
 
-def _receipt(message, symbol, *, backtest=None):
+def _tool_json(message):
+    return json.loads(next(block["text"] for block in message["content"] if block["type"] == "text"))
+
+
+def _lookup(message, query):
+    """Only a unique CNINFO candidate can bind a short nickname for this prompt."""
+    try:
+        result = _tool_json(message)
+        candidate, = result["candidates"]
+        if (result["source"] == "cninfo" and isinstance(query, str) and 2 <= len(query) <= 16
+                and isinstance(candidate["name"], str) and query in candidate["name"]
+                and re.fullmatch(r"[0-9]{6}\.(SH|SZ)", candidate["symbol"])):
+            return candidate["symbol"]
+    except (KeyError, TypeError, ValueError, StopIteration, RecursionError):
+        pass
+    return None
+
+
+def _receipt(message, symbol, *, backtest=None, scope=None):
     """Project only fixed status labels, ticker and verified public locators."""
     try:
-        content = message["content"]
-        report = json.loads(next(block["text"] for block in content if block["type"] == "text"))
+        report = _tool_json(message)
         code = report["symbol"]
         if (not re.fullmatch(r"[0-9]{6}\.(SH|SZ)", code)
                 or symbol not in (code, code[:6])):
             return None
         parts = report["sections"]
-        rows = [dict(label=label, state=parts[key]["status"], text=_STATES[parts[key]["status"]])
+        rows = [{"label": label, "state": parts[key]["status"], "text": _STATES[parts[key]["status"]]}
                 for key, label in _SECTIONS.items() if key in parts]
         if rows:
-            receipt = dict(symbol=code, rows=rows, links=list(dict.fromkeys(_links(parts, code))))
+            receipt = {"symbol": code, "rows": rows, "links": list(dict.fromkeys(_links(parts, code)))}
             if "backtest" in parts:
                 binding = _backtest(parts["backtest"], backtest)
                 if binding:
@@ -120,6 +138,10 @@ def _receipt(message, symbol, *, backtest=None):
                 projected = facts.project(report)
                 if projected:
                     receipt["facts"] = projected
+                    if scope == "quote" and any(f["kind"] == "quote" and f["state"] in ("ok", "partial")
+                                                for f in projected):
+                        name = parts["quote"].get("name")
+                        receipt["quote_names"] = [name] if isinstance(name, str) and 2 <= len(name) <= 24 else []
             if "originals" in parts:
                 receipt["originals"] = _originals(parts["originals"],receipt["links"])
             return receipt
@@ -155,7 +177,7 @@ def _launch(gpt=None, route=None):
     # workbench's environment wholesale (API keys, browser token, etc.).
     env = {k: os.environ[k] for k in ("PATH", "TMPDIR", "LANG", "TZ") if k in os.environ}
     env.update(HOME=str(home), DSH_HOME=str(home), DSH_PRIMARY_RUNTIME="")
-    params = dict(cwd=str(ROOT), approvalRequests=True, provider=provider, model=model)
+    params = {"cwd": str(ROOT), "approvalRequests": True, "provider": provider, "model": model}
     return args, env, params
 
 
@@ -198,11 +220,11 @@ def token_counts(row, *, limit=2**53 - 1):
             if write is None:
                 write, inferred_write = remainder, True
     known = read is not None and incoming is not None
-    return dict(input_tokens=incoming, output_tokens=outgoing, uncached_input_tokens=source,
-                cache_read_tokens=read, cache_write_tokens=write,
-                cache_read_inferred=inferred_read, cache_write_inferred=inferred_write,
-                non_hit_input_tokens=incoming - read if known else None,
-                cache_hit_pct=round(100 * read / incoming, 2) if known and incoming else None)
+    return {"input_tokens": incoming, "output_tokens": outgoing, "uncached_input_tokens": source,
+            "cache_read_tokens": read, "cache_write_tokens": write,
+            "cache_read_inferred": inferred_read, "cache_write_inferred": inferred_write,
+            "non_hit_input_tokens": incoming - read if known else None,
+            "cache_hit_pct": round(100 * read / incoming, 2) if known and incoming else None}
 
 
 def _attempt_tokens(data):
@@ -234,9 +256,9 @@ def _attempt_tokens(data):
     total = sample.get("totalTokens", known if len(cache) == 2 else None)
     if not _count(total) or total < known or (len(cache) == 2 and total != known):
         return None
-    return token_counts(dict(input_tokens=total - output, output_tokens=output, uncached_input_tokens=source,
-                             cache_read_tokens=sample.get("cacheReadTokens"),
-                             cache_write_tokens=sample.get("cacheWriteTokens")))
+    return token_counts({"input_tokens": total - output, "output_tokens": output, "uncached_input_tokens": source,
+                         "cache_read_tokens": sample.get("cacheReadTokens"),
+                         "cache_write_tokens": sample.get("cacheWriteTokens")})
 
 
 def _turn_usage(attempts):
@@ -278,11 +300,14 @@ class _Client:
         self.calls = {}
         self.attempts = {}
         self.retry = 0
+        self.seen_events = set()
         self.usage_seq = -1
+        self.aliases = {}
         self.last_usage = None
 
     def _usage(self, kind, data, seq):
-        # One client per user prompt. Replayed events cannot bill a retry twice.
+        # Usage is a running snapshot. A delayed start must not reset an
+        # already confirmed attempt, even if its activity is new to this client.
         if _count(seq):
             if seq <= self.usage_seq:
                 return
@@ -329,9 +354,16 @@ class _Client:
         if params.get("sessionId") != self.session:
             return
         event = params["event"]
+        # One client per prompt. Deduplicate before budget, usage, text and tool
+        # side effects. A gap, foreign session or unsequenced frame is not a replay.
+        seq = event.get("seq")
+        if _count(seq):
+            if seq in self.seen_events:
+                return
+            self.seen_events.add(seq)
         kind, data = event["type"], event["data"]
         if kind in ("step/start", "llm/retry-started", "assistant/message", "assistant/attempt", "turn/end"):
-            self._usage(kind, data, event.get("seq"))
+            self._usage(kind, data, seq)
         activity = getattr(self.emit, "activity", None)
         if activity and kind in ("step/start", "llm/retry-started", "tool/call"):
             activity(tool=kind == "tool/call", model=kind != "tool/call")
@@ -349,7 +381,11 @@ class _Client:
                         self.calls[key] = (name, args["name"])
                         return
                     if name in _RESEARCH:
-                        fields = ("symbol", "strategy_id", "start", "end") if name == "mcp__equity-lab__stock_backtest" else ("symbol",)
+                        fields = {
+                            "mcp__equity-lab__stock_lookup": ("name",),
+                            "mcp__equity-lab__stock_research": ("symbol", "scope"),
+                            "mcp__equity-lab__stock_backtest": ("symbol", "strategy_id", "start", "end"),
+                        }[name]
                         self.calls[key] = (name, {k: args[k] for k in fields if isinstance(args.get(k), str)})
             self.emit("tool", label)
         elif kind == "tool/result":
@@ -361,10 +397,16 @@ class _Client:
                     self.emit("tool", "工具执行失败，请核对输入和服务状态")
                 elif name == "skill":
                     self.emit("tool", "已加载 · " + identifier)
-                elif name != "mcp__equity-lab__stock_lookup":
+                elif name == "mcp__equity-lab__stock_lookup":
+                    code = _lookup(message, identifier.get("name"))
+                    if code:
+                        self.aliases[code] = identifier["name"]
+                else:
                     request = identifier if name == "mcp__equity-lab__stock_backtest" else None
-                    receipt = _receipt(message, identifier.get("symbol"), backtest=request)
+                    receipt = _receipt(message, identifier.get("symbol"), backtest=request, scope=identifier.get("scope"))
                     if receipt:
+                        if "quote_names" in receipt and receipt["symbol"] in self.aliases:
+                            receipt["quote_names"].append(self.aliases[receipt["symbol"]])
                         self.emit("evidence", receipt)
         elif kind == "assistant/message":
             # DSH publishes completed steps. Replay only visible text and only
@@ -425,7 +467,7 @@ class _Client:
             raise ValueError
 
 
-async def run(prompt: str, resume: Optional[str], emit, approve, *, timeout=900, gpt=None, route=None,
+async def run(prompt: str, resume: str | None, emit, approve, *, timeout=900, gpt=None, route=None,
               probe=False, review=False, agent_id=None, pool=None) -> None:
     """Run a single user prompt, keeping DSH session history in its own home."""
     if not prompt.strip() or (resume is not None and not _NAME.fullmatch(resume)):
@@ -448,11 +490,8 @@ async def run(prompt: str, resume: Optional[str], emit, approve, *, timeout=900,
                           limits=getattr(emit, "limits", None))
     if pool is not None and not (probe or review):
         session = resume or "session-" + uuid4().hex
-        try:
-            await asyncio.wait_for(pool.turn(session, resume, root, overlay, args, env, params,
-                                              prompt, emit, approve), timeout)
-        except Exception:
-            raise RuntimeError("DSH 会话运行失败") from None
+        await _transport(asyncio.wait_for(
+            pool.turn(session, resume, root, overlay, args, env, params, prompt, emit, approve), timeout))
         return
     with TemporaryDirectory(dir=root, prefix="dsh-") as temp:
         if probe or review:
@@ -462,8 +501,16 @@ async def run(prompt: str, resume: Optional[str], emit, approve, *, timeout=900,
         patch = Path(temp) / "research.patch.yml"
         patch.write_text(overlay, encoding="utf-8")
         env["TMPDIR"] = temp
-        await _execute(args + ["--patch", str(patch)], env, params, prompt, resume, emit, approve, timeout,
-                       probe=probe, review=review)
+        await _transport(_execute(
+            args + ["--patch", str(patch)], env, params, prompt, resume, emit, approve, timeout,
+            probe=probe, review=review))
+
+
+async def _transport(operation):
+    try:
+        await private_result(operation)
+    except (ProviderFailure, TimeoutError):
+        raise RuntimeError("DSH 会话运行失败") from None
 
 
 async def _reap(process, monitor):
@@ -485,24 +532,20 @@ async def _execute(args, env, params, prompt, resume, emit, approve, timeout, *,
 
     isolated = probe or review
     marker = b"EAL_REVIEW_READY_V1" if review else b"EAL_PROBE_READY_V1" if probe else b"EAL_POLICY_READY_V1"
+    process = await asyncio.create_subprocess_exec(
+        *args, env=env, cwd=params["cwd"] if isolated else None, start_new_session=True, limit=8 * 1024 * 1024,
+        stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE)
+    ready = asyncio.Event()
+    monitor = asyncio.create_task(_monitor(process.stderr, ready, marker))
     try:
-        process = await asyncio.create_subprocess_exec(
-            *args, env=env, cwd=params["cwd"] if isolated else None, start_new_session=True, limit=8 * 1024 * 1024,
-            stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE)
-        ready = asyncio.Event()
-        monitor = asyncio.create_task(_monitor(process.stderr, ready, marker))
-        try:
-            client = _Client(process, resume or "session-" + uuid4().hex, emit, deny if isolated else approve)
+        client = _Client(process, resume or "session-" + uuid4().hex, emit, deny if isolated else approve)
 
-            async def once():
-                await client.initialize(params, resume, ready)
-                await client.turn(prompt)
-                await client.shutdown()
+        async def once():
+            await client.initialize(params, resume, ready)
+            await client.turn(prompt)
+            await client.shutdown()
 
-            await asyncio.wait_for(once(), timeout)
-        finally:
-            await _reap(process, monitor)
-    except Exception:
-        # Do not expose transport frames, tool payloads, provider errors or paths.
-        raise RuntimeError("DSH 会话运行失败") from None
+        await asyncio.wait_for(once(), timeout)
+    finally:
+        await _reap(process, monitor)

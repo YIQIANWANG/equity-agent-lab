@@ -7,7 +7,9 @@ from typing import Literal
 from pydantic import Field, StrictBool
 
 from ..backtest.data import fingerprint
-from . import models, review_evidence as evidence, store as records
+from . import models
+from . import review_evidence as evidence
+from . import store as records
 from .reports import check_research_text
 from .store import Conflict
 from .theses import Input, Key, Note, _local, get_thesis, require_active
@@ -194,7 +196,7 @@ class Reviews:
         checks = evidence.checks(packet, opinions)
         risk = await _call(self.chat, route, key, "risk", packet, opinions, checks)
         _save(self.store, key, row, status="ready", progress=5,
-              result=dict(opinions=opinions, checks=checks, risk=risk))
+              result={"opinions": opinions, "checks": checks, "risk": risk})
 
     def cancel(self, key):
         row = self.get(key)
@@ -212,10 +214,10 @@ class Reviews:
         check_research_text(body.note)
         row = self.get(key)
         item = _public(self.store, row)
-        decision = dict(decision=body.decision, note=body.note)
-        if row["status"] == "confirmed" and row["confirmed_digest"] == body.digest:
-            if all(row["confirmation"][k] == v for k, v in decision.items()):
-                return item
+        decision = {"decision": body.decision, "note": body.note}
+        if (row["status"] == "confirmed" and row["confirmed_digest"] == body.digest
+                and all(row["confirmation"][k] == v for k, v in decision.items())):
+            return item
         if row["status"] != "ready" or body.digest != row["digest"]:
             raise Conflict("评审尚未完成、已经确认或版本不符，请刷新后核对")
         saved = _save(self.store, key, row, status="confirmed", confirmation=decision,

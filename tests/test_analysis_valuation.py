@@ -5,7 +5,6 @@ from decimal import Decimal, localcontext
 
 from equity_agent_lab.analysis.valuation import value_company
 
-
 PERIOD = "2024-12-31"
 CUTOFF = "2025-04-01"
 
@@ -79,11 +78,11 @@ class ValuationTest(unittest.TestCase):
         for kind in ("financial", "unknown"):
             with self.assertRaises(ValueError):
                 value(spec(), kind)
-        for changes in (dict(fcff_ttm=0), dict(fcff_ttm=-1), dict(shares=0), dict(shares=1.5),
-                        dict(years=2.5), dict(years=0), dict(minority_interest=-1), dict(growth_pct=-100)):
+        for changes in ({"fcff_ttm": 0}, {"fcff_ttm": -1}, {"shares": 0}, {"shares": 1.5},
+                        {"years": 2.5}, {"years": 0}, {"minority_interest": -1}, {"growth_pct": -100}):
             with self.subTest(changes=changes), self.assertRaises(ValueError):
                 value(dict(spec(), **changes))
-        for changes in (dict(sustainable=1), dict(sustainable=False), dict(dividend_per_share=0)):
+        for changes in ({"sustainable": 1}, {"sustainable": False}, {"dividend_per_share": 0}):
             with self.subTest(changes=changes), self.assertRaises(ValueError):
                 value(dict(spec("ddm"), **changes))
 
@@ -95,17 +94,17 @@ class ValuationTest(unittest.TestCase):
                 del reduced[key]
                 with self.subTest(missing=key), self.assertRaises(ValueError):
                     value(reduced)
-        for change in (dict(currency="USD"), dict(period="2024-06-30"), dict(ke_pct=10),
-                       dict(model="other"), dict(wacc_pct=True), dict(growth_pct=float("nan")),
-                       dict(shares="PRIVATE_VALUE"), dict(fcff_ttm=Decimal("1e999999"))):
+        for change in ({"currency": "USD"}, {"period": "2024-06-30"}, {"ke_pct": 10},
+                       {"model": "other"}, {"wacc_pct": True}, {"growth_pct": float("nan")},
+                       {"shares": "PRIVATE_VALUE"}, {"fcff_ttm": Decimal("1e999999")}):
             with self.subTest(change=change), self.assertRaises(ValueError) as error:
                 value(dict(spec(), **change))
             self.assertNotIn("PRIVATE_VALUE", str(error.exception))
 
     def test_dates_and_locators(self):
         for name in ("facts", "growth", "discount"):
-            for change in (dict(date=CUTOFF), dict(date="2025-04-03"), dict(date="2025-02-29"),
-                           dict(locator=" "), dict(locator="line\nbreak"), dict(extra="secret")):
+            for change in ({"date": CUTOFF}, {"date": "2025-04-03"}, {"date": "2025-02-29"},
+                           {"locator": " "}, {"locator": "line\nbreak"}, {"extra": "secret"}):
                 inputs = spec()
                 inputs["sources"][name].update(change)
                 with self.subTest(name=name, change=change), self.assertRaises(ValueError):
@@ -117,7 +116,7 @@ class ValuationTest(unittest.TestCase):
 
     def test_every_discount_scenario_must_be_valid(self):
         for model in ("dcf", "ddm"):
-            for changes in (dict(terminal_growth_pct=9), dict(terminal_growth_pct=-100),
-                            dict(sensitivity_pp=0), dict(sensitivity_pp=10, terminal_growth_pct=-1)):
+            for changes in ({"terminal_growth_pct": 9}, {"terminal_growth_pct": -100},
+                            {"sensitivity_pp": 0}, {"sensitivity_pp": 10, "terminal_growth_pct": -1}):
                 with self.subTest(model=model, changes=changes), self.assertRaises(ValueError):
                     value(dict(spec(model), **changes))

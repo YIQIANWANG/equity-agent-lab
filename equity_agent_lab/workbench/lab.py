@@ -53,13 +53,13 @@ def _preview(store, body, at):
         check_research_text(spec["name"])
         _check_source(spec)
         candidates.append(spec)
-    config = dict(source=body.source, strategies=candidates, plan=plan, benchmark=body.benchmark,
-                  train_end=body.train_end, end=body.end, extra_bps=body.extra_bps)
+    config = {"source": body.source, "strategies": candidates, "plan": plan, "benchmark": body.benchmark,
+              "train_end": body.train_end, "end": body.end, "extra_bps": body.extra_bps}
     return lab.preflight(config)
 
 
 def _record(preview, locked_at, stamp, result):
-    data = dict(preview=preview, locked_at=locked_at, updated=stamp, result=result)
+    data = {"preview": preview, "locked_at": locked_at, "updated": stamp, "result": result}
     return dict(data, digest=fingerprint(data))
 
 

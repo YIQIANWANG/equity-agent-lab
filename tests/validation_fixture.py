@@ -11,12 +11,12 @@ SAMPLES = Path(__file__).resolve().parent / "fixtures"
 
 
 def single():
-    return dict(mode="single", source="online", symbol="600001.SH", start="2025-01-06", end="2025-01-17")
+    return {"mode": "single", "source": "online", "symbol": "600001.SH", "start": "2025-01-06", "end": "2025-01-17"}
 
 
 def experiment():
-    return dict(source="online", benchmark="000300.SH", train_end="2025-01-17", end="2025-01-24",
-                extra_bps=10, plan=read_json(Path(__file__).resolve().parents[1] / "examples/screen.json", float))
+    return {"source": "online", "benchmark": "000300.SH", "train_end": "2025-01-17", "end": "2025-01-24",
+            "extra_bps": 10, "plan": read_json(Path(__file__).resolve().parents[1] / "examples/screen.json", float)}
 
 
 def portfolio():

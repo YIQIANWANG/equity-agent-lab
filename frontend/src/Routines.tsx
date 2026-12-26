@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Clock3, Pause, Play, Plus, RefreshCw } from 'lucide-react'
 import { api, modelLabel, type ModelCatalog } from './api'
-import { useResource } from './Results'
+import { useResource } from './useResource'
 
 const actions = { refresh: '更新数据', analyze: '重新分析', strategy: '运行策略' }
 const frequencies = { daily: '每日收盘后', hourly: '每交易小时' }

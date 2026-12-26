@@ -7,7 +7,7 @@ description: 把股票策略写成版本化 JSON，执行沪深 A 股回测、�
 
 1. 将假设改写为可证伪的条件。确定股票池的历史口径、信号可见时间、成交时点、退出条件、仓位、成本和基准。列明会改变结果的待定参数。
 2. 在看结果前划分训练期与样本外区间，固定参数版本和拒绝条件。收盘信号最早在下个可交易时点执行。检查停牌、涨跌停、退市、成分股变更及复权。财务因子按实际披露时间进入样本。
-3. 只做方案时不取数。执行前按仓库 `README.md` 的“策略定义与回测”核实规则。区分策略版本 `version` 和声明格式 `schema_version`，原格式 1 见 `strategies/three-down.json`，格式 2 见 `strategies/component-demo.json`。入场条件取交集，出场条件取并集。不要把不支持的规则悄悄删掉或改成相近条件。缺少必要能力或数据时列出缺口并标注“未回测”。
+3. 只做方案时不取数。执行前按仓库 `README.md` 的“策略定义与回测”核实规则。区分策略版本 `version` 和声明格式 `schema_version`，原格式 1 见 `examples/strategies/three-down.json`，格式 2 见 `examples/strategies/component-demo.json`。入场条件取交集，出场条件取并集。不要把不支持的规则悄悄删掉或改成相近条件。缺少必要能力或数据时列出缺口并标注“未回测”。
 4. 从仓库根目录用 `backtest` 做单标的回测，指定标的和区间时由 M1 获取不复权日线。离线输入须为完整的 `query history` JSON。遇到缺行先查停复牌公告，只对明确确认的日期提供 `--suspended`。按需用 `investing-market-data` 复核公司行为。不要把原始序列写入对话、文件或日志。
 5. 多股票研究按 README 的“多股票选股与样本外验证”准备计划。核对历史成员来源与预期数量、财报披露和更新日。用 `screen` 检查排名、落选原因及缺证成员，有 `unavailable` 时先解决缺口。选股本身不代表已经回测。仅对已核实的缺行填写 `suspended_dates`。
 6. 用 `validate` 比较预先指定的候选策略。分开报告 `training` 和 `out_of_sample`，核对胜出策略、冻结指纹、价格指数与组合分红口径、超额收益和跟踪误差。说明固定名单、每只股票独立分配等额资金、样本外重置账户的假设。用样本外数据调过参数后须另留新区间。
@@ -22,9 +22,9 @@ description: 把股票策略写成版本化 JSON，执行沪深 A 股回测、�
 命令行环境下按请求选择一条命令。先核对证券代码、策略版本和区间。多股票命令中的 `PLAN` 应指向已核实历史成员和资料可得日的选股计划。
 
 ```sh
-python3 -B -m equity_agent_lab backtest --strategy strategies/three-down.json --symbol "$SYMBOL" --start "$START" --end "$END"
+python3 -B -m equity_agent_lab backtest --strategy examples/strategies/three-down.json --symbol "$SYMBOL" --start "$START" --end "$END"
 python3 -B -m equity_agent_lab screen --plan "$PLAN" --online
-python3 -B -m equity_agent_lab validate --plan "$PLAN" --strategy strategies/one-down.json --strategy strategies/three-down.json --train-end "$TRAIN_END" --end "$END" --online
+python3 -B -m equity_agent_lab validate --plan "$PLAN" --strategy examples/strategies/one-down.json --strategy examples/strategies/three-down.json --train-end "$TRAIN_END" --end "$END" --online
 ```
 
 与策略无关的标的价格涨跌、回撤可用 `query history --format series` 管道接 `summarize`。这两个命令没有执行买卖模拟。

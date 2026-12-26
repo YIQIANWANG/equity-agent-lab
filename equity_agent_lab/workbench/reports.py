@@ -1,15 +1,16 @@
 """Immutable research documents and authorized excerpts, with a separate trash index."""
+from __future__ import annotations
+
 import re
 import unicodedata
 from difflib import SequenceMatcher
-from typing import Annotated, Optional
+from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
 from .. import market
 from ..backtest.data import fingerprint
 from .store import Conflict
-
 
 Key = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 _SECRET = re.compile(
@@ -39,7 +40,7 @@ class Archive(BaseModel):
     evidence_date: str
     source: str = Field(min_length=1, max_length=500)
     authorized: StrictBool
-    previous_id: Optional[Key] = None
+    previous_id: Key | None = None
 
 
 class Relation(BaseModel):
@@ -63,8 +64,8 @@ class _Document(BaseModel):
     summary: str = Field(min_length=1, max_length=2000)
     source: str = Field(min_length=1, max_length=500)
     evidence_date: str
-    symbol: Optional[str] = None
-    graph: Optional[Graph] = None
+    symbol: str | None = None
+    graph: Graph | None = None
 
 
 class Status(BaseModel):
@@ -276,7 +277,7 @@ def _purge_plan(store, ids):
         stamps[key] = (row["digest"], status[key]["rev"])
         if row["series_id"] in reasons:
             blocked[key] = reasons[row["series_id"]]
-    return dict(blocked=blocked, approval=fingerprint(["purge-reports", stamps, blocked]))
+    return {"blocked": blocked, "approval": fingerprint(["purge-reports", stamps, blocked])}
 
 
 def register(app, store, chat):
@@ -304,14 +305,14 @@ def register(app, store, chat):
                 raise Conflict("所选版本均有关联，已保留在回收站")
             for key in allowed:
                 tx.erase("reports", key, rev=1)
-                tx.put("report_status", key, dict(deleted=True, purged=True),
+                tx.put("report_status", key, {"deleted": True, "purged": True},
                        tx.get("report_status", key)["rev"])
             # Retain only a deduplication marker so retries don't issue new model calls.
             for kind in ("stock_analyses", "imports"):
                 for row in tx.all(kind):
                     if row.get("report_id") in allowed:
-                        tx.put(kind, row["id"], dict(purged=True), row["rev"])
-            return dict(removed=len(allowed), blocked=plan["blocked"])
+                        tx.put(kind, row["id"], {"purged": True}, row["rev"])
+            return {"removed": len(allowed), "blocked": plan["blocked"]}
 
     @app.post("/api/reports/{key}/status")
     def status(key: Key, body: Status):

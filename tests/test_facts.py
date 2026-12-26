@@ -19,32 +19,32 @@ NEWS = "https://finance.eastmoney.com/a/20250117123456.html"
 
 
 def report():
-    snapshot = dict(source="tencent", source_times=dict(tencent=STAMP, sina=STAMP),
-                    price_check="matched", reference_at=STAMP, symbol=CODE, currency="CNY",
-                    session="post_close", freshness="last_session", age_seconds=0, fetched_at=STAMP,
-                    warnings=[], data=dict(name="样本", price=11, change_pct=3.77, quote_time=STAMP,
-                                           raw="PRIVATE"))
+    snapshot = {"source": "tencent", "source_times": {"tencent": STAMP, "sina": STAMP},
+                "price_check": "matched", "reference_at": STAMP, "symbol": CODE, "currency": "CNY",
+                "session": "post_close", "freshness": "last_session", "age_seconds": 0, "fetched_at": STAMP,
+                "warnings": [], "data": {"name": "样本", "price": 11, "change_pct": 3.77, "quote_time": STAMP,
+                                         "raw": "PRIVATE"}}
     bars = json.loads((Path(__file__).resolve().parents[1] / "tests/fixtures/backtest.json").read_text())
     bars.update(source="tencent", warnings=[])
     with patch.object(stock_research.market, "get_quote", return_value=snapshot), \
             patch.object(stock_research.market, "get_history", return_value=bars):
         quote = stock_research._quote(CODE)
         history = stock_research._trend(CODE, date.fromisoformat(START), date.fromisoformat(DAY))
-    current = dict(period="2024-12-31", notice_date="2025-01-15", update_date="2025-01-16",
-                   revenue=13000, net_profit_parent=-1, basic_eps=2, weighted_roe_pct=3, notes="PRIVATE")
-    financial = dict(status="ok", symbol=CODE, source="eastmoney", currency="CNY", as_of=DAY,
-                     annual_eps=2, annual_period=current["period"], current=current, annuals=[current],
-                     report="RPT_F10_FINANCE_MAINFINADATA")
-    announcement = dict(title="董事会决议", url=PDF, date=DAY, body="PRIVATE")
+    current = {"period": "2024-12-31", "notice_date": "2025-01-15", "update_date": "2025-01-16",
+               "revenue": 13000, "net_profit_parent": -1, "basic_eps": 2, "weighted_roe_pct": 3, "notes": "PRIVATE"}
+    financial = {"status": "ok", "symbol": CODE, "source": "eastmoney", "currency": "CNY", "as_of": DAY,
+                 "annual_eps": 2, "annual_period": current["period"], "current": current, "annuals": [current],
+                 "report": "RPT_F10_FINANCE_MAINFINADATA"}
+    announcement = {"title": "董事会决议", "url": PDF, "date": DAY, "body": "PRIVATE"}
     original = dict(announcement, available_on=DAY, state="verified", sha256="a" * 64, pages=[2, 3],
                     correction=False)
-    news = dict(title="样本公布业绩", url=NEWS, date=DAY + "T14:35:12")
-    index = dict(status="ok", source="cninfo", symbol=CODE, start=START, end=DAY, raw="PRIVATE")
-    parts = dict(quote=quote, history=history, financials=financial,
-                 valuation=stock_research._valuation(quote, financial),
-                 announcements=dict(index, items=[announcement]), originals=dict(index, items=[original]),
-                 news=dict(index, source="eastmoney", items=[news]))
-    return dict(symbol=CODE, queried_at=DAY + "T16:00:00+08:00", sections=parts)
+    news = {"title": "样本公布业绩", "url": NEWS, "date": DAY + "T14:35:12"}
+    index = {"status": "ok", "source": "cninfo", "symbol": CODE, "start": START, "end": DAY, "raw": "PRIVATE"}
+    parts = {"quote": quote, "history": history, "financials": financial,
+             "valuation": stock_research._valuation(quote, financial),
+             "announcements": dict(index, items=[announcement]), "originals": dict(index, items=[original]),
+             "news": dict(index, source="eastmoney", items=[news])}
+    return {"symbol": CODE, "queried_at": DAY + "T16:00:00+08:00", "sections": parts}
 
 
 class EvidenceFacts(unittest.TestCase):
@@ -102,7 +102,7 @@ class EvidenceFacts(unittest.TestCase):
         row["current"] = dict(row["current"], period="2024-09-30", revenue=123, net_profit_parent=80)
         row["prior"] = dict(row["current"], period="2023-09-30", notice_date="2023-10-12",
                             revenue=100, net_profit_parent=100, update_date=DAY)
-        row["yoy"] = dict(revenue_pct=99999)
+        row["yoy"] = {"revenue_pct": 99999}
         row["annual_period"] = "2023-12-31"
         row["annuals"] = [dict(row["current"], period=f"{y}-12-31", revenue=r)
                           for y,r in [(2023, 100), (2022, 0)]]
@@ -132,8 +132,8 @@ class EvidenceFacts(unittest.TestCase):
         self.assertEqual(cards(), [current])
 
     def test_no_lookahead_or_inconsistent_valuation(self):
-        for edits in (dict(update_date="2025-01-18"), dict(notice_date="2025-01-18"),
-                      dict(period="2024-12-30"), dict(basic_eps="PRIVATE")):
+        for edits in ({"update_date": "2025-01-18"}, {"notice_date": "2025-01-18"},
+                      {"period": "2024-12-30"}, {"basic_eps": "PRIVATE"}):
             data = report()
             data["sections"]["financials"]["current"].update(edits)
             kinds = {card["kind"] for card in facts.project(data)}
@@ -143,7 +143,7 @@ class EvidenceFacts(unittest.TestCase):
     def test_conflict_revisions_and_title_are_explicit(self):
         data = report()
         parts = data["sections"]
-        parts["quote"] = dict(status="unavailable", warnings=["来源冲突，已停止合并，暂不据此计算"])
+        parts["quote"] = {"status": "unavailable", "warnings": ["来源冲突，已停止合并，暂不据此计算"]}
         row = parts["originals"]["items"][0]
         row.update(state="conflict", correction=True, reason="PRIVATE")
         cards = {card["kind"]: card for card in facts.project(data)}

@@ -10,8 +10,8 @@ from equity_agent_lab.backtest.broker import execute
 
 def order(side="buy", *, cash="2010", opening="10", shares=0, pct="100",
           bought_on=None, upper=None, lower=None, star=False, **fees):
-    rates = dict(commission_bps="3", minimum_commission="5", transfer_bps="0.1",
-                 sell_tax_bps="5", slippage_bps="0")
+    rates = {"commission_bps": "3", "minimum_commission": "5", "transfer_bps": "0.1",
+             "sell_tax_bps": "5", "slippage_bps": "0"}
     rates.update(fees)
     costs = SimpleNamespace(**{name: Decimal(value) for name, value in rates.items()})
     strategy = SimpleNamespace(position_pct=Decimal(pct), costs=costs)
@@ -75,14 +75,14 @@ class BrokerTest(unittest.TestCase):
 
     def test_rejection_has_no_money_or_share_movement(self):
         for reason, kwargs in [
-            ("limit_up", dict(upper="10")),
-            ("limit_down", dict(side="sell", lower="10", bought_on=FRIDAY, shares=100)),
-            ("t_plus_one", dict(side="sell", bought_on=MONDAY, shares=100)),
-            ("t_plus_one", dict(side="sell", shares=100)),
-            ("no_position", dict(side="sell")),
-            ("already_in_position", dict(shares=100, bought_on=FRIDAY)),
-            ("insufficient_cash", dict(cash="1005.00")),
-            ("insufficient_cash", dict(side="sell", shares=100, opening="0.01", cash="0", bought_on=FRIDAY)),
+            ("limit_up", {"upper": "10"}),
+            ("limit_down", {"side": "sell", "lower": "10", "bought_on": FRIDAY, "shares": 100}),
+            ("t_plus_one", {"side": "sell", "bought_on": MONDAY, "shares": 100}),
+            ("t_plus_one", {"side": "sell", "shares": 100}),
+            ("no_position", {"side": "sell"}),
+            ("already_in_position", {"shares": 100, "bought_on": FRIDAY}),
+            ("insufficient_cash", {"cash": "1005.00"}),
+            ("insufficient_cash", {"side": "sell", "shares": 100, "opening": "0.01", "cash": "0", "bought_on": FRIDAY}),
         ]:
             with self.subTest(reason=reason):
                 fill = order(**kwargs)
@@ -92,7 +92,7 @@ class BrokerTest(unittest.TestCase):
                 self.assertEqual(fill.cash_after, Decimal(kwargs.get("cash", "2010")))
 
     def test_invalid_account_or_prices(self):
-        for kwargs in (dict(side="short"), dict(shares=-1), dict(cash="-1"), dict(opening="NaN"),
-                       dict(opening="0"), dict(upper="9", lower="11")):
+        for kwargs in ({"side": "short"}, {"shares": -1}, {"cash": "-1"}, {"opening": "NaN"},
+                       {"opening": "0"}, {"upper": "9", "lower": "11"}):
             with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
                 order(**kwargs)

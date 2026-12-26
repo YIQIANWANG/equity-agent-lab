@@ -19,9 +19,9 @@ PERIOD = date(2025, 9, 30)
 def financial_row(period):
     day = date.fromisoformat(period)
     notice = day + timedelta(days=20)
-    return dict(SECUCODE=CODE, SECURITY_CODE="600001", CURRENCY="CNY", REPORT_DATE=period,
-                NOTICE_DATE=str(notice), UPDATE_DATE=str(notice), TOTALOPERATEREVE=100,
-                PARENTNETPROFIT=8, EPSJB=0.8, ROEJQ=4.5, internal_notes="PRIVATE")
+    return {"SECUCODE": CODE, "SECURITY_CODE": "600001", "CURRENCY": "CNY", "REPORT_DATE": period,
+            "NOTICE_DATE": str(notice), "UPDATE_DATE": str(notice), "TOTALOPERATEREVE": 100,
+            "PARENTNETPROFIT": 8, "EPSJB": 0.8, "ROEJQ": 4.5, "internal_notes": "PRIVATE"}
 
 
 class Financials(unittest.TestCase):
@@ -42,9 +42,9 @@ class Financials(unittest.TestCase):
         self.addCleanup(mock.stop)
 
     def test_recent_and_comparable_with_actual_year_end(self):
-        self.edits[str(PERIOD)] = dict(TOTALOPERATEREVE=110, PARENTNETPROFIT=6, EPSJB=1, ROEJQ=5.8,
-                                       UPDATE_DATE=str(END))
-        self.edits["2024-12-31"] = dict(EPSJB=1.75)
+        self.edits[str(PERIOD)] = {"TOTALOPERATEREVE": 110, "PARENTNETPROFIT": 6, "EPSJB": 1, "ROEJQ": 5.8,
+                                   "UPDATE_DATE": str(END)}
+        self.edits["2024-12-31"] = {"EPSJB": 1.75}
         result = research.financials(CODE, END)
         self.assertEqual(result["status"], "ok")
         self.assertEqual(result["prior"]["period"], "2024-09-30")
@@ -53,8 +53,8 @@ class Financials(unittest.TestCase):
         self.assertEqual(result["annual_period"], "2024-12-31")
         self.assertEqual([r["period"] for r in result["annuals"]],
                          ["2024-12-31", "2023-12-31", "2022-12-31"])
-        self.assertEqual(result["yoy"], dict(revenue_pct=10, net_profit_parent_pct=-25,
-                                             basic_eps_pct=25, weighted_roe_change_pp=1.3))
+        self.assertEqual(result["yoy"], {"revenue_pct": 10, "net_profit_parent_pct": -25,
+                                         "basic_eps_pct": 25, "weighted_roe_change_pp": 1.3})
         self.assertEqual(result["units"]["basic_eps"], "CNY/股")
         self.assertIn("营业总收入", result["basis"])
         self.assertNotIn("PRIVATE", json.dumps(result, allow_nan=False))
@@ -68,14 +68,14 @@ class Financials(unittest.TestCase):
         self.assertIsNone(result["annual_eps"])
         self.assertEqual(self.requested, ["2025-09-30", "2024-09-30"])
         self.assertEqual(research.financials(CODE, END)["current"]["period"], "2025-06-30")
-        self.edits["2024-12-31"] = dict(EPSJB=0)
+        self.edits["2024-12-31"] = {"EPSJB": 0}
         self.assertEqual(research.financials(CODE, END, date(2024, 12, 31))["annual_eps"], 0)
 
     def test_invalid_dates_wrong_source_and_bad_numbers(self):
-        for update in (dict(UPDATE_DATE="2025-10-26"), dict(NOTICE_DATE="2025-10-26"),
-                       dict(UPDATE_DATE="2025-09-28"), dict(NOTICE_DATE=None), dict(EPSJB=True),
-                       dict(EPSJB=float("nan")), dict(EPSJB=1e27), dict(SECUCODE="600002.SH"),
-                       dict(CURRENCY="USD"), dict(REPORT_DATE="2024-09-30")):
+        for update in ({"UPDATE_DATE": "2025-10-26"}, {"NOTICE_DATE": "2025-10-26"},
+                       {"UPDATE_DATE": "2025-09-28"}, {"NOTICE_DATE": None}, {"EPSJB": True},
+                       {"EPSJB": float("nan")}, {"EPSJB": 1e27}, {"SECUCODE": "600002.SH"},
+                       {"CURRENCY": "USD"}, {"REPORT_DATE": "2024-09-30"}):
             with self.subTest(update=update):
                 self.edits[str(PERIOD)] = update
                 result = research.financials(CODE, END, PERIOD)
@@ -84,9 +84,9 @@ class Financials(unittest.TestCase):
                 self.assertNotIn("PRIVATE", json.dumps(result, allow_nan=False))
 
     def test_missing_value_negative_base_and_revision(self):
-        self.edits[str(PERIOD)] = dict(ROEJQ=None)
-        self.edits["2024-09-30"] = dict(PARENTNETPROFIT=-20, EPSJB=0)
-        self.edits["2024-12-31"] = dict(EPSJB=None)
+        self.edits[str(PERIOD)] = {"ROEJQ": None}
+        self.edits["2024-09-30"] = {"PARENTNETPROFIT": -20, "EPSJB": 0}
+        self.edits["2024-12-31"] = {"EPSJB": None}
         result = research.financials(CODE, END)
         self.assertEqual(result["status"], "partial")
         self.assertIsNone(result["annual_eps"])
@@ -110,7 +110,7 @@ class Financials(unittest.TestCase):
         before_annual = research.financials(CODE, date(2025, 1, 12))
         self.assertEqual(before_annual["current"]["period"], "2024-09-30")
         self.assertEqual(before_annual["annual_period"], "2023-12-31")
-        self.edits["2024-12-31"] = dict(UPDATE_DATE="2025-10-26", EPSJB=999)
+        self.edits["2024-12-31"] = {"UPDATE_DATE": "2025-10-26", "EPSJB": 999}
         after_revision = research.financials(CODE, END)
         self.assertEqual(after_revision["status"], "partial")
         self.assertIsNone(after_revision["annual_eps"])
@@ -119,10 +119,10 @@ class Financials(unittest.TestCase):
 
 
 def announcement(i, **kwargs):
-    row = dict(orgId="org1", secCode="600001", announcementId=str(i),
-               announcementTime=int(datetime(2025, 10, 20, tzinfo=SHANGHAI).timestamp() * 1000),
-               adjunctUrl=f"finalpage/2025-10-20/{i}.PDF", announcementTitle="甲科技三季度报告",
-               content="PRIVATE")
+    row = {"orgId": "org1", "secCode": "600001", "announcementId": str(i),
+           "announcementTime": int(datetime(2025, 10, 20, tzinfo=SHANGHAI).timestamp() * 1000),
+           "adjunctUrl": f"finalpage/2025-10-20/{i}.PDF", "announcementTitle": "甲科技三季度报告",
+           "content": "PRIVATE"}
     row.update(kwargs)
     return row
 
@@ -156,13 +156,13 @@ class Announcements(unittest.TestCase):
 
 
 def article(index=123456, **kwargs):
-    return dict(dict(title="<em>甲科技</em>：三季度业绩快报", date="2025-10-21 10:25:03",
-                     url=f"http://finance.eastmoney.com/a/20251021{index}.html", content="PRIVATE"), **kwargs)
+    return dict({"title": "<em>甲科技</em>：三季度业绩快报", "date": "2025-10-21 10:25:03",
+                 "url": f"http://finance.eastmoney.com/a/20251021{index}.html", "content": "PRIVATE"}, **kwargs)
 
 
 class News(unittest.TestCase):
     def setUp(self):
-        matches = patch.object(research, "lookup", return_value=[dict(symbol=CODE, name="甲科技")])
+        matches = patch.object(research, "lookup", return_value=[{"symbol": CODE, "name": "甲科技"}])
         transport = patch.object(news, "HTTPSConnection")
         self.lookup, self.transport = matches.start(), transport.start()
         self.addCleanup(matches.stop)
@@ -233,7 +233,7 @@ class News(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     fn(CODE, start, end)
         self.lookup.assert_not_called()
-        self.lookup.return_value = [dict(symbol=CODE, name="甲科技"), dict(symbol="600002.SH", name="甲科技")]
+        self.lookup.return_value = [{"symbol": CODE, "name": "甲科技"}, {"symbol": "600002.SH", "name": "甲科技"}]
         self.assertEqual(self.load([article()])["status"], "unavailable")
         self.lookup.side_effect = OSError("PRIVATE")
         self.assertNotIn("PRIVATE", str(self.load([article()])))

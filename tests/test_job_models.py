@@ -9,11 +9,12 @@ from pathlib import Path
 from threading import Event
 from unittest.mock import patch
 
-from lab_case import TestClient, create_app
 from job_fixture import sample_screen
+from lab_case import TestClient, create_app
 from validation_fixture import portfolio
+
 from equity_agent_lab.market import SHANGHAI
-from equity_agent_lab.workbench import jobs, runtime, dsh_home
+from equity_agent_lab.workbench import dsh_home, jobs, runtime
 
 BEFORE_CLOSE = datetime(2025, 1, 9, 14, tzinfo=SHANGHAI)
 
@@ -27,10 +28,10 @@ class JobModels(unittest.TestCase):
         data = self.root / "data"
         data.mkdir()
         (data / "desktop-gpt.json").write_text(json.dumps(
-            dict(id="gpt-offline", contextWindow=4096, maxTokens=512)))
+            {"id": "gpt-offline", "contextWindow": 4096, "maxTokens": 512}))
         self.profiles = data / "models.json"
         self.profiles.write_text(json.dumps([
-            dict(provider="fixture", model="research", input_rate=2, output_rate=4)]))
+            {"provider": "fixture", "model": "research", "input_rate": 2, "output_rate": 4}]))
 
         self.calls = []
         self.fail_once = False
@@ -42,8 +43,8 @@ class JobModels(unittest.TestCase):
         self.publish = stack.enter_context(patch.object(jobs.screening, "publish", wraps=jobs.screening.publish))
         self.server = stack.enter_context(ExitStack())
         self.start()
-        self.body = dict(name="合成复核", at="16:00", window_days=30, analyze=True,
-                         plan=portfolio()["plan"])
+        self.body = {"name": "合成复核", "at": "16:00", "window_days": 30, "analyze": True,
+                     "plan": portfolio()["plan"]}
         catalog = self.api.get("/api/models").json()
         self.pin = catalog["defaults"]["investment-assistant"]
         self.other = next(m["id"] for m in catalog["models"] if m["provider"] == "fixture")
@@ -55,7 +56,7 @@ class JobModels(unittest.TestCase):
 
     async def respond(self, prompt, resume, emit, approve, *, route=None, gpt=None, probe=False, agent_id=None, pool=None):
         self.calls.append(route[:2] if route else ("openai", gpt["id"]))
-        emit("usage", dict(input_tokens=120, output_tokens=20, cost_usd=None))
+        emit("usage", {"input_tokens": 120, "output_tokens": 20, "cost_usd": None})
         if self.fail_once:
             self.fail_once = False
             raise ValueError("private-provider-error")
@@ -111,7 +112,7 @@ class JobModels(unittest.TestCase):
             return sample_screen(*args)
 
         self.compute.side_effect = hold
-        run = self.post(path + "/run", request_id="hold")
+        run = self.post(path + "/run", request_id="hold", rev=stopped["rev"])
         try:
             self.assertTrue(waiting.wait(3))
             self.post(path + "/model", 409, rev=stopped["rev"], model_id=self.other)
@@ -122,14 +123,31 @@ class JobModels(unittest.TestCase):
         self.assertEqual(changed["model_id"], self.other)
         self.assertFalse(changed["enabled"])
 
+    def test_manual_request_requires_current_positive_revision_after_model_change(self):
+        task = self.create(model_id=self.pin)
+        path = "jobs/" + task["id"]
+        changed = self.post(path + "/model", rev=task["rev"], model_id=self.other)
+        for fields in ({}, {"rev": None}, {"rev": 0}, {"rev": "2"}, {"rev": True}):
+            self.post(path + "/run", 422, request_id="once", **fields)
+        self.post(path + "/run", 409, request_id="once", rev=task["rev"])
+        self.assertEqual(self.api.get("/api/jobs/runs").json(), [])
+        self.assertEqual(self.calls, [])
+        self.latest.assert_not_called()
+        self.compute.assert_not_called()
+        launch = self.post(path + "/run", request_id="once", rev=changed["rev"])
+        done = self.finish(launch["id"])
+        self.assertEqual((done["status"], done["model_id"]), ("succeeded", self.other))
+        self.assertEqual(self.post(path + "/run", request_id="once", rev=changed["rev"]), done)
+        self.assertEqual(self.calls, [("fixture", "research")])
+
     def test_retry_preserves_failed_route_and_usage_new_run_picks_changed_model(self):
         task = self.create(model_id=self.other)
         path = "jobs/" + task["id"]
         self.fail_once = True
-        failed = self.finish(self.post(path + "/run", request_id="first")["id"])
+        failed = self.finish(self.post(path + "/run", request_id="first", rev=task["rev"])["id"])
         self.assertEqual(failed["status"], "failed")
         self.assertNotIn("private-provider-error", str(failed))
-        self.post(path + "/model", rev=task["rev"], model_id=self.pin)
+        rebound = self.post(path + "/model", rev=task["rev"], model_id=self.pin)
         self.server.close()
         old = dsh_home.legacy_home()
         (old / "sessions").mkdir(parents=True)
@@ -149,7 +167,7 @@ class JobModels(unittest.TestCase):
         self.assertEqual(self.post(path + "/run", request_id="first", rev=task["rev"])["id"], done["id"])
         self.post(path + "/run", 409, request_id="stale", rev=task["rev"])
         self.assertEqual(len(self.api.get("/api/jobs/runs").json()), 1)
-        fresh = self.finish(self.post(path + "/run", request_id="new")["id"])
+        fresh = self.finish(self.post(path + "/run", request_id="new", rev=rebound["rev"])["id"])
         self.assertEqual((fresh["status"], fresh["model_id"]), ("succeeded", self.pin))
         self.assertNotEqual(fresh["session_id"], done["session_id"])
         self.assertEqual(self.calls, [("fixture", "research")] * 2 + [("openai", "gpt-offline")])
@@ -165,7 +183,7 @@ class JobModels(unittest.TestCase):
         task = self.create(model_id=self.other)
         path = "jobs/" + task["id"]
         self.fail_once = True
-        failed = self.finish(self.post(path + "/run", request_id="first")["id"])
+        failed = self.finish(self.post(path + "/run", request_id="first", rev=task["rev"])["id"])
         self.assertEqual(failed["status"], "failed")
         sid = failed["session_id"]
         self.post("sessions/" + sid + "/status", action=action, epoch=1)
@@ -199,7 +217,7 @@ class JobModels(unittest.TestCase):
     def test_retry_does_not_replace_an_active_or_desktop_session(self):
         task = self.create(model_id=self.other)
         self.fail_once = True
-        failed = self.finish(self.post("jobs/" + task["id"] + "/run", request_id="first")["id"])
+        failed = self.finish(self.post("jobs/" + task["id"] + "/run", request_id="first", rev=task["rev"])["id"])
         retry = "jobs/runs/" + failed["id"] + "/retry"
         sid = failed["session_id"]
         chat = self.app.state.chat
@@ -224,7 +242,7 @@ class JobModels(unittest.TestCase):
         task = self.create(model_id=key)
         path = "jobs/" + task["id"]
         self.compute.side_effect = ValueError("screen failed")
-        failed = self.finish(self.post(path + "/run", request_id="first")["id"])
+        failed = self.finish(self.post(path + "/run", request_id="first", rev=task["rev"])["id"])
         self.post(path + "/model", rev=task["rev"], model_id=self.pin)
         waiting, release = Event(), Event()
 
@@ -262,7 +280,7 @@ class JobModels(unittest.TestCase):
         task = self.create(model_id=self.other)
         path = "jobs/" + task["id"]
         self.compute.side_effect = ValueError("screen failed")
-        failed = self.finish(self.post(path + "/run", request_id="first")["id"])
+        failed = self.finish(self.post(path + "/run", request_id="first", rev=task["rev"])["id"])
         self.assertIsNone(failed["session_id"])
         self.post(path + "/model", rev=task["rev"], model_id=self.pin)
         self.compute.side_effect = sample_screen
@@ -273,14 +291,14 @@ class JobModels(unittest.TestCase):
     def test_missing_route_after_restart_stops_before_io_without_killing_timer(self):
         task = self.create(model_id=self.other)
         path = "jobs/" + task["id"]
-        self.post(path + "/toggle", rev=task["rev"], enabled=True)
+        enabled = self.post(path + "/toggle", rev=task["rev"], enabled=True)
         self.server.close()
         self.profiles.write_text("[]")
         self.start()
         scheduler = self.app.state.scheduler
         self.api.portal.call(scheduler.tick, BEFORE_CLOSE.replace(hour=17))
         scheduled, = self.api.get("/api/jobs/runs").json()
-        manual = self.post(path + "/run", request_id="manual")
+        manual = self.post(path + "/run", request_id="manual", rev=enabled["rev"])
         for row in (scheduled, manual):
             failed = self.finish(row["id"])
             self.assertEqual(failed["status"], "failed")
@@ -290,22 +308,22 @@ class JobModels(unittest.TestCase):
         self.latest.assert_not_called()
         self.compute.assert_not_called()
         self.publish.assert_not_called()
-        self.assertFalse((self.root / "results").exists())
+        self.assertFalse((self.root / "data/results").exists())
         self.assertEqual(self.calls, [])
 
     def test_legacy_unbound_job_requires_explicit_rebinding_and_new_run(self):
         # A pre-M15 task has no model_id, even though the new process has a valid default.
         task = self.app.state.store.put("jobs", "legacy", dict(self.body, enabled=False, enabled_from=None))
         self.post("jobs/legacy/toggle", 409, rev=task["rev"], enabled=True)
-        failed = self.finish(self.post("jobs/legacy/run", request_id="original")["id"])
+        failed = self.finish(self.post("jobs/legacy/run", request_id="original", rev=task["rev"])["id"])
         self.assertEqual(failed["status"], "failed")
-        self.post("jobs/legacy/model", rev=task["rev"], model_id=self.other)
+        changed = self.post("jobs/legacy/model", rev=task["rev"], model_id=self.other)
         self.post("jobs/runs/" + failed["id"] + "/retry", rev=failed["rev"])
         self.assertEqual(self.finish(failed["id"])["status"], "failed")
         self.latest.assert_not_called()
         self.compute.assert_not_called()
         self.publish.assert_not_called()
         self.assertEqual(self.calls, [])
-        fresh = self.finish(self.post("jobs/legacy/run", request_id="rebound")["id"])
+        fresh = self.finish(self.post("jobs/legacy/run", request_id="rebound", rev=changed["rev"])["id"])
         self.assertEqual(fresh["status"], "succeeded")
         self.assertEqual(self.calls, [("fixture", "research")])

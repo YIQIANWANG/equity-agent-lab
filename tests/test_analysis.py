@@ -11,7 +11,6 @@ from equity_agent_lab import market
 from equity_agent_lab.analysis import analyze
 from equity_agent_lab.research import screen
 
-
 ROOT = Path(__file__).resolve().parents[1]
 A, B, C = "600036.SH", "000001.SZ", "601166.SH"
 CURRENT, PREVIOUS = "2024-09-30", "2023-09-30"

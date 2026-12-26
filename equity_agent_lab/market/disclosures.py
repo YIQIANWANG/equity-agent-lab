@@ -71,8 +71,8 @@ def financials(symbol: Symbol, period: date, as_of: date) -> dict:
         raise DataError("东财当前记录更新日晚于截止日，无法还原当时版本")
 
     warnings = [
-        "东财当前单源摘要，仅按上海自然日检查披露日和更新日，无法还原日内可得时点和历史修订。"
-        "用于历史决策前须核对当时的正式报告与更正公告。"
+        ("东财当前单源摘要，仅按上海自然日检查披露日和更新日，无法还原日内可得时点和历史修订。"
+        "用于历史决策前须核对当时的正式报告与更正公告。")
     ]
     data = {}
     for key, (field, label, unit) in _METRICS.items():
@@ -127,7 +127,7 @@ def _announcement(row: dict, symbol: Symbol, org: str, start: date, end: date) -
     # Only allow a known static attachment path. Other records link to the official detail view.
     attachment = row.get("adjunctUrl")
     if isinstance(attachment, str) and re.fullmatch(
-        rf"finalpage/[0-9]{{4}}-[0-9]{{2}}-[0-9]{{2}}/{identifier}\.pdf", attachment, re.I
+        rf"finalpage/[0-9]{{4}}-[0-9]{{2}}-[0-9]{{2}}/{identifier}\.pdf", attachment, re.IGNORECASE
     ):
         url = "https://static.cninfo.com.cn/" + attachment
     else:

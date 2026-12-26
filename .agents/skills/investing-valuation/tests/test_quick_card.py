@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
 """quick_card.py 回归：卡面契约校验与渲染文本（不启动 Chrome）。"""
 import pathlib
 import sys
@@ -8,7 +7,7 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-import quick_card  # noqa: E402
+import quick_card
 
 
 def card(**over):

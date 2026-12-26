@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
 """β 实证回归 v2（估值卡口径）：个股 vs 对标指数 的日收益率 β。
 特性：分页拉取（突破单次 640 根上限，长窗口可用）；多窗口一次全报；--out 结构化输出。
 用法：
@@ -8,7 +7,10 @@
 对标指数惯例：A股→sh000300；港股→hkHSI（美股标的首次遇及时确认）。
 注意：腾讯 qfq 对港股无效（≈未复权，收益率仍可用）；窗口按交易日近似（1年≈250）。
 """
-import argparse, json, time, urllib.request
+import argparse
+import json
+import time
+import urllib.request
 from datetime import datetime, timedelta
 
 import numpy as np

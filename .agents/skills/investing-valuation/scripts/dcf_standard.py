@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
 """两段式 DCF 计算器（现行参数政策 2026-11-25）
 与 v1 的差异：
   1) 桥接：归母权益 = EV + 净现金 − 少数股东权益（账面近似），再 ÷ 总股本
@@ -11,8 +10,12 @@
 必须提供完整 --data；字段及来源要求见 ../references/valuation-policy.md。历史样例不用于补齐输入。
 """
 from __future__ import annotations
-import argparse, json, sys
+
+import argparse
+import json
+import sys
 from pathlib import Path
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import valuation_policy
 

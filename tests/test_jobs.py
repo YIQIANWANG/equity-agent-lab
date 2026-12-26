@@ -1,11 +1,13 @@
 import asyncio
+import sqlite3
 import time
 from datetime import date, datetime
 from unittest.mock import patch
 
-from lab_case import ServiceCase
 from job_fixture import sample_screen
+from lab_case import ServiceCase
 from validation_fixture import portfolio
+
 from equity_agent_lab.market import SHANGHAI
 from equity_agent_lab.workbench import jobs
 
@@ -18,7 +20,7 @@ class Jobs(ServiceCase):
     def setUp(self):
         super().setUp()
         self.plan = portfolio()["plan"]
-        self.body = dict(name="收盘实验", at="16:00", plan=self.plan, window_days=30, analyze=False)
+        self.body = {"name": "收盘实验", "at": "16:00", "plan": self.plan, "window_days": 30, "analyze": False}
         self.scheduler = self.app.state.scheduler
 
     def create(self, **changes):
@@ -58,10 +60,39 @@ class Jobs(ServiceCase):
             self.tick(clock(16,10))
             self.assertEqual(len(self.store.all("runs")), 1)
 
+    def test_locked_job_terminal_write_retries_only_the_status(self):
+        put = self.store.put
+        blocked = []
+
+        def write(kind, key, body, rev=0):
+            if kind == "runs" and body.get("status") == "succeeded":
+                blocked.append(key)
+                raise sqlite3.OperationalError("database is locked")
+            return put(kind, key, body, rev)
+
+        async def settle():
+            await asyncio.gather(*self.scheduler.active)
+
+        with patch.object(jobs, "clock", return_value=clock(14)), \
+             patch.object(jobs.screening, "compute", side_effect=sample_screen) as screen:
+            job = self.create()
+            self.api.post("/api/jobs/" + job["id"] + "/toggle",
+                          json={"rev": job["rev"], "enabled": True}).raise_for_status()
+            with patch.object(self.store, "put", side_effect=write):
+                self.tick(clock(16))
+                self.api.portal.call(settle)
+            run, = self.store.all("runs")
+            self.assertEqual(blocked, [run["id"]])
+            self.assertEqual(run["status"], "running")
+            self.tick(clock(17))
+            done = self.finish()
+            self.assertEqual((done["status"], done["result_id"]), ("succeeded", run["result_id"]))
+            screen.assert_called_once()
+
     def test_no_browser_and_restart_recovery(self):
         with patch.object(jobs, "clock", return_value=clock(14)):
             job = self.create()
-            self.api.post("/api/jobs/"+job["id"]+"/toggle", json=dict(enabled=True, rev=1)).raise_for_status()
+            self.api.post("/api/jobs/"+job["id"]+"/toggle", json={"enabled": True, "rev": 1}).raise_for_status()
         async def background():
             await self.scheduler.close()
             with patch.object(jobs, "clock", return_value=clock(17)), \
@@ -74,7 +105,7 @@ class Jobs(ServiceCase):
                         break
                 self.assertEqual(rows[0]["status"], "skipped")
                 await self.scheduler.close()
-                self.store.put("runs","aborted",dict(status="running",attempt=1,failures=[]))
+                self.store.put("runs","aborted",{"status": "running","attempt": 1,"failures": []})
                 self.scheduler.start()
                 await asyncio.sleep(.04)
                 screen.assert_called_once()
@@ -95,14 +126,14 @@ class Jobs(ServiceCase):
              patch.object(jobs.screening, "compute", side_effect=sample_screen) as screen:
             path = "/api/jobs/" + job["id"] + "/run"
             for _ in range(2):
-                self.api.post(path,json=dict(request_id="same")).raise_for_status()
+                self.api.post(path,json={"request_id": "same", "rev": job["rev"]}).raise_for_status()
             row = self.finish()
             self.assertEqual(row["status"],"failed")
             self.assertNotIn("must-not-log",str(row))
             self.assertIn("DSH",row["error"])
             retry = "/api/jobs/runs/" + row["id"] + "/retry"
-            self.api.post(retry, json=dict(rev=row["rev"])).raise_for_status()
-            self.assertEqual(self.api.post(retry,json=dict(rev=row["rev"])).status_code,409)
+            self.api.post(retry, json={"rev": row["rev"]}).raise_for_status()
+            self.assertEqual(self.api.post(retry,json={"rev": row["rev"]}).status_code,409)
             result = self.finish()
             self.assertEqual(result["status"],"succeeded")
             self.assertEqual(result["attempt"],2)
@@ -141,7 +172,7 @@ class Jobs(ServiceCase):
              patch.object(jobs.screening, "compute", side_effect=held), \
              patch.object(jobs.screening, "publish", wraps=jobs.screening.publish) as publish:
             job = self.create()
-            self.api.post("/api/jobs/"+job["id"]+"/run", json=dict(request_id="held")).raise_for_status()
+            self.api.post("/api/jobs/"+job["id"]+"/run", json={"request_id": "held", "rev": job["rev"]}).raise_for_status()
             try:
                 self.assertTrue(waiting.wait(3))
                 self.api.portal.call(self.scheduler.close)
@@ -150,7 +181,7 @@ class Jobs(ServiceCase):
             self.assertTrue(finished.wait(3))
             self.assertEqual(self.finish()["status"], "failed")
             publish.assert_not_called()
-            self.assertFalse((self.root / "results").exists())
+            self.assertFalse((self.root / "data/results").exists())
 
     def test_follow_up_uses_only_its_own_terminal_event(self):
         from equity_agent_lab.workbench.chat import Stream
@@ -168,5 +199,5 @@ class Jobs(ServiceCase):
              patch.object(jobs.screening, "compute", side_effect=sample_screen), \
              patch.object(Stream, "emit", takeover):
             job = self.create(analyze=True)
-            self.api.post("/api/jobs/"+job["id"]+"/run",json=dict(request_id="test")).raise_for_status()
+            self.api.post("/api/jobs/"+job["id"]+"/run",json={"request_id": "test", "rev": job["rev"]}).raise_for_status()
             self.assertEqual(self.finish()["status"],"succeeded")

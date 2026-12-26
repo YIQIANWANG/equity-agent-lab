@@ -44,17 +44,17 @@ class AgentCatalogTests(unittest.TestCase):
         for agent_id in ("", "missing", "../../outside", [], False):
             with self.subTest(agent_id=agent_id), self.assertRaises(ValueError):
                 preset.build_patch(agents.ROOT, agent_id=agent_id)
-        for isolated in (dict(probe=True), dict(review_sha256="f" * 64)):
+        for isolated in ({"probe": True}, {"review_sha256": "f" * 64}):
             with self.assertRaises(ValueError):
                 preset.build_patch(agents.ROOT, agent_id=agents.DEFAULT_AGENT, **isolated)
 
     def test_reject_invalid_names_capabilities_and_graph(self):
-        for changes in (dict(id="industry-research"), dict(label="投研助手"), dict(label=" "),
-                        dict(prompt="/outside"), dict(tools=["shell"]), dict(tools=[]),
-                        dict(tools=["records", "records"]), dict(tools=[["nested"]]),
-                        dict(children="risk-review"), dict(children=["missing"]),
-                        dict(children=["valuation"]), dict(children=[agents.DEFAULT_AGENT]),
-                        dict(children=["risk-review"]), dict(children=["financial-analysis"] * 2)):
+        for changes in ({"id": "industry-research"}, {"label": "投研助手"}, {"label": " "},
+                        {"prompt": "/outside"}, {"tools": ["shell"]}, {"tools": []},
+                        {"tools": ["records", "records"]}, {"tools": [["nested"]]},
+                        {"children": "risk-review"}, {"children": ["missing"]},
+                        {"children": ["valuation"]}, {"children": [agents.DEFAULT_AGENT]},
+                        {"children": ["risk-review"]}, {"children": ["financial-analysis"] * 2}):
             with self.subTest(changes=changes), self.assertRaises(ValueError):
                 self.path.write_text(json.dumps({**self.config, **changes}))
                 agents.catalog(self.root)

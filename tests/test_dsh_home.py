@@ -32,7 +32,7 @@ class HomeTests(unittest.TestCase):
         (self.old / "sessions/test").write_text("fixture")
 
     def test_new_install_and_existing_route_identity(self):
-        gpt = dict(id="gpt-fixture", contextWindow=8192, maxTokens=200)
+        gpt = {"id": "gpt-fixture", "contextWindow": 8192, "maxTokens": 200}
         (self.data / "desktop-gpt.json").write_text(json.dumps(gpt))
         catalog = models.Catalog(Store(self.root))
         old = models.Route(models.GPT(model="gpt-fixture", contextWindow=8192, maxTokens=200),

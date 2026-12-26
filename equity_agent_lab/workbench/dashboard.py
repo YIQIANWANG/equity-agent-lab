@@ -2,11 +2,19 @@
 import re
 from datetime import datetime, timedelta
 
-from . import chains, dashboard_results, events, pools, reports, retrospectives, reviews, theses
+from . import (
+    chains,
+    dashboard_results,
+    events,
+    pools,
+    reports,
+    retrospectives,
+    reviews,
+    theses,
+)
 from . import store as records
 from .reports import check_research_text
 from .theses import _day, _local
-
 
 _SOURCES = {
     "deleted_theses": "已删除论点", "deleted_events": "已删除事件", "deleted_reminders": "已删除提醒",

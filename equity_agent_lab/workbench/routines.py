@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import sqlite3
 from datetime import datetime, time
 from typing import Literal
 
@@ -10,8 +11,9 @@ from pydantic import Field
 from .. import market
 from ..backtest.data import fingerprint
 from . import analysis, reports, routine_strategy, watch
+from .external import ProviderFailure, private_result
 from .jobs import Input, Revision, Toggle, clock
-from .polling import PollingService
+from .polling import RunScheduler
 from .store import Conflict
 
 
@@ -66,9 +68,10 @@ def _refresh(symbols):
     return f"{day} · {source} · 涨 {up}，跌 {down}，平 {flat}，含警告 {warnings}"
 
 
-class Routines(PollingService):
+class Routines(RunScheduler):
     def __init__(self, chat):
-        self.chat, self.store = chat, chat.store
+        super().__init__(chat.store, "routine_runs")
+        self.chat = chat
         self.active = {}
         self.timer = self.closed_day = None
 
@@ -85,6 +88,7 @@ class Routines(PollingService):
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+        self.flush_runs(closing=True)
 
     def create(self, body):
         key = fingerprint(["routine", body.request_id])
@@ -138,6 +142,7 @@ class Routines(PollingService):
                               enabled_from=clock().isoformat() if body.enabled else None), body.rev)
 
     async def tick(self, now):
+        self.flush_runs()
         now = now.astimezone(market.SHANGHAI)
         day = now.date()
         if now.weekday() >= 5 or day == self.closed_day:
@@ -173,9 +178,9 @@ class Routines(PollingService):
             return old
         if rev != job["rev"] or (not request_id and not job["enabled"]) or key in self.active:
             raise Conflict("任务已更新或仍在运行")
-        row = self.store.put("routine_runs", run_id, dict(
-            routine_id=key, model_id=job["model_id"], manual=bool(request_id), slot=when.isoformat(),
-            status="failed" if error else "running", summary=error, reports=[], results=[]))
+        row = self.store.put("routine_runs", run_id, {
+            "routine_id": key, "model_id": job["model_id"], "manual": bool(request_id), "slot": when.isoformat(),
+            "status": "failed" if error else "running", "summary": error, "reports": [], "results": []})
         if not error:
             task = asyncio.create_task(self.work(job, row, when))
             self.active[key] = task
@@ -183,8 +188,7 @@ class Routines(PollingService):
         return row
 
     def _update(self, row, status, summary, **fields):
-        return self.store.put("routine_runs", row["id"], dict(row, status=status, summary=summary, **fields),
-                              row["rev"])
+        self.finish_run(dict(row, status=status, summary=summary, **fields))
 
     def _reserve(self, job):
         # Consume the allowance before dispatch, including uncertain or interrupted responses.
@@ -196,7 +200,7 @@ class Routines(PollingService):
             used = tx.find("routine_usage", budget) or {"rev": 0}
             if used["rev"] >= job["daily_limit"]:
                 return False
-            tx.put("routine_usage", budget, dict(routine_id=job["id"], day=day), used["rev"])
+            tx.put("routine_usage", budget, {"routine_id": job["id"], "day": day}, used["rev"])
         return True
 
     async def work(self, job, row, when):
@@ -204,11 +208,11 @@ class Routines(PollingService):
         error = "数据更新失败，请核对来源与行情日期"
         try:
             if job["action"] == "refresh":
-                summary = await asyncio.to_thread(_refresh, symbols)
+                summary = await private_result(asyncio.to_thread(_refresh, symbols))
                 self._update(row, "completed", summary)
             elif job["action"] == "strategy":
                 error = "策略运行失败，请核对版本与行情覆盖"
-                result = await routine_strategy.run(self.store, symbols, job["strategy_id"], when)
+                result = await private_result(routine_strategy.run(self.store, symbols, job["strategy_id"], when))
                 self._update(row, "completed", result["summary"], results=result["results"])
             else:
                 error = "分析中断，请核对数据、模型和每日额度，已完成的报告会保留"
@@ -218,9 +222,9 @@ class Routines(PollingService):
                         return
                     body = analysis.Analysis(request_id=fingerprint([row["id"], code]),
                                              symbol=code, kind="both", authorized=job["authorized"])
-                    report = await analysis.analyze(self.chat, body, model_id=job["model_id"],
-                                                    permitted=lambda: self._reserve(job))
-                    links = row["reports"] + [dict(symbol=code, report_id=report["id"])]
+                    report = await private_result(analysis.analyze(
+                        self.chat, body, model_id=job["model_id"], permitted=lambda: self._reserve(job)))
+                    links = row["reports"] + [{"symbol": code, "report_id": report["id"]}]
                     with self.store.atomic() as tx:
                         reports.get_active_report(tx, report["id"])
                         row = tx.put("routine_runs", row["id"], dict(
@@ -229,7 +233,7 @@ class Routines(PollingService):
         except asyncio.CancelledError:
             self._update(row, "interrupted", "服务中断，请核对结果和用量，不自动重试")
             raise
-        except Exception:
+        except (ProviderFailure, ValueError, LookupError, TypeError, OSError, sqlite3.Error):
             # Never persist upstream content, exception strings or credentials.
             self._update(row, "failed", error)
 
@@ -238,7 +242,7 @@ def register(app, service):
     @app.get("/api/routines")
     async def index():
         snapshot = service.store.snapshot("routines", "routine_runs")
-        return dict(items=snapshot["routines"], runs=snapshot["routine_runs"])
+        return {"items": snapshot["routines"], "runs": snapshot["routine_runs"]}
 
     @app.post("/api/routines")
     async def create(body: Routine):

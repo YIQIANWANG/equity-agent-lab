@@ -9,6 +9,7 @@ from uuid import uuid4
 
 from lab_case import ServiceCase
 from review_fixture import review_reply
+
 from equity_agent_lab import market
 from equity_agent_lab.workbench import models, store
 
@@ -23,7 +24,7 @@ class Dashboard(ServiceCase):
         network.start()
         self.addCleanup(network.stop)
         watch = self.post("watch", symbol="600001", reason="不投影原始追踪笔记", metrics=["price"], invalid_if="流失")
-        self.origin = dict(kind="watch", id=watch["id"], version=1)
+        self.origin = {"kind": "watch", "id": watch["id"], "version": 1}
 
     def at(self, local):
         stamp = datetime.fromisoformat(local).replace(tzinfo=market.SHANGHAI)
@@ -35,15 +36,15 @@ class Dashboard(ServiceCase):
         return response.json()
 
     def thesis(self, **changes):
-        return self.post("theses", **dict(dict(
-            request_id=str(uuid4()), origin=self.origin, title="新客户", hypothesis="客户集中度有望下降",
-            invalid_if="主要客户占比上升", review_on="2025-01-03", authorized=True,
-            support=[dict(text="合成合同增加", source="合成合同", date="2025-01-01")],
-            opposition=[], opposition_gap="缺少同业数据"), **changes))
+        return self.post("theses", **dict({
+            "request_id": str(uuid4()), "origin": self.origin, "title": "新客户", "hypothesis": "客户集中度有望下降",
+            "invalid_if": "主要客户占比上升", "review_on": "2025-01-03", "authorized": True,
+            "support": [{"text": "合成合同增加", "source": "合成合同", "date": "2025-01-01"}],
+            "opposition": [], "opposition_gap": "缺少同业数据"}, **changes))
 
     def event(self, thesis, kind, text, **changes):
-        data = dict(thesis_id=thesis["id"], kind=kind, text=text, date="2025-01-01",
-                    source="合成公告第 3 页", authorized=True)
+        data = {"thesis_id": thesis["id"], "kind": kind, "text": text, "date": "2025-01-01",
+                "source": "合成公告第 3 页", "authorized": True}
         return self.post("events", **dict(data, **changes))["item"]
 
     def home(self):
@@ -65,7 +66,7 @@ class Dashboard(ServiceCase):
         self.assertNotIn("不投影原始追踪笔记", str(data))
         self.assertEqual(data["due"][0]["id"], t["id"])
         self.assertEqual(self.home(), data)
-        self.assertFalse((self.root / "results").exists())
+        self.assertFalse((self.root / "data/results").exists())
 
     def test_due_uses_latest_visible_version_and_retires_a_completed_case(self):
         first = self.thesis(review_on="2025-01-01")
@@ -136,8 +137,8 @@ class Dashboard(ServiceCase):
         self.assertEqual(self.home()["risks"], data["risks"])
 
     def test_pool_closure_and_reentry_keep_their_own_round(self):
-        body = dict(pool="research", symbol="600001.SH", reason="重点客户", invalid_if="项目取消",
-                    source="合成公告", authorized=True)
+        body = {"pool": "research", "symbol": "600001.SH", "reason": "重点客户", "invalid_if": "项目取消",
+                "source": "合成公告", "authorized": True}
         first = self.post("pools", **body)["item"]
         self.at("2025-01-02T10:00")
         self.post("pools/" + first["id"] + "/close", action="invalidate", reason="需求被取消", authorized=True)
@@ -177,7 +178,7 @@ class Dashboard(ServiceCase):
 
     def test_formatted_text_must_pass_validation_before_a_thesis_is_visible(self):
         good = self.thesis(review_on="2025-01-01")
-        for fields in (dict(title="企业的增长密码是"), dict(hypothesis="确认 API  Key=fixture 变化")):
+        for fields in ({"title": "企业的增长密码是"}, {"hypothesis": "确认 API  Key=fixture 变化"}):
             previous = self.thesis(review_on="2025-01-01")
             self.thesis(previous_id=previous["id"], review_on="2025-01-01", **fields)
             data = self.home()

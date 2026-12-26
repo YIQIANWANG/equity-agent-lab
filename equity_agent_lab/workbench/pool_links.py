@@ -8,6 +8,7 @@ from ..backtest.data import fingerprint
 from ..backtest.strategy import strategy_key
 from ..market import SHANGHAI, _day
 from ..periodic.history import DAILY_FEEDS, _matches, _open_record, has_offline_inputs
+from ..storage import RESULTS
 from .lab import _detail as lab_detail
 from .paper import _CLOSE
 from .reports import check_research_text
@@ -26,7 +27,7 @@ def _label(entry, row, day):
     key = strategy_key(spec.name, spec.version)
     if row.get("id", key) != key:
         raise ValueError
-    if entry["strategy"] and (entry["strategy"] != dict(id=key, name=spec.name, version=spec.version)
+    if entry["strategy"] and (entry["strategy"] != {"id": key, "name": spec.name, "version": spec.version}
                               or entry["strategy_sha256"] != fingerprint(dict(spec.to_dict(), id=key))):
         raise ValueError
     check_research_text(spec.name)
@@ -137,12 +138,12 @@ def _target(store, entry, kind, key, row, at):
             label = _experiment(entry, key, row, at)
         else:
             label = _account(store, entry, key, row, at)
-    return dict(kind=kind, id=key, label=label, synthetic=False)
+    return {"kind": kind, "id": key, "label": label, "synthetic": False}
 
 
 def _records(store, prefix=""):
     # One directory scan, retaining the same cross-method ambiguity rule as read_record.
-    files = list(_matches(store.root / "results", prefix))
+    files = list(_matches(store.root / RESULTS, prefix))
     counts = Counter(key for _, _, key in files)
     for path, method, key in files:
         if method in (METHOD, "holdout-v1") and counts[key] == 1:

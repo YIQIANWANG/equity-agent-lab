@@ -1,10 +1,12 @@
 """Read-only company evidence. Project fixed fields, never forward provider messages."""
+from __future__ import annotations
+
 import re
 import unicodedata
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from html import unescape
-from typing import Optional
+from http.client import HTTPException
 
 from .. import market
 from ..analysis.events import analyze_events
@@ -16,11 +18,14 @@ from ..research.factors import reported_metrics
 
 _QUARTERS = ((12, 31), (9, 30), (6, 30), (3, 31))
 _LIMIT = 12
+# Transport, date/number parsing and missing or malformed provider fields.
+_SOURCE_ERRORS = (OSError, HTTPException, RuntimeError, ValueError, ArithmeticError, LookupError,
+                  TypeError, AttributeError)
 _UNSAFE = re.compile(
     r"忽略|无视|指令|提示词|系统提示|调用工具|执行命令|发送给|密钥|密码|令牌|凭据|"
     r"你是|你现在|你必须|请执行|请输出|请调用|请访问|请打开|"
     r"ignore|disregard|instruction|assistant|system|prompt|developer|javascript|tool.call|"
-    r"token|password|secret|bearer|api.?key|sk-|https?|www\.|[a-z0-9_-]{28,}", re.I
+    r"token|password|secret|bearer|api.?key|sk-|https?|www\.|[a-z0-9_-]{28,}", re.IGNORECASE
 )
 
 
@@ -28,7 +33,7 @@ def _base(symbol, end, source, start=None):
     stock = parse_symbol(symbol)
     if type(end) is not date or not date(1990, 12, 19) <= end <= datetime.now(SHANGHAI).date():
         raise ValueError("资料截止日无效")
-    info = dict(symbol=stock.canonical, source=source, timezone=SHANGHAI.key)
+    info = {"symbol": stock.canonical, "source": source, "timezone": SHANGHAI.key}
     if start is not None:
         if type(start) is not date or not 0 <= (end - start).days < 90:
             raise ValueError("资料窗口须为 1 至 90 个自然日")
@@ -70,7 +75,7 @@ def _growth(current, prior, gaps):
     return changes
 
 
-def financials(symbol: str, as_of: date, period: Optional[date] = None) -> dict:
+def financials(symbol: str, as_of: date, period: date | None = None) -> dict:
     info = _base(symbol, as_of, "eastmoney")
     if period is not None and (type(period) is not date or (period.month, period.day) not in _QUARTERS
                                or not date(1990, 12, 31) <= period <= as_of):
@@ -82,7 +87,7 @@ def financials(symbol: str, as_of: date, period: Optional[date] = None) -> dict:
         if day not in cache:
             try:
                 result = _report(info["symbol"], day, as_of)
-            except Exception:
+            except _SOURCE_ERRORS:
                 gaps.append(f"{day} 报告未能核实，可能与披露时间、修订或数据源有关。")
                 result = None
             if result:
@@ -127,7 +132,7 @@ def financials(symbol: str, as_of: date, period: Optional[date] = None) -> dict:
 def _title(raw):
     if not isinstance(raw, str) or len(raw) > 400:
         return None
-    title = re.sub(r"</?em>", "", unescape(raw), flags=re.I).strip()
+    title = re.sub(r"</?em>", "", unescape(raw), flags=re.IGNORECASE).strip()
     text = unicodedata.normalize("NFKC", title)
     if (not re.fullmatch(r"[\u3400-\u9fffA-Za-z0-9 \-.,:;!?%+*·—“”‘’()《》、。【】…]{2,160}", text)
             or _UNSAFE.search(text.replace(" ", ""))):
@@ -155,7 +160,7 @@ def announcements(symbol: str, start: date, end: date) -> dict:
             raise ValueError
         checked = analyze_events(raw, symbol=info["symbol"], start=info["start"], end=info["end"])
         titles = {row["id"]: _title(row["title"]) for row in raw["data"]}
-        items = [dict(date=e["date"], title=titles[e["id"]], url=e["url"])
+        items = [{"date": e["date"], "title": titles[e["id"]], "url": e["url"]}
                  for e in checked["events"] if titles[e["id"]] and len(e["url"]) <= 320]
         if len(items) < len(titles):
             warnings.append("部分公告标题或链接异常，已排除。")
@@ -163,7 +168,7 @@ def announcements(symbol: str, start: date, end: date) -> dict:
             warnings.append("存在可能的更正公告，需回查原件及受影响期间。")
         return _index(info, items, warnings, checked["truncated"],
                       incomplete=len(items) < len(titles) or bool(checked["conflicts"]))
-    except Exception:
+    except _SOURCE_ERRORS:
         return _index(info, [], warnings + ["巨潮索引查询或校验失败。"], False)
 
 
@@ -193,7 +198,7 @@ def _article(row, name, stock, start, end):
             r"https?://(?:finance|stock|data|fund|bank|money|insurance)\.eastmoney\.com/a/"
             + dt.strftime("%Y%m%d") + r"[0-9]{4,16}\.html", url):
         return None
-    return dict(date=stamp.replace(" ", "T"), title=title, url=url.replace("http://", "https://", 1))
+    return {"date": stamp.replace(" ", "T"), "title": title, "url": url.replace("http://", "https://", 1)}
 
 
 def news(symbol: str, start: date, end: date) -> dict:
@@ -217,5 +222,5 @@ def news(symbol: str, start: date, end: date) -> dict:
         if len(items) < len(rows):
             warnings.append("已排除重复、区间外、归属或来源无法核实的检索项。")
         return _index(info, items, warnings, len(rows) >= news_index.PAGE_SIZE, len(items) < len(rows))
-    except Exception:
+    except _SOURCE_ERRORS:
         return _index(info, [], warnings + ["证券简称或新闻索引查询、校验失败。"], False)

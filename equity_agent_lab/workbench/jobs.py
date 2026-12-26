@@ -1,7 +1,9 @@
 """A local scheduler. The workbench lifespan lock owns all jobs and DSH writers."""
+from __future__ import annotations
+
 import asyncio
+import sqlite3
 from datetime import date, datetime, time
-from typing import Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -9,7 +11,8 @@ from ..backtest.data import fingerprint
 from ..market.common import SHANGHAI
 from ..periodic import runner
 from . import screening
-from .polling import PollingService
+from .external import ProviderFailure, private_result
+from .polling import RunScheduler
 from .store import Conflict
 
 
@@ -23,7 +26,7 @@ class Job(Input):
     window_days: int = Field(ge=2)
     plan: dict
     analyze: bool
-    model_id: Optional[str] = Field(default=None, pattern="^[0-9a-f]{32}$")
+    model_id: str | None = Field(default=None, pattern="^[0-9a-f]{32}$")
 
 
 class Revision(Input):
@@ -38,18 +41,18 @@ class ChangeModel(Revision):
     model_id: str = Field(pattern="^[0-9a-f]{32}$")
 
 
-class Request(Input):
+class Request(Revision):
     request_id: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,80}$")
-    rev: Optional[int] = Field(default=None, gt=0)
 
 
 def clock():
     return datetime.now(SHANGHAI)
 
 
-class Scheduler(PollingService):
+class Scheduler(RunScheduler):
     def __init__(self, store, chat):
-        self.store, self.chat = store, chat
+        super().__init__(store, "runs")
+        self.chat = chat
         self.active = set()
         self.timer = None
 
@@ -65,9 +68,11 @@ class Scheduler(PollingService):
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+        self.flush_runs(closing=True)
         self.timer = None
 
     def tick(self, now):
+        self.flush_runs()
         now = now.astimezone(SHANGHAI)
         if now.weekday() >= 5:
             return
@@ -84,7 +89,7 @@ class Scheduler(PollingService):
         prior = self.store.find("runs", key)
         if prior:
             return prior
-        if rev is not None and rev != job["rev"]:
+        if request_id and rev != job["rev"]:
             raise Conflict("任务已更新，请核对分析模型后再执行")
         row = self.store.put("runs", key, {
             "model_id": job.get("model_id"),
@@ -103,8 +108,11 @@ class Scheduler(PollingService):
     def update(self, row, **fields):
         if fields.get("status") == "failed":
             fields["failures"] = row["failures"] + [
-                dict(attempt=row["attempt"], at=clock().isoformat(), error=fields["error"])]
-        return self.store.put("runs", row["id"], {**row, **fields}, row["rev"])
+                {"attempt": row["attempt"], "at": clock().isoformat(), "error": fields["error"]}]
+        updated = {**row, **fields}
+        if updated["status"] != "running":
+            return self.finish_run(updated)
+        return self.store.put("runs", row["id"], updated, row["rev"])
 
     def retry(self, key, rev):
         row = self.store.get("runs", key)
@@ -135,12 +143,13 @@ class Scheduler(PollingService):
                 stage = "交易日历不可用"
             if row["day"] is None:
                 # Manual retries refer to the same requested close, even on another day.
-                last = await asyncio.to_thread(runner.latest_close, datetime.fromisoformat(row["requested_at"]))
+                last = await private_result(asyncio.to_thread(
+                    runner.latest_close, datetime.fromisoformat(row["requested_at"])))
                 row = self.update(row, day=last.isoformat())
             if not row["result_id"]:
                 stage = "选股或保存失败，请核对股票池、披露覆盖和数据源"
-                result = await asyncio.to_thread(screening.compute, job["plan"], job["window_days"],
-                                                 date.fromisoformat(row["day"]))
+                result = await private_result(asyncio.to_thread(
+                    screening.compute, job["plan"], job["window_days"], date.fromisoformat(row["day"])))
                 result_id = screening.publish(self.store, result)
                 if result_id is None:
                     self.update(row, status="skipped")
@@ -167,7 +176,7 @@ class Scheduler(PollingService):
         except asyncio.CancelledError:
             self.update(row, status="failed", error="服务中断，请核对结果后手动重试")
             raise
-        except Exception:
+        except (ProviderFailure, ValueError, LookupError, TypeError, OSError, sqlite3.Error, StopIteration):
             # Do not persist upstream payloads, model errors, file paths or credentials.
             self.update(row, status="failed", error=stage)
 

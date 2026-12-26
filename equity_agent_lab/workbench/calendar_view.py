@@ -1,10 +1,13 @@
 """One deadline per source, projected into stock, research and home calendars."""
-from typing import Annotated, Literal, Optional
+from __future__ import annotations
+
+from typing import Annotated, Literal
 
 from pydantic import Field
 
 from ..backtest.data import fingerprint
-from . import events, retrospectives, theses, store as records
+from . import events, retrospectives, theses
+from . import store as records
 from .reports import check_research_text
 from .store import Conflict
 from .theses import Day, Input, _day, _local
@@ -18,7 +21,7 @@ class Deadline(Input):
     report_id: Ref
     due_on: Day
     title: str = Field(min_length=1, max_length=200)
-    symbol: Optional[str] = Field(default=None, pattern=r"^[0-9]{6}\.(SH|SZ)$")
+    symbol: str | None = Field(default=None, pattern=r"^[0-9]{6}\.(SH|SZ)$")
     detail: str = Field(default="", max_length=1000)
     done: bool = False
 
@@ -58,8 +61,8 @@ def calendar(store, scope):
         if (scope == "stock" and not stock) or (scope == "research" and not research):
             return
         status = "done" if done else "late" if due < today else "today" if due == today else "future"
-        rows.append(dict(id=row["id"], updated=row["updated"], source=source, kind=kind,
-                         title=title, detail=detail, date=due, status=status, href=href))
+        rows.append({"id": row["id"], "updated": row["updated"], "source": source, "kind": kind,
+                     "title": title, "detail": detail, "date": due, "status": status, "href": href})
 
     latest = {}
     for row in raw["theses"]:
@@ -94,7 +97,7 @@ def calendar(store, scope):
         add(row, "deadline", "观点复核" if research else "个股观察", data.title, data.detail, data.due_on,
             data.done, "reports/" + data.report_id, bool(data.symbol), research)
     rows.sort(key=lambda r: (r["status"] == "done", r["date"], r["id"]))
-    return dict(today=today, items=rows)
+    return {"today": today, "items": rows}
 
 
 def register(app, store):

@@ -15,7 +15,6 @@ sys.path.insert(0, str(ROOT))
 from equity_agent_lab.workbench import agents, preset, runtime
 from equity_agent_lab.workbench.runtime_pool import RuntimePool
 
-
 SANDBOX = ["/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)(deny network*)"]
 PATH = "/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 PROBE = """
@@ -275,7 +274,7 @@ export async function apply(ctx) {
   throw Error("unexpected write")
 }
 """, encoding="utf-8")
-    gpt = dict(id="gpt-example", contextWindow=8192, maxTokens=500)
+    gpt = {"id": "gpt-example", "contextWindow": 8192, "maxTokens": 500}
     # Both HOME and the generated credential path must point inside the test workspace.
     if Path.home() != root:
         raise RuntimeError("未隔离测试用户目录")
@@ -287,9 +286,11 @@ export async function apply(ctx) {
     frames = [{"id": 1, "method": "initialize", "params": {"cwd": str(root),
                "provider": "openai", "model": gpt["id"], "approvalRequests": True}},
               {"id": 2, "method": "shutdown", "params": {}}]
-    probe = subprocess.run([*SANDBOX, binary, "--profile", "sdk-preset", "--patch", str(overlay)],
-                           env=env, text=True, timeout=30, capture_output=True,
-                           input="".join(json.dumps(dict(r, jsonrpc="2.0")) + "\n" for r in frames))
+    probe = await asyncio.to_thread(
+        subprocess.run, [*SANDBOX, binary, "--profile", "sdk-preset", "--patch", str(overlay)],
+        env=env, text=True, timeout=30, capture_output=True, check=False,
+        input="".join(json.dumps(dict(r, jsonrpc="2.0")) + "\n" for r in frames),
+    )
     if probe.returncode or "EAL_READ_ONLY_REF_OK" not in probe.stderr or store.read_text() != original:
         raise RuntimeError("桌面 GPT 凭据隔离测试失败")
 
@@ -327,7 +328,7 @@ async def check_dispatch(root):
         stream = chat.session(sid)
         for index, (question, preferred) in enumerate(questions, 1):
             log.write_text("")
-            (root / "turn.json").write_text(json.dumps(dict(turn=index, question=question)))
+            (root / "turn.json").write_text(json.dumps({"turn": index, "question": question}))
             offset = len(stream.events)
             chat.send(sid, str(index), question, preferred=preferred)
             await asyncio.wait_for(stream.task, 60)
@@ -395,8 +396,8 @@ async def verify(root, binary):
     home = root / ".equity-lab-dsh"
     home.mkdir(mode=0o700)
     plugin = root / "fixture.mjs"
-    roles = {name: dict(tools=sorted(["skill"] + ["mcp__equity-lab__" + t for t in role["tools"]]),
-                        prompt="当前角色为" + role["label"])
+    roles = {name: {"tools": sorted(["skill"] + ["mcp__equity-lab__" + t for t in role["tools"]]),
+                    "prompt": "当前角色为" + role["label"]}
              for name, role in agents.catalog(root).items()}
     plugin.write_text("const REQUESTS = " + json.dumps(requests) + ";\nconst ROLES = "
                       + json.dumps(roles) + ";\n" + ADAPTER + DISPATCH, encoding="utf-8")
@@ -412,12 +413,14 @@ async def verify(root, binary):
         args, env, params = launch(gpt, route)
         return [*SANDBOX, *args, "--patch", str(overlay)], env, params
 
-    env = dict(PATH=PATH, HOME=str(root), TMPDIR=str(root), EAL_DSH_HOME=str(home), EAL_DSH_ENABLED="1",
-               EAL_DSH_BIN=binary, EAL_DSH_PROVIDER="eal-offline-fixture")
+    env = {"PATH": PATH, "HOME": str(root), "TMPDIR": str(root), "EAL_DSH_HOME": str(home), "EAL_DSH_ENABLED": "1",
+           "EAL_DSH_BIN": binary, "EAL_DSH_PROVIDER": "eal-offline-fixture"}
     with patch.dict(os.environ, env, clear=True), patch.object(runtime, "ROOT", root), \
             patch.object(runtime, "_launch", offline):
-        probe = subprocess.run([*SANDBOX, sys.executable, "-I", "-B", "-S", "-c", PROBE],
-                               capture_output=True, timeout=10)
+        probe = await asyncio.to_thread(
+            subprocess.run, [*SANDBOX, sys.executable, "-I", "-B", "-S", "-c", PROBE],
+            capture_output=True, timeout=10, check=False,
+        )
         if probe.returncode:
             raise RuntimeError("无法确认网络已禁用，停止验证")
         await check_dispatch(root)
@@ -464,7 +467,7 @@ def main():
         try:
             os.chdir(name)
             asyncio.run(verify(Path(name), binary))
-        except Exception:
+        except (OSError, RuntimeError, ValueError, LookupError, subprocess.SubprocessError):
             raise SystemExit("离线 DSH 验证未通过，请核对沙箱和 DSH SDK 版本") from None
         finally:
             os.chdir(previous)

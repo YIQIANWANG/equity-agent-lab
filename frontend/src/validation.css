@@ -24,9 +24,6 @@
 .validation .strategy-picker { flex-direction: column; align-items: stretch; }
 .validation :is(select, input:not([type=checkbox])) { height: 40px; font-size: 14px; }
 .validation input[type=checkbox] { flex: none; width: 16px; height: 16px; accent-color: var(--teal); margin: 0; }
-.segments { display: inline-flex; gap: 3px; padding: 4px; background: #eff4f3; border-radius: 10px; }
-.segments button { padding: 8px 16px; color: #576d70; font-weight: 550; font-size: 13px; }
-.segments button[aria-pressed=true] { color: var(--teal); background: white; box-shadow: 0 1px 4px #24433e1a; border-radius: 7px; }
 .validation-run button { min-height: 40px; margin-left: auto; }
 .validation-run p { flex: 1 1 240px; }
 .validation-run { padding-top: 16px; border-top: 1px solid #eaf0ef; }
@@ -92,8 +89,6 @@
   .validation-choices { gap: 8px; }
   .validation-run button { flex: 1; }
   .validation-run p { flex-basis: 100%; }
-  .segments { flex: auto; }
-  .segments button { flex: 1; padding: 8px; }
   .trace-heading :is(select, span) { width: 100%; }
   .nav-legend { gap: 6px 12px; font-size: 12px; }
   .nav-legend time { width: 100%; }

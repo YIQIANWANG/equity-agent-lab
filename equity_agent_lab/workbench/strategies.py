@@ -6,8 +6,7 @@ from ..backtest.strategy import strategy_key
 from ..providers import read_json
 from .store import Conflict
 
-
-_EXAMPLES = Path(__file__).resolve().parents[2] / "strategies"
+EXAMPLES = Path(__file__).resolve().parents[2] / "examples/strategies"
 
 
 def _seed(store):
@@ -15,7 +14,7 @@ def _seed(store):
         key = strategy_key(name, 1)
         if store.find("strategies", key) is not None:
             continue
-        spec = parse_strategy(read_json(_EXAMPLES / (name + ".json"))).to_dict()
+        spec = parse_strategy(read_json(EXAMPLES / (name + ".json"))).to_dict()
         if spec["name"] != name or spec["version"] != 1:
             raise ValueError("示例策略名称或版本无效")
         try:

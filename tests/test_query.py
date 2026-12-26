@@ -13,7 +13,6 @@ from equity_agent_lab.__main__ import main
 from equity_agent_lab.market import common
 from equity_agent_lab.market.common import DataError, parse_symbol
 
-
 DAYS = {date(2025, 1, 6), date(2025, 1, 7), date(2025, 1, 8)}
 HISTORY = "query history sz000001 --start 2025-01-06 --end 2025-01-08"
 

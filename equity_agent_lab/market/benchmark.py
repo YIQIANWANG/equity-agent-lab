@@ -1,8 +1,8 @@
 """Price-index closes from CSI. Never substitute equity quotes for an index."""
+from __future__ import annotations
 
 from datetime import date, datetime, time, timedelta
 from math import isfinite
-from typing import Optional
 
 from .common import SHANGHAI, DataError, fetch_json
 from .trading import trading_days
@@ -43,7 +43,7 @@ def _window(code: str, start: date, end: date) -> dict[date, float]:
     return closes
 
 
-def get_benchmark(symbol: str, start: str, end: str, *, sessions: Optional[set[date]] = None) -> dict:
+def get_benchmark(symbol: str, start: str, end: str, *, sessions: set[date] | None = None) -> dict:
     """Return every closed session in the interval, using an optional verified exchange calendar."""
     from . import _interval
 

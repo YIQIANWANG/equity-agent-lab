@@ -22,7 +22,6 @@ from ..research import screen, validate
 from ..research.plan import parse_plan
 from ..strategy_inputs import online_history
 
-
 COMMANDS = ("summarize", "backtest", "screen", "validate", "analyze")
 
 

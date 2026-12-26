@@ -25,7 +25,7 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts'))
 
-import report_audit as R  # noqa: E402
+import report_audit as R
 
 _SCRIPTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts')
 
@@ -148,7 +148,7 @@ class TestGbkStdoutSurvival(unittest.TestCase):
             proc = subprocess.run(
                 [sys.executable, os.path.join(_SCRIPTS, 'report_audit.py'),
                  'extract', '--report', path, '--seed', '1'],
-                capture_output=True, env=env)
+                check=False, capture_output=True, env=env)
             self.assertEqual(
                 proc.returncode, 0,
                 "GBK 控制台下 extract 崩溃了：\n"

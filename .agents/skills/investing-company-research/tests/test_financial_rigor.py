@@ -22,7 +22,7 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts'))
 
-import financial_rigor as F  # noqa: E402
+import financial_rigor as F
 
 _SCRIPTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts')
 
@@ -34,7 +34,7 @@ def _run(args, encoding='gbk'):
     env.pop('PYTHONUTF8', None)
     return subprocess.run(
         [sys.executable, os.path.join(_SCRIPTS, 'financial_rigor.py')] + args,
-        capture_output=True, env=env)
+        check=False, capture_output=True, env=env)
 
 
 class TestGbkConsoleSurvival(unittest.TestCase):

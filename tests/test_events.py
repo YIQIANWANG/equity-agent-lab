@@ -9,10 +9,10 @@ from unittest.mock import patch
 from uuid import uuid4
 
 from lab_case import ServiceCase
+
 from equity_agent_lab.workbench import context
 from equity_agent_lab.workbench.chat import Chat
 from equity_agent_lab.workbench.store import Store
-
 
 EVENTS = "/api/events"
 BRIEFS = EVENTS + "/reports"
@@ -24,16 +24,16 @@ class EventTests(ServiceCase):
         clock = patch("equity_agent_lab.workbench.store.now", return_value="2025-01-20T15:59:59+00:00")
         self.clock = clock.start()
         self.addCleanup(clock.stop)
-        watch = self.post("/api/watch", dict(symbol="600001", reason="新增产能",
-                                            invalid_if="建设延期", metrics=["price"]))
-        self.thesis = dict(request_id=str(uuid4()), title="产能利用率", hypothesis="新增订单可以消化产能",
-                           invalid_if="下季度订单减少", review_on="2025-01-22", authorized=True,
-                           origin=dict(kind="watch", id=watch["id"], version=watch["rev"]),
-                           support=[dict(text="已签 3 份意向书", date="2025-01-17", source="合成合同")],
-                           opposition=[dict(text="客户推迟验收", date="2025-01-18", source="合成访谈")])
+        watch = self.post("/api/watch", {"symbol": "600001", "reason": "新增产能",
+                                            "invalid_if": "建设延期", "metrics": ["price"]})
+        self.thesis = {"request_id": str(uuid4()), "title": "产能利用率", "hypothesis": "新增订单可以消化产能",
+                       "invalid_if": "下季度订单减少", "review_on": "2025-01-22", "authorized": True,
+                       "origin": {"kind": "watch", "id": watch["id"], "version": watch["rev"]},
+                       "support": [{"text": "已签 3 份意向书", "date": "2025-01-17", "source": "合成合同"}],
+                       "opposition": [{"text": "客户推迟验收", "date": "2025-01-18", "source": "合成访谈"}]}
         self.key = self.post("/api/theses", self.thesis)["id"]
-        self.event = dict(thesis_id=self.key, kind="support", date="2025-01-20", text="订单增加 20 份",
-                          source="合成快报第 1 页", authorized=True)
+        self.event = {"thesis_id": self.key, "kind": "support", "date": "2025-01-20", "text": "订单增加 20 份",
+                      "source": "合成快报第 1 页", "authorized": True}
         self.plan = dict(self.event, kind="catalyst", date="2025-01-22", text="公布季度订单",
                          source="合成披露计划")
 
@@ -69,10 +69,10 @@ class EventTests(ServiceCase):
         edition = response.json()
         self.assertCountEqual([e["id"] for e in edition["events"]], [plan["id"], outcome["id"]])
         self.clock.return_value = "2025-01-22T05:00:00+00:00"
-        self.post("/api/research/event/" + plan["id"] + "/delete", dict(confirmed=True, updated=plan["updated"]))
+        self.post("/api/research/event/" + plan["id"] + "/delete", {"confirmed": True, "updated": plan["updated"]})
         self.assertEqual(self.calendar()["items"], [outcome])
         thesis = self.store.get("theses", self.key)
-        self.post("/api/research/thesis/" + self.key + "/delete", dict(confirmed=True, updated=thesis["updated"]))
+        self.post("/api/research/thesis/" + self.key + "/delete", {"confirmed": True, "updated": thesis["updated"]})
         self.assertEqual(self.calendar()["items"], [])
         self.assertCountEqual(self.calendar(as_of="2025-01-20")["items"], [plan, outcome])
         self.assertFalse(edition["thesis_removed"])
@@ -82,7 +82,7 @@ class EventTests(ServiceCase):
         plan = self.save(**self.plan)
         self.post(BRIEFS, self.batch(plan))
         item = self.save(kind="opposition", catalyst_id=plan["id"])
-        self.post("/api/research/event/" + plan["id"] + "/delete", dict(confirmed=True, updated=plan["updated"]))
+        self.post("/api/research/event/" + plan["id"] + "/delete", {"confirmed": True, "updated": plan["updated"]})
         stale = self.batch(item, prior_plan_ids=[plan["id"]])
         self.assertEqual(self.api.post(BRIEFS, json=stale).status_code, 409)
         report = self.post(BRIEFS, self.batch(item, prior_plan_ids=[]))["report"]
@@ -101,9 +101,9 @@ class EventTests(ServiceCase):
     def test_local_token_and_explicit_consent_for_each_write(self):
         item = self.save()
         for path, body in [(EVENTS, self.plan), (BRIEFS, self.batch(item))]:
-            for change in [dict(authorized=False), dict(authorized=1), dict(authorized="true"),
-                           dict(id="0" * 64), dict(updated=self.clock.return_value), dict(version=2),
-                           dict(thesis_id="0" * 64)]:
+            for change in [{"authorized": False}, {"authorized": 1}, {"authorized": "true"},
+                           {"id": "0" * 64}, {"updated": self.clock.return_value}, {"version": 2},
+                           {"thesis_id": "0" * 64}]:
                 with self.subTest(path=path, change=change):
                     response = self.api.post(path, json=dict(body, **change))
                     self.assertIn(response.status_code, (400, 409, 422))
@@ -115,11 +115,11 @@ class EventTests(ServiceCase):
 
     def test_invalid_dates_unsafe_text_and_raw_series_are_not_saved_or_echoed(self):
         before = self.store.path.read_bytes()
-        for change in [dict(text=" "), dict(source=""), dict(text="字" * 501), dict(source="字" * 301),
-                       dict(kind="pending"), dict(date="2025-02-30"), dict(date="20250120"),
-                       dict(kind="catalyst", date="2025-01-19"), dict(date="2025-01-21"),
-                       dict(text="密码：private-fixture"), dict(source="https://example.org/?token=private-fixture"),
-                       dict(text='{"open":12,"close":15}'), dict(source="日期,收盘价\n2025-01-20,11.50")]:
+        for change in [{"text": " "}, {"source": ""}, {"text": "字" * 501}, {"source": "字" * 301},
+                       {"kind": "pending"}, {"date": "2025-02-30"}, {"date": "20250120"},
+                       {"kind": "catalyst", "date": "2025-01-19"}, {"date": "2025-01-21"},
+                       {"text": "密码：private-fixture"}, {"source": "https://example.org/?token=private-fixture"},
+                       {"text": '{"open":12,"close":15}'}, {"source": "日期,收盘价\n2025-01-20,11.50"}]:
             with self.subTest(change=change):
                 response = self.api.post(EVENTS, json=dict(self.event, **change))
                 self.assertIn(response.status_code, (400, 422))
@@ -132,10 +132,10 @@ class EventTests(ServiceCase):
         plan = self.save(**self.plan)
         first = self.save()
         copy = dict(self.event, text="  订单增加　２０   份  ", source="合成转载")
-        self.assertEqual(self.post(EVENTS, copy), dict(created=False, item=first))
-        for change in [dict(kind="opposition"), dict(catalyst_id=plan["id"]),
-                       dict(text="已签 ３ 份意向书", date="2025-01-17"),
-                       dict(text="客户推迟验收", date="2025-01-18")]:
+        self.assertEqual(self.post(EVENTS, copy), {"created": False, "item": first})
+        for change in [{"kind": "opposition"}, {"catalyst_id": plan["id"]},
+                       {"text": "已签 ３ 份意向书", "date": "2025-01-17"},
+                       {"text": "客户推迟验收", "date": "2025-01-18"}]:
             self.assertEqual(self.api.post(EVENTS, json=dict(copy, **change)).status_code, 409)
         opposing = self.save(kind="opposition", text="已撤销部分订单")
         earlier = self.save(date="2025-01-19")
@@ -145,14 +145,14 @@ class EventTests(ServiceCase):
         plan = self.save(**self.plan)
         fact = self.save()
         second = self.revise()
-        for change in [dict(kind="catalyst", catalyst_id=plan["id"]), dict(kind="neutral"),
-                       dict(catalyst_id=fact["id"]), dict(catalyst_id="0" * 64),
-                       dict(thesis_id=second, catalyst_id=plan["id"])]:
+        for change in [{"kind": "catalyst", "catalyst_id": plan["id"]}, {"kind": "neutral"},
+                       {"catalyst_id": fact["id"]}, {"catalyst_id": "0" * 64},
+                       {"thesis_id": second, "catalyst_id": plan["id"]}]:
             body = dict(self.event, text="提前披露", **change)
             self.assertIn(self.api.post(EVENTS, json=body).status_code, (400, 409, 422))
         result = dict(self.event, kind="neutral", catalyst_id=plan["id"], text="取消披露计划")
         closed = self.save(**result)
-        self.assertEqual(self.post(EVENTS, result), dict(created=False, item=closed))
+        self.assertEqual(self.post(EVENTS, result), {"created": False, "item": closed})
         self.assertEqual(self.api.post(EVENTS, json=dict(result, kind="support", text="提前披露")).status_code, 409)
         self.assertCountEqual(self.calendar()["items"], [plan, fact, closed])
 
@@ -202,14 +202,14 @@ class EventTests(ServiceCase):
         self.assertEqual(self.api.get("/api/reports").json(), [])
 
     def test_crossing_due_dates_and_lost_responses_do_not_create_another_brief(self):
-        self.assertEqual(self.post(BRIEFS, self.batch()), dict(created=False, report=None))
+        self.assertEqual(self.post(BRIEFS, self.batch()), {"created": False, "report": None})
         plan = self.save(**self.plan)
         first = self.post(BRIEFS, self.batch(plan))
         for day in ("2025-01-22", "2025-01-23"):
             self.clock.return_value = day + "T01:00:00+00:00"
-            self.assertEqual(self.post(BRIEFS, self.batch()), dict(created=False, report=None))
+            self.assertEqual(self.post(BRIEFS, self.batch()), {"created": False, "report": None})
             self.assertEqual(self.post(BRIEFS, self.batch(plan)), dict(first, created=False))
-            self.assertEqual(self.post(EVENTS, self.plan), dict(created=False, item=plan))
+            self.assertEqual(self.post(EVENTS, self.plan), {"created": False, "item": plan})
             data = self.calendar()
             self.assertEqual(data["items"], [plan])
             self.assertEqual(data["reports"], [first["report"]])
@@ -270,7 +270,7 @@ class EventTests(ServiceCase):
         item = self.save()
         batch = self.batch(item)
         report = self.post(BRIEFS, batch)["report"]
-        body = dict(title="订单复核", context=dict(kind="brief", id=report["id"]))
+        body = {"title": "订单复核", "context": {"kind": "brief", "id": report["id"]}}
         session = self.post("/api/sessions", body)
         self.clock.return_value = "2025-01-20T16:00:00+00:00"
         data = self.calendar()
@@ -290,7 +290,7 @@ class EventTests(ServiceCase):
         row["source"] = "篡改后的来源"
         with closing(sqlite3.connect(self.store.path)) as conn, conn:
             conn.execute("UPDATE records SET body=? WHERE kind='events' AND id=?", (json.dumps(row), item["id"]))
-        body = dict(title="订单复核", context=dict(kind="brief", id=report["id"]))
+        body = {"title": "订单复核", "context": {"kind": "brief", "id": report["id"]}}
         for response in (self.api.get(EVENTS), self.api.post("/api/sessions", json=body)):
             self.assertEqual(response.status_code, 400)
             self.assertNotIn(row["source"], response.text)
@@ -302,7 +302,7 @@ class EventTests(ServiceCase):
         first = self.post(BRIEFS, self.batch(item))["report"]
         other = self.save(text="另一批次的资料")
         second = self.post(BRIEFS, self.batch(other))["report"]
-        body = dict(title="订单复核", context=dict(kind="brief", id=first["id"]))
+        body = {"title": "订单复核", "context": {"kind": "brief", "id": first["id"]}}
         sql = "UPDATE records SET body=? WHERE kind=? AND id=?"
         for kind, target, donor in [("events", item, other), ("briefs", first, second)]:
             with self.subTest(kind=kind), closing(sqlite3.connect(self.store.path)) as conn:
@@ -322,7 +322,7 @@ class EventTests(ServiceCase):
         self.post(BRIEFS, self.batch(plan, unrelated))
         outcome = self.save(catalyst_id=plan["id"])
         report = self.post(BRIEFS, self.batch(outcome))["report"]
-        session = self.post("/api/sessions", dict(title="订单复核", context=dict(kind="brief", id=report["id"])))
+        session = self.post("/api/sessions", {"title": "订单复核", "context": {"kind": "brief", "id": report["id"]}})
         self.assertEqual(session["role"], "chat")
         original = context.prompt(self.store, session["context"], "复核")
         later = self.save(kind="opposition", text="下一期出现退单")

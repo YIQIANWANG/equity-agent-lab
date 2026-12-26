@@ -4,6 +4,7 @@ from datetime import datetime, timedelta
 from unittest.mock import patch
 
 from lab_case import ServiceCase
+
 from equity_agent_lab.market import SHANGHAI
 from equity_agent_lab.workbench import models, reports, viewpoints
 from equity_agent_lab.workbench.store import Conflict, Store
@@ -18,7 +19,7 @@ class ViewpointTests(ServiceCase):
         doc = reports.create_document(self.store, request_id="demo", title="测试样例",
                                       excerpt="营业收入同比增加", summary="收入增长", source="样例",
                                       evidence_date="2025-01-01", symbol="600519.SH")
-        self.body = dict(report_id=doc["id"], request_id="demo", authorized=True, symbol="600519.SH")
+        self.body = {"report_id": doc["id"], "request_id": "demo", "authorized": True, "symbol": "600519.SH"}
         self.now = datetime(2025, 2, 1, 16, tzinfo=SHANGHAI)
         patcher = patch.object(viewpoints, "clock", return_value=self.now)
         patcher.start()
@@ -113,10 +114,10 @@ class ViewpointTests(ServiceCase):
 
     def test_review_retry_close(self):
         run = "/api/viewpoints"
-        for change in (dict(authorized=False), dict(symbol="000001")):
+        for change in ({"authorized": False}, {"symbol": "000001"}):
             self.assertGreaterEqual(self.api.post(run, json=dict(self.body, **change)).status_code, 400)
         self.assertEqual(self.store.all("viewpoints"), [])
-        result = dict(rule=dict(kind="ma", period=20, direction="up", trigger_by="2025-02-09", horizon=2))
+        result = {"rule": {"kind": "ma", "period": 20, "direction": "up", "trigger_by": "2025-02-09", "horizon": 2}}
         with patch.object(viewpoints.opinions, "review", side_effect=[ValueError(), result]) as panel:
             self.api.post(run, json=self.body).raise_for_status()
             first = self.finish()
@@ -131,7 +132,7 @@ class ViewpointTests(ServiceCase):
             self.assertEqual(self.api.post(run, json=self.body).json(), ready)
             self.assertEqual(panel.await_count, 2)
         self.assertEqual(len(self.store.all("deadlines")), 1)
-        closed = dict(done=True, due_on="2025-02-09", status="到期未触发", reason="完整核验")
+        closed = {"done": True, "due_on": "2025-02-09", "status": "到期未触发", "reason": "完整核验"}
         with patch.object(viewpoints.verdict, "evaluate", return_value=closed) as calc:
             self.api.portal.call(self.app.state.viewpoints.tick, self.now)
             self.assertEqual(calc.call_count, 0)

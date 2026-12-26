@@ -1,4 +1,6 @@
 """Local model catalog. Only public model identifiers and numeric usage reach the UI."""
+from __future__ import annotations
+
 import asyncio
 import hashlib
 import json
@@ -11,13 +13,13 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from functools import partial
 from pathlib import Path
-from typing import Optional
 from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from . import agents, preset, runtime
 from .dsh_home import legacy_home, project_home
+from .external import ProviderFailure, private_result
 from .store import Conflict, now
 
 
@@ -26,8 +28,8 @@ class Input(BaseModel):
 
 
 class Rates(Input):
-    input_rate: Optional[float] = Field(default=None, ge=0, le=100000, allow_inf_nan=False)
-    output_rate: Optional[float] = Field(default=None, ge=0, le=100000, allow_inf_nan=False)
+    input_rate: float | None = Field(default=None, ge=0, le=100000, allow_inf_nan=False)
+    output_rate: float | None = Field(default=None, ge=0, le=100000, allow_inf_nan=False)
 
     @model_validator(mode="after")
     def paired(self):
@@ -74,7 +76,7 @@ class Remove(Selection):
 
 class Defaults(Input):
     rev: int = Field(ge=0)
-    defaults: dict[str, Optional[str]]
+    defaults: dict[str, str | None]
 
 
 def _agent_defaults(saved, builtin):
@@ -106,8 +108,8 @@ class Route:
         self.id = hashlib.sha256(json.dumps(identity).encode()).hexdigest()[:32]
 
     def public(self):
-        return dict(id=self.id, mode=self.mode, provider=self.provider, model=self.model,
-                    source=self.source, input_rate=self.spec.input_rate, output_rate=self.spec.output_rate)
+        return {"id": self.id, "mode": self.mode, "provider": self.provider, "model": self.model,
+                "source": self.source, "input_rate": self.spec.input_rate, "output_rate": self.spec.output_rate}
 
     def runner(self, *, probe=False, review=False, agent_id=None, pool=None):
         run = partial(runtime.run, probe=probe, **({"review": True} if review else {}))
@@ -116,8 +118,8 @@ class Route:
         if agent_id is not None:
             run = partial(run, agent_id=agent_id)
         if self.mode == "desktop":
-            return partial(run, gpt=dict(id=self.model, contextWindow=self.spec.contextWindow,
-                                         maxTokens=self.spec.maxTokens))
+            return partial(run, gpt={"id": self.model, "contextWindow": self.spec.contextWindow,
+                                     "maxTokens": self.spec.maxTokens})
         return partial(run, route=(self.provider, self.model, self.home))
 
 
@@ -147,8 +149,8 @@ class Catalog:
                     # A previously added GPT was promoted to the desktop pin.
                     pinned = self.routes[builtin]
                     if pinned.spec.input_rate is None:
-                        pinned.spec = pinned.spec.model_copy(update=dict(input_rate=spec.input_rate,
-                                                                         output_rate=spec.output_rate))
+                        pinned.spec = pinned.spec.model_copy(update={"input_rate": spec.input_rate,
+                                                                     "output_rate": spec.output_rate})
                 else:
                     self._register(spec, "user")
 
@@ -196,16 +198,16 @@ class Catalog:
                     route, = matches
                     if route.source != "builtin" or route.spec.input_rate is not None or spec.input_rate is None:
                         raise ValueError
-                    route.spec = route.spec.model_copy(update=dict(input_rate=spec.input_rate,
-                                                                   output_rate=spec.output_rate))
+                    route.spec = route.spec.model_copy(update={"input_rate": spec.input_rate,
+                                                               "output_rate": spec.output_rate})
                 else:
                     self._register(spec, "file")
         except (ValueError, OSError, RecursionError):
             raise ValueError("本机模型清单无效，请核对字段、重复项和费率") from None
 
     def public(self):
-        return dict(models=[r.public() for r in self.routes.values()], rev=self.rev,
-                    defaults=self.defaults, disabled=self.disabled, desktop=self.pin is not None)
+        return {"models": [r.public() for r in self.routes.values()], "rev": self.rev,
+                "defaults": self.defaults, "disabled": self.disabled, "desktop": self.pin is not None}
 
     def model_for(self, agent_id=agents.DEFAULT_AGENT):
         """Return the configured ID for a new task. Callers validate it with resolve."""
@@ -227,7 +229,7 @@ class Catalog:
         if self.pin:
             added = [r for r in added if r["model"] == self.pin]
             added.extend(r.spec.model_dump() for r in routes.values() if r.source == "user")
-        record = dict(defaults=defaults, added=added)
+        record = {"defaults": defaults, "added": added}
         stored = self.store.put("settings", "models", record, rev)
         self.rev, self.routes, self.defaults = stored["rev"], routes, defaults
         return {"rev": self.rev}
@@ -310,8 +312,8 @@ def record(catalog, route, role, started, status, usage, key, *, calls=None):
     for route_id, result in results:
         if result != "cancelled":
             ok = result == "done"
-            catalog.checked[route_id] = dict(ok=ok, at=row["at"],
-                                             detail="响应成功" if ok else "调用失败，请核对路由、权限和网络")
+            catalog.checked[route_id] = {"ok": ok, "at": row["at"],
+                                         "detail": "响应成功" if ok else "调用失败，请核对路由、权限和网络"}
     return row
 
 
@@ -344,16 +346,19 @@ async def probe(chat, route):
     async def deny(_):
         return False
 
-    try:
+    async def invoke():
         run = chat.run or route.runner(probe=True)
         await asyncio.wait_for(run("不要调用工具。请仅回复 " + marker, None, emit, deny), 60)
-        if "".join(parts).strip() == marker:
+        return "".join(parts).strip() == marker
+
+    try:
+        if await private_result(invoke()):
             status = "done"
     except asyncio.CancelledError:
         status = "cancelled"
         raise
-    except Exception:
-        pass
+    except (ProviderFailure, TimeoutError):
+        status = "error"
     finally:
         catalog.testing.discard(route.id)
         record(catalog, route, "test", started, status, usage, uuid4().hex)
@@ -427,27 +432,27 @@ def register(app, chat, scheduler):
     @app.get("/api/health")
     async def health():
         from .service import service_status
-        service = await asyncio.to_thread(service_status) if catalog.local else dict(
-            state="unavailable", autostart=None, managed=False, detail="独立测试环境")
+        service = await asyncio.to_thread(service_status) if catalog.local else {
+            "state": "unavailable", "autostart": None, "managed": False, "detail": "独立测试环境"}
         schedulers = {
             "jobs": scheduler.poll_status(),
             "routines": app.state.routines.poll_status(),
             "viewpoints": app.state.viewpoints.poll_status(),
             "simulation": app.state.simulation.poll_status(),
         }
-        return dict(backend=True, dsh=bool(shutil.which(os.environ.get("EAL_DSH_BIN", "dsh"))),
-                    scheduler=all(info["state"] == "running" for info in schedulers.values()),
-                    schedulers=schedulers, service=service,
-                    market=catalog.market, models=catalog.checked.copy())
+        return {"backend": True, "dsh": bool(shutil.which(os.environ.get("EAL_DSH_BIN", "dsh"))),
+                "scheduler": all(info["state"] == "running" for info in schedulers.values()),
+                "schedulers": schedulers, "service": service,
+                "market": catalog.market, "models": catalog.checked.copy()}
 
     @app.post("/api/health/market")
     async def market_probe(body: Input):
         from .stock_research import _quote
         try:
-            result = await asyncio.to_thread(_quote, "600519.SH")
+            result = await private_result(asyncio.to_thread(_quote, "600519.SH"))
             ok = result["status"] in ("ok", "partial")
             detail = "双源行情校验通过" if result["status"] == "ok" else "单源或异时快照，需复核"
-        except Exception:
+        except (ProviderFailure, TimeoutError, TypeError, LookupError):
             ok, detail = False, "未取得有效行情，请稍后复核"
-        catalog.market = dict(ok=ok, at=now(), detail=detail, partial=ok and result["status"] == "partial")
+        catalog.market = {"ok": ok, "at": now(), "detail": detail, "partial": ok and result["status"] == "partial"}
         return catalog.market

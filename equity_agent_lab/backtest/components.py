@@ -1,29 +1,30 @@
 """Close-time filters and position risk for component strategies. No I/O."""
+from __future__ import annotations
+
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import Optional
 
 from .data import _number, fingerprint
 
 
 @dataclass(frozen=True)
 class Market:
-    index: Optional[str] = None
-    above_sma: Optional[int] = None
+    index: str | None = None
+    above_sma: int | None = None
 
 
 @dataclass(frozen=True)
 class Universe:
-    source: Optional[str] = None
-    known_on: Optional[str] = None
-    symbols: Optional[tuple[str, ...]] = None
+    source: str | None = None
+    known_on: str | None = None
+    symbols: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True)
 class Factors:
-    lookback: Optional[int] = None
-    min_pct: Optional[Decimal] = None
-    max_pct: Optional[Decimal] = None
+    lookback: int | None = None
+    min_pct: Decimal | None = None
+    max_pct: Decimal | None = None
 
     def allows(self, closes, raw):
         n = self.lookback
@@ -40,9 +41,9 @@ class Factors:
 
 @dataclass(frozen=True)
 class Risk:
-    max_position_pct: Optional[Decimal] = None
-    stop_loss_pct: Optional[Decimal] = None
-    take_profit_pct: Optional[Decimal] = None
+    max_position_pct: Decimal | None = None
+    stop_loss_pct: Decimal | None = None
+    take_profit_pct: Decimal | None = None
 
     def trigger(self, gain, fill_price):
         if self.stop_loss_pct is not None and gain * 100 <= -fill_price * self.stop_loss_pct:

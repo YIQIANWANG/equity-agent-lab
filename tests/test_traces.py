@@ -5,7 +5,6 @@ from pathlib import Path
 
 from equity_agent_lab.research import validate
 
-
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -17,7 +16,7 @@ class TraceTests(unittest.TestCase):
     def setUp(self):
         self.plan = read("examples/screen.json")
         self.data = read("tests/fixtures/research.json")
-        self.strategies = [read(f"strategies/{name}-down.json") for name in ("three", "one")]
+        self.strategies = [read(f"examples/strategies/{name}-down.json") for name in ("three", "one")]
 
     def evaluate(self, **kwargs):
         return validate(self.plan, self.strategies, data=self.data,

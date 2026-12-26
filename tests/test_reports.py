@@ -4,7 +4,14 @@ from threading import Barrier
 from unittest.mock import patch
 
 from lab_case import ServiceCase
-from equity_agent_lab.workbench.reports import Archive, _archive, create_document, get_active_report, get_report
+
+from equity_agent_lab.workbench.reports import (
+    Archive,
+    _archive,
+    create_document,
+    get_active_report,
+    get_report,
+)
 from equity_agent_lab.workbench.store import Conflict
 
 
@@ -15,9 +22,9 @@ class ReportTests(ServiceCase):
         self.session = self.api.post("/api/sessions", json={
             "title": "研究", "context": {"kind": "strategy", "id": self.ids[0]}}).json()
         self.path = "/api/sessions/" + self.session["id"]
-        self.payload = dict(session_id=self.session["id"], turn="first", title="策略判断",
-                            excerpt="结论\n继续观察", evidence_date="2025-01-17",
-                            source="合成样本第 2 段", authorized=True)
+        self.payload = {"session_id": self.session["id"], "turn": "first", "title": "策略判断",
+                        "excerpt": "结论\n继续观察", "evidence_date": "2025-01-17",
+                        "source": "合成样本第 2 段", "authorized": True}
 
     def answer(self, text, turn="first", state="done"):
         async def run(message, resume, emit, approve):
@@ -116,7 +123,7 @@ class ReportTests(ServiceCase):
         first = self.post().json()
         text = "结论\n等待新证据"
         self.answer(text, turn="second")
-        request = dict(turn="second", excerpt=text, previous_id=first["id"])
+        request = {"turn": "second", "excerpt": text, "previous_id": first["id"]}
         self.assertEqual(self.post(**request, title="其他").status_code, 400)
         second = self.post(**request).json()
         self.assertEqual(second["series_id"], first["series_id"])
@@ -128,10 +135,10 @@ class ReportTests(ServiceCase):
         self.assertEqual(self.api.get("/api/reports/" + first["id"] + "/compare/" + other["id"]).status_code, 400)
         for a, b in ((first, second), (second, first)):
             report = self.api.get("/api/reports/" + a["id"] + "/compare/" + b["id"]).json()
-            self.assertEqual(report, dict(before_id=a["id"], after_id=b["id"], lines=[
-                dict(kind="same", text="结论"),
-                dict(kind="removed", text=a["excerpt"].splitlines()[1]),
-                dict(kind="added", text=b["excerpt"].splitlines()[1])]))
+            self.assertEqual(report, {"before_id": a["id"], "after_id": b["id"], "lines": [
+                {"kind": "same", "text": "结论"},
+                {"kind": "removed", "text": a["excerpt"].splitlines()[1]},
+                {"kind": "added", "text": b["excerpt"].splitlines()[1]}]})
 
     def test_concurrent_edits_cannot_fork_a_version(self):
         self.answer(self.payload["excerpt"])
@@ -159,9 +166,9 @@ class ReportTests(ServiceCase):
 
 class DocumentTests(ServiceCase):
     def save(self, **fields):
-        body = dict(request_id="stock_1", title="合成研究", excerpt="结论。" * 10000,
-                    summary="盈利需验证", source="合成试验", evidence_date="2025-01-17",
-                    symbol="600519")
+        body = {"request_id": "stock_1", "title": "合成研究", "excerpt": "结论。" * 10000,
+                "summary": "盈利需验证", "source": "合成试验", "evidence_date": "2025-01-17",
+                "symbol": "600519"}
         return create_document(self.store, **dict(body, **fields))
 
     def test_full_document_is_bound_to_request_and_immutable(self):

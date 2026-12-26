@@ -9,7 +9,6 @@ from unittest.mock import AsyncMock, patch
 
 from equity_agent_lab.workbench.runtime import _Client, run
 
-
 STUB = r'''
 import json, os, sys, time
 from pathlib import Path
@@ -118,10 +117,10 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
         stub = self.home / "fake dsh"
         stub.write_text("#!" + sys.executable + " -B\n" + STUB)
         stub.chmod(0o700)
-        env = patch.dict(os.environ, dict(EAL_DSH_ENABLED="1", EAL_DSH_HOME=str(self.home),
-                         EAL_DSH_PROVIDER="test-provider", EAL_DSH_MODEL="test-model",
-                         EAL_DSH_BIN=str(stub),
-                         SECRET_TOKEN="private-key", TMPDIR=str(self.home)), clear=True)
+        env = patch.dict(os.environ, {"EAL_DSH_ENABLED": "1", "EAL_DSH_HOME": str(self.home),
+                         "EAL_DSH_PROVIDER": "test-provider", "EAL_DSH_MODEL": "test-model",
+                         "EAL_DSH_BIN": str(stub),
+                         "SECRET_TOKEN": "private-key", "TMPDIR": str(self.home)}, clear=True)
         env.start()
         self.addCleanup(env.stop)
         self.events = []
@@ -137,14 +136,14 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
         with patch("asyncio.create_subprocess_exec") as launch:
             with patch.object(Path, "home", return_value=self.home):
                 (self.home / ".dsh").mkdir()
-                with patch.dict(os.environ, EAL_DSH_HOME=str(self.home / ".dsh")):
-                    with self.assertRaises(RuntimeError):
-                        await self.invoke("new")
+                with patch.dict(os.environ, EAL_DSH_HOME=str(self.home / ".dsh")), \
+                        self.assertRaises(RuntimeError):
+                    await self.invoke("new")
             for key in ("ENABLED", "PROVIDER", "MODEL", "HOME", "PATCH"):
                 with self.subTest(key=key), patch.dict(os.environ, {"EAL_DSH_" + key: "relative"
-                                    if key in ("PATCH", "HOME") else ""}):
-                    with self.assertRaises(RuntimeError):
-                        await self.invoke("new")
+                                    if key in ("PATCH", "HOME") else ""}), \
+                        self.assertRaises(RuntimeError):
+                    await self.invoke("new")
             with self.assertRaises(ValueError):
                 await run("test", "../another", None, None)
             launch.assert_not_called()
@@ -241,7 +240,7 @@ class UsageTests(unittest.TestCase):
         if kind == "assistant/message":
             extra["message"] = {"content": []}
         data = dict(turn=1, step=step, **extra)
-        self.client.event(dict(sessionId=owner, event=dict(seq=seq, type=kind, data=data)))
+        self.client.event({"sessionId": owner, "event": {"seq": seq, "type": kind, "data": data}})
 
     def check(self, prompt=None, output=None):
         kind, data = self.events[-1]
@@ -249,9 +248,52 @@ class UsageTests(unittest.TestCase):
         self.assertEqual((data["input_tokens"], data["output_tokens"], data["cost_usd"]),
                          (prompt, output, None))
 
+    def test_replayed_sequence_is_ignored_before_any_side_effect(self):
+        activity = []
+
+        def emit(*row):
+            self.events.append(row)
+
+        emit.activity = lambda **data: activity.append(data)
+        frames = [
+            (0, "step/start", {}),
+            (1, "llm/retry-started", {}),
+            (2, "tool/call", {"name": "skill", "callId": "s",
+                              "arguments": '{"name":"investing-market-data"}'}),
+            (3, "tool/result", {"message": {"toolCallId": "s"}}),
+            (4, "assistant/message", {"message": {"content": [{"type": "text", "text": "你好"}]},
+                                       "usage": {"inputTokens": 6, "outputTokens": 2, "totalTokens": 8}}),
+            (5, "turn/end", {"reason": {"kind": "completed"}}),
+        ]
+        for turn in (1, 2):
+            # A reused worker creates a fresh client for each prompt.
+            self.client = _Client(None, "active", emit, None)
+            self.event(0, "step/start", owner="foreign")
+            for _ in range(13):
+                for seq, kind, extra in frames:
+                    self.client.event({"sessionId": "active", "event": {
+                        "seq": seq, "type": kind, "data": dict(turn=turn, step=1, **extra)}})
+            self.assertTrue(self.client.completed)
+            self.assertEqual(self.events.count(("delta", "你好")), turn)
+            self.assertEqual(self.events.count(("tool", "已加载 · investing-market-data")), turn)
+            self.assertEqual(sum(row["model"] for row in activity), 2 * turn)
+            self.assertEqual(sum(row["tool"] for row in activity), turn)
+            self.assertEqual(len(self.client.attempts), 2)
+        # A frame without a usable sequence must not mask any other frame.
+        for seq in (None, None, True, 7, 6):
+            self.event(seq, "step/start")
+        self.assertEqual(sum(row["model"] for row in activity), 9)
+
+    def test_delayed_start_does_not_erase_confirmed_usage(self):
+        self.event(2, "assistant/message", usage={"inputTokens": 6, "outputTokens": 2, "totalTokens": 8})
+        self.event(1, "step/start")
+        self.event(3, "turn/end", reason={"kind": "completed"})
+        self.check(6, 2)
+        self.assertEqual(self.client.last_usage["attempts"][0]["status"], "done")
+
     def test_separate_cache_totals_and_unique_remainders(self):
-        self.event(1, "assistant/message", usage=dict(inputTokens=10, outputTokens=3,
-                                                      cacheReadTokens=4, cacheWriteTokens=2))
+        self.event(1, "assistant/message", usage={"inputTokens": 10, "outputTokens": 3,
+                                                  "cacheReadTokens": 4, "cacheWriteTokens": 2})
         first = self.events[-1][1]
         self.check(16, 3)
         self.assertEqual((first["uncached_input_tokens"], first["cache_read_tokens"], first["cache_write_tokens"]),
@@ -259,7 +301,7 @@ class UsageTests(unittest.TestCase):
         self.assertEqual((first["cache_hit_pct"], first["non_hit_input_tokens"]), (25, 12))
         self.assertFalse(first["cache_read_inferred"] or first["cache_write_inferred"])
         self.event(2, "assistant/message", step=2,
-                   usage=dict(inputTokens=1, cacheReadTokens=0, outputTokens=3, totalTokens=4))
+                   usage={"inputTokens": 1, "cacheReadTokens": 0, "outputTokens": 3, "totalTokens": 4})
         self.check(17, 6)
         total = self.events[-1][1]
         self.assertEqual((total["uncached_input_tokens"], total["cache_read_tokens"], total["cache_write_tokens"]),
@@ -270,11 +312,11 @@ class UsageTests(unittest.TestCase):
         self.assertEqual(total["attempts"][1]["cache_write_tokens"], 0)
 
     def test_mixed_omitted_cache_buckets_recover_before_aggregation(self):
-        self.event(1, "assistant/message", usage=dict(inputTokens=3, outputTokens=1,
-                                                      cacheWriteTokens=197, totalTokens=201))
-        self.event(2, "assistant/message", step=2, usage=dict(inputTokens=2, outputTokens=6,
-                                                              cacheReadTokens=180, totalTokens=198))
-        self.event(3, "assistant/message", step=3, usage=dict(inputTokens=8, outputTokens=3, totalTokens=11))
+        self.event(1, "assistant/message", usage={"inputTokens": 3, "outputTokens": 1,
+                                                  "cacheWriteTokens": 197, "totalTokens": 201})
+        self.event(2, "assistant/message", step=2, usage={"inputTokens": 2, "outputTokens": 6,
+                                                          "cacheReadTokens": 180, "totalTokens": 198})
+        self.event(3, "assistant/message", step=3, usage={"inputTokens": 8, "outputTokens": 3, "totalTokens": 11})
         row = self.events[-1][1]
         self.check(400, 10)
         self.assertEqual((row["cache_read_tokens"], row["cache_write_tokens"], row["uncached_input_tokens"]),
@@ -289,19 +331,19 @@ class UsageTests(unittest.TestCase):
         self.event(1, "step/start")
         self.check()
         stream = [
-            dict(type="chunk", chunk=dict(type="usage", usage=dict(inputTokens=0, outputTokens=1, totalTokens=1))),
-            dict(type="chunk", chunk=dict(type="usage", usage=dict(inputTokens=3, outputTokens=1, totalTokens=6))),
+            {"type": "chunk", "chunk": {"type": "usage", "usage": {"inputTokens": 0, "outputTokens": 1, "totalTokens": 1}}},
+            {"type": "chunk", "chunk": {"type": "usage", "usage": {"inputTokens": 3, "outputTokens": 1, "totalTokens": 6}}},
         ]
         self.event(2, "assistant/attempt", stream=stream)
         self.check(5, 1)
         self.event(3, "llm/retry-started")
-        self.event(4, "assistant/message", stream=stream, usage=dict(
-            inputTokens=2, cacheReadTokens=2, cacheWriteTokens=3, reasoningTokens=1,
-            outputTokens=2, cost=0, raw="private"))
+        self.event(4, "assistant/message", stream=stream, usage={
+            "inputTokens": 2, "cacheReadTokens": 2, "cacheWriteTokens": 3, "reasoningTokens": 1,
+            "outputTokens": 2, "cost": 0, "raw": "private"})
         self.check(12, 3)
         self.event(3, "llm/retry-started")
         self.event(2, "assistant/attempt", stream=stream)
-        self.event(13, "assistant/message", owner="foreign", usage=dict(inputTokens=9, outputTokens=3))
+        self.event(13, "assistant/message", owner="foreign", usage={"inputTokens": 9, "outputTokens": 3})
         self.check(12, 3)
         self.event(5, "step/start", step=2)
         self.check()
@@ -322,13 +364,13 @@ class UsageTests(unittest.TestCase):
     def test_no_partial_total_when_any_attempt_lacks_usage(self):
         self.event(1, "assistant/attempt", stream=1)
         self.event(2, "llm/retry-started")
-        self.event(3, "assistant/message", usage=dict(inputTokens=4, outputTokens=5, totalTokens=9))
+        self.event(3, "assistant/message", usage={"inputTokens": 4, "outputTokens": 5, "totalTokens": 9})
         self.event(4, "turn/end", reason={"kind": "completed"})
         self.check()
         self.assertEqual([r["input_tokens"] for r in self.events[-1][1]["attempts"]], [None, 4])
 
     def test_pending_attempt_clears_preceding_cache_subtotals(self):
-        self.event(1, "assistant/message", usage=dict(inputTokens=2, cacheReadTokens=4, outputTokens=1, totalTokens=7))
+        self.event(1, "assistant/message", usage={"inputTokens": 2, "cacheReadTokens": 4, "outputTokens": 1, "totalTokens": 7})
         self.event(2, "step/start", step=2)
         self.check()
         total = self.events[-1][1]
@@ -338,22 +380,22 @@ class UsageTests(unittest.TestCase):
 
     def test_interrupted_message_is_not_success_but_reported_usage_counts(self):
         self.event(1, "assistant/message", interrupted=True,
-                   usage=dict(inputTokens=2, cacheReadTokens=6, outputTokens=1, totalTokens=9))
+                   usage={"inputTokens": 2, "cacheReadTokens": 6, "outputTokens": 1, "totalTokens": 9})
         self.check(8, 1)
         self.assertEqual(self.events[-1][1]["attempts"][0]["status"], "failed")
 
     def test_inconsistent_or_unsupported_counts_are_unknown(self):
         for seq, sample in enumerate([
-                {}, "private", dict(inputTokens=2, outputTokens=2), dict(totalTokens=3),
-                dict(inputTokens=True, outputTokens=2, totalTokens=3),
-                dict(inputTokens=2, outputTokens=2, reasoningTokens=3, totalTokens=4),
-                dict(inputTokens=2, outputTokens=2, cacheReadTokens=2, totalTokens=4),
-                dict(inputTokens=2, outputTokens=2, cacheReadTokens=0, cacheWriteTokens=0, totalTokens=5),
-                dict(inputTokens=2, outputTokens=2, totalTokens=2**53),
-                dict(inputTokens=2, outputTokens=-1, totalTokens=1)]):
+                {}, "private", {"inputTokens": 2, "outputTokens": 2}, {"totalTokens": 3},
+                {"inputTokens": True, "outputTokens": 2, "totalTokens": 3},
+                {"inputTokens": 2, "outputTokens": 2, "reasoningTokens": 3, "totalTokens": 4},
+                {"inputTokens": 2, "outputTokens": 2, "cacheReadTokens": 2, "totalTokens": 4},
+                {"inputTokens": 2, "outputTokens": 2, "cacheReadTokens": 0, "cacheWriteTokens": 0, "totalTokens": 5},
+                {"inputTokens": 2, "outputTokens": 2, "totalTokens": 2**53},
+                {"inputTokens": 2, "outputTokens": -1, "totalTokens": 1}]):
             with self.subTest(sample=sample):
                 self.event(seq, "assistant/message", usage=sample)
                 self.check()
-        self.event(100, "assistant/message", usage=dict(inputTokens=0, outputTokens=0, totalTokens=0))
+        self.event(100, "assistant/message", usage={"inputTokens": 0, "outputTokens": 0, "totalTokens": 0})
         self.check(0, 0)
         self.assertIsNone(self.events[-1][1]["cache_hit_pct"])

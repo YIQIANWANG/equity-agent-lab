@@ -1,7 +1,7 @@
 """Compare independent funded accounts with a benchmark on the same sessions."""
 
 from datetime import date
-from decimal import Decimal, ROUND_HALF_UP, localcontext
+from decimal import ROUND_HALF_UP, Decimal, localcontext
 from statistics import stdev
 
 

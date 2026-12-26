@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
 """深度估值卡编排：事实包 → 门禁输入 → 三引擎 → 装配 → 渲染 → 归档。
 
 产物：
@@ -25,9 +24,9 @@ ENGINES = {
 }
 
 sys.path.insert(0, str(SKILL / "scripts"))
-import build_inputs  # noqa: E402
-import merge_card  # noqa: E402
-import precheck  # noqa: E402
+import build_inputs
+import merge_card
+import precheck
 
 
 def sha256(path):
@@ -35,7 +34,7 @@ def sha256(path):
 
 
 def run(cmd, cwd):
-    result = subprocess.run(cmd, cwd=str(cwd), capture_output=True, text=True, timeout=180)
+    result = subprocess.run(cmd, check=False, cwd=str(cwd), capture_output=True, text=True, timeout=180)
     if result.returncode:
         raise RuntimeError(f"命令失败：{' '.join(map(str, cmd))}\n{result.stderr[-800:]}")
     return result.stdout

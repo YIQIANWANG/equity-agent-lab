@@ -2,6 +2,7 @@
 
 from .. import market
 from ..backtest.data import fingerprint, prepare_history
+from ..market import DataError
 from ..market.trading import trading_days
 from .performance import _positive
 
@@ -15,7 +16,7 @@ def _check_daily(series):
 
 def _window(rows, first, last):
     if not isinstance(rows, list):
-        raise ValueError("缺少日线列表")
+        raise DataError("缺少日线列表")
     if any(not isinstance(r, dict) or not isinstance(r.get("date"), str) for r in rows):
         raise ValueError("日线记录缺少日期")
     return [r for r in rows if first <= r["date"] <= last]

@@ -3,9 +3,9 @@ import argparse
 import fcntl
 import hashlib
 import os
-from pathlib import Path
 import shutil
 import stat
+from pathlib import Path
 from tempfile import TemporaryDirectory
 
 

@@ -10,14 +10,13 @@ from equity_agent_lab.backtest.data import fingerprint
 from equity_agent_lab.providers import read_json
 from equity_agent_lab.research import lab, validate
 
-
 ROOT = Path(__file__).resolve().parents[1]
 A, B, C = "600036.SH", "000001.SZ", "600519.SH"
 AS_OF, TRAIN, END = "2025-01-09", "2025-01-17", "2025-01-24"
 
 
 def candidate(name):
-    spec = read_json(ROOT / f"strategies/{name}.json", float)
+    spec = read_json(ROOT / f"examples/strategies/{name}.json", float)
     return dict(spec, id=fingerprint(["strategy", spec["name"], spec["version"]]))
 
 
@@ -31,8 +30,8 @@ class ExperimentLab(unittest.TestCase):
         self.histories = self.data["histories"]
         self.strategies = [candidate("one-down"), candidate("three-down")]
         self.plan = read_json(ROOT / "examples/screen.json", float)
-        self.config = dict(source="sample", strategies=self.strategies, plan=self.plan,
-                           benchmark="000300.SH", train_end=TRAIN, end=END, extra_bps=10)
+        self.config = {"source": "sample", "strategies": self.strategies, "plan": self.plan,
+                       "benchmark": "000300.SH", "train_end": TRAIN, "end": END, "extra_bps": 10}
 
     def preview(self, **changes):
         return lab.preflight(dict(self.config, **changes), data=self.data)
@@ -78,19 +77,19 @@ class ExperimentLab(unittest.TestCase):
     def test_invalid_window_granularity_provenance_and_costs_stop_preflight(self):
         with self.assertRaises(ValueError):
             lab.preflight(self.config)  # A missing sample never becomes a live request.
-        for fields in [dict(train_end=AS_OF), dict(train_end=END), dict(train_end="2025-01-18"),
-                       dict(end="2025-01-25"), dict(benchmark="000905.SH")]:
+        for fields in [{"train_end": AS_OF}, {"train_end": END}, {"train_end": "2025-01-18"},
+                       {"end": "2025-01-25"}, {"benchmark": "000905.SH"}]:
             with self.subTest(fields=fields), self.assertRaises(ValueError):
                 self.preview(**fields)
-        for row, changes in [(self.plan["universe"], dict(known_on=TRAIN)),
-                             (self.histories[A], dict(adjustment="qfq")),
-                             (self.histories[A], dict(interval="week")),
-                             (self.histories[C], dict(source="tencent")),
-                             (self.index, dict(frequency="1m")),
-                             (self.index, dict(source="csindex")),
-                             (self.index, dict(data=self.index["data"][1:])),
-                             (self.histories[A]["data"][2], dict(date=AS_OF + " 09:32")),
-                             (self.strategies[0], dict(position_pct=0.05))]:
+        for row, changes in [(self.plan["universe"], {"known_on": TRAIN}),
+                             (self.histories[A], {"adjustment": "qfq"}),
+                             (self.histories[A], {"interval": "week"}),
+                             (self.histories[C], {"source": "tencent"}),
+                             (self.index, {"frequency": "1m"}),
+                             (self.index, {"source": "csindex"}),
+                             (self.index, {"data": self.index["data"][1:]}),
+                             (self.histories[A]["data"][2], {"date": AS_OF + " 09:32"}),
+                             (self.strategies[0], {"position_pct": 0.05})]:
             with self.subTest(changes=list(changes)), patch.dict(row, changes), self.assertRaises(ValueError):
                 self.preview()
         for strategy in self.strategies:
@@ -116,7 +115,7 @@ class ExperimentLab(unittest.TestCase):
             for code in self.histories
         }
         self.assertEqual(self.preview()["selected"], [A, B])
-        for changed in [dict(update_date=TRAIN), dict(notice_date=AS_OF), dict(source="eastmoney")]:
+        for changed in [{"update_date": TRAIN}, {"notice_date": AS_OF}, {"source": "eastmoney"}]:
             with self.subTest(changed=changed), patch.dict(reports[C], changed), self.assertRaises(ValueError):
                 self.preview()
 
@@ -128,9 +127,9 @@ class ExperimentLab(unittest.TestCase):
     def test_drift_detects_revised_excluded_member_anchor_calendar_and_parameters(self):
         preview = self.preview()
         # An excluded stock remains evidence even when the shortlist is unchanged.
-        for row, changes in [(self.histories[C]["data"][2], dict(volume_lots=1001)),
-                             (self.index["data"][0], dict(close=101)),
-                             (self.data, dict(sessions=[d for d in self.data["sessions"] if d != "2025-01-15"]))]:
+        for row, changes in [(self.histories[C]["data"][2], {"volume_lots": 1001}),
+                             (self.index["data"][0], {"close": 101}),
+                             (self.data, {"sessions": [d for d in self.data["sessions"] if d != "2025-01-15"]})]:
             with self.subTest(changes=list(changes)), patch.dict(row, changes):
                 self.assertEqual(self.preview()["selected"], preview["selected"])
                 with self.assertRaises(lab.DriftError):

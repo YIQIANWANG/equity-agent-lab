@@ -1,9 +1,11 @@
 """Shanghai time and regular A-share auction sessions, using the SZSE calendar."""
 
+from __future__ import annotations
+
 from calendar import monthrange
 from datetime import date, datetime, time, timedelta
 
-from .common import DataError, SHANGHAI, fetch_json
+from .common import SHANGHAI, DataError, fetch_json
 
 
 def _month(first: date) -> set[date]:
@@ -46,7 +48,7 @@ def trading_days(start: date, end: date) -> set[date]:
     return result
 
 
-def session(now: datetime = None) -> tuple[str, datetime, datetime]:
+def session(now: datetime | None = None) -> tuple[str, datetime, datetime]:
     """Return session, reference and check time, accounting for calendar request latency."""
     if now is not None:
         if now.utcoffset() is None:

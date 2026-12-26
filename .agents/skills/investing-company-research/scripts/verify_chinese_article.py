@@ -40,7 +40,8 @@ def main() -> int:
     ap.add_argument("--markers", default="## 本篇要点回顾,## 下期预告,不构成任何投资建议")
     args = ap.parse_args()
 
-    text = open(args.file, encoding="utf-8").read()
+    with open(args.file, encoding="utf-8") as article:
+        text = article.read()
     c = counts(text)
     for k, v in c.items():
         print(f"{k}: {v}")
@@ -70,7 +71,7 @@ def main() -> int:
         fail = fail or bool(missing)
 
     # 章节结构：压缩改稿后确认标题没有被误删
-    headers = re.findall(r"^##\s+\S+", text, re.M)
+    headers = re.findall(r"^##\s+\S+", text, re.MULTILINE)
     print(f"章节标题数: {len(headers)}")
     if args.markers and "##" in args.markers:
         for h in [x.strip() for x in args.markers.split(",") if x.startswith("##")]:

@@ -11,7 +11,6 @@ from .sources import structured
 from .store import Conflict
 from .theses import Input
 
-
 _ROLES = {
     "bull": ("多头", "核实看多的最强理由及必须满足的前提。"),
     "bear": ("空头", "寻找反证、替代解释和最可能破坏判断的因素。"),
@@ -84,8 +83,8 @@ def erase_steps(tx, key):
 
 async def review(chat, report, symbol, start, *, key, model_id, progress):
     """The caller serializes each analysis key and authorizes each explicit retry."""
-    material = dict(title=report["title"], excerpt=report["excerpt"], symbol=symbol, start=start,
-                    source=report["source"], evidence_date=report["evidence_date"])
+    material = {"title": report["title"], "excerpt": report["excerpt"], "symbol": symbol, "start": start,
+                "source": report["source"], "evidence_date": report["evidence_date"]}
     reports.check_research_text(material["title"], material["excerpt"], material["source"])
     binding = fingerprint([model_id, report["id"], report["digest"], material])
     completed = {}
@@ -104,7 +103,7 @@ async def review(chat, report, symbol, start, *, key, model_id, progress):
                 data = _parse(role, answer, material)
             except ValueError:
                 raise ValueError(f"{name}评审未完成，请核对证据、判定条件和用量后再重试") from None
-            chat.store.put("opinion_steps", step, dict(data=data, digest=fingerprint([step, binding, data])))
+            chat.store.put("opinion_steps", step, {"data": data, "digest": fingerprint([step, binding, data])})
         completed[name] = data["opinion"] + "　原文「" + data["quote"] + "」"
         progress(dict(completed))
     return dict(opinions=completed, **{k: data[k] for k in ("hypothesis", "support", "opposition",

@@ -3,14 +3,14 @@
 import re
 
 from ..backtest.data import fingerprint
-from ..market import _day
+from ..market import DataError, _day
 from ..research.plan import parse_plan
 
 
 def _exclusions(rows, plan, factors):
     reasons = {}
     if not isinstance(rows, list):
-        raise ValueError("缺少落选记录")
+        raise DataError("缺少落选记录")
     for row in rows:
         code, reason = row["symbol"], row["reason"]
         if not isinstance(code, str) or code in reasons:
@@ -92,7 +92,7 @@ def _read(selection):
     reasons = _exclusions(excluded, plan, factors)
     ranking = selection["ranking"]
     if not isinstance(ranking, list):
-        raise ValueError("缺少完整排名")
+        raise DataError("缺少完整排名")
     ranked = []
     for i, row in enumerate(ranking, 1):
         if type(row["rank"]) is not int or row["rank"] != i or row["symbol"] not in members:
@@ -124,7 +124,7 @@ def _read(selection):
 def read_selection(result: dict) -> dict:
     """Accept live or saved M3 results. Never use training or holdout results."""
     if not isinstance(result, dict):
-        raise ValueError("选股输入必须为 JSON 对象")
+        raise DataError("选股输入必须为 JSON 对象")
     selection = result.get("selection") if result.get("method") == "holdout-v1" else result
     try:
         return _read(selection)

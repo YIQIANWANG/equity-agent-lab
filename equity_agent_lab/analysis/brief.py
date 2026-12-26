@@ -3,7 +3,7 @@
 from datetime import timedelta
 from decimal import Decimal
 
-from ..market import _day, parse_symbol
+from ..market import DataError, _day, parse_symbol
 from ..market.disclosures import _METRICS
 
 
@@ -28,7 +28,7 @@ def _source(record, cutoff, earliest=None):
 
 def _groups(items, cutoff, selected):
     if not isinstance(items, list):
-        raise ValueError("industries 应为行业组列表")
+        raise DataError("industries 应为行业组列表")
     groups = {}
     for item in items:
         _fields(item, {"name", "scope", "company_type", "members", "source"})
@@ -49,7 +49,7 @@ def _groups(items, cutoff, selected):
 
 def _checks(rows, symbols, periods, cutoff):
     if not isinstance(rows, list):
-        raise ValueError("checks 应为数值复核列表")
+        raise DataError("checks 应为数值复核列表")
     checks = {}
     for row in rows:
         _fields(row, {"symbol", "period", "metric", "value", "unit", "source"})

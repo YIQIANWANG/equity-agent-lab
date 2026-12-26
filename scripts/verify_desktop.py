@@ -1,12 +1,13 @@
 """Select every packaged Desktop preset on a disposable, network-denied DSH host."""
-import json
-from pathlib import Path
-import shutil
 import asyncio
+import json
+import shutil
 import sys
 import tempfile
+from pathlib import Path
 
-from verify_dsh import ROOT, PATH, SANDBOX, ADAPTER
+from verify_dsh import ADAPTER, PATH, ROOT, SANDBOX
+
 from equity_agent_lab.workbench import agents, desktop_bundle
 
 
@@ -36,19 +37,19 @@ async def check(directory, binary):
                 {"insert":[{"id":"fixture", "name":plugin.as_uri(), "inject":["llm"]}]}]
         overlay.write_text(json.dumps(rows))
         frames = [
-            ("initialize", dict(cwd=str(directory), provider="eal-offline-fixture",model="research")),
-            ("session/prompt", dict(sessionId=key,contentBlocks=[{"type":"text","text":"核对角色"}])),
-            ("session/wait", dict(sessionId=key)), ("shutdown", {})]
+            ("initialize", {"cwd": str(directory), "provider": "eal-offline-fixture","model": "research"}),
+            ("session/prompt", {"sessionId": key,"contentBlocks": [{"type":"text","text":"核对角色"}]}),
+            ("session/wait", {"sessionId": key}), ("shutdown", {})]
         proc = await asyncio.create_subprocess_exec(
             *SANDBOX, binary, "--profile", "sdk-preset", "--patch", str(bundle), "--patch", str(overlay),
-            env=dict(PATH=PATH, HOME=str(home), DSH_HOME=str(home), DSH_PRIMARY_RUNTIME="", TMPDIR=str(directory)),
+            env={"PATH": PATH, "HOME": str(home), "DSH_HOME": str(home), "DSH_PRIMARY_RUNTIME": "", "TMPDIR": str(directory)},
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
             cwd=directory, limit=8*1024*1024)
         loaded = completed = False
         log = asyncio.create_task(proc.stderr.read())
         try:
             for i,(method,params) in enumerate(frames,1):
-                rpc = dict(jsonrpc="2.0",id=i,method=method,params=params)
+                rpc = {"jsonrpc": "2.0","id": i,"method": method,"params": params}
                 proc.stdin.write((json.dumps(rpc)+"\n").encode())
                 await proc.stdin.drain()
                 while True:

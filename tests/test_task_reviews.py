@@ -10,10 +10,10 @@ from uuid import uuid4
 from lab_case import ServiceCase
 from review_fixture import review_reply
 from test_drafts import ANSWER, FACT
+from test_facts import report
 
 from equity_agent_lab.backtest.data import fingerprint
 from equity_agent_lab.workbench import facts, models, review_evidence
-from test_facts import report
 
 
 class TaskReviews(ServiceCase):
@@ -28,16 +28,16 @@ class TaskReviews(ServiceCase):
             self.chat.catalog._register(models.FileModel(provider="fixture", model=name), "file")
         self.model, self.other = list(self.chat.catalog.routes)[-2:]
         self.chat.catalog.defaults["equity-research"] = self.model
-        self.key = self.post("/api/sessions", dict(title="合成归档", model_id=self.model))["id"]
+        self.key = self.post("/api/sessions", {"title": "合成归档", "model_id": self.model})["id"]
         self.path = "/api/sessions/" + self.key
-        self.post(self.path + "/turns", dict(request_id="request", message="分析合成公司600001"))
+        self.post(self.path + "/turns", {"request_id": "request", "message": "分析合成公司600001"})
         self.api.get(self.path + "/events").raise_for_status()
         self.task = self.api.get(self.path + "/task").json()["task"]
-        self.query = dict(task_id=self.task["id"], epoch=1, model_id=self.model)
+        self.query = {"task_id": self.task["id"], "epoch": 1, "model_id": self.model}
 
     async def respond(self, message, resume, emit, approve):
         if not message.startswith("投研评审："):
-            emit("evidence", dict(symbol="600001.SH", rows=[dict(state="ok")], facts=self.facts))
+            emit("evidence", {"symbol": "600001.SH", "rows": [{"state": "ok"}], "facts": self.facts})
             emit("delta", ANSWER)
             return
         role = message.splitlines()[0].split("：")[1]
@@ -53,8 +53,8 @@ class TaskReviews(ServiceCase):
         return reply.json()
 
     def archive(self, *, evidence=True):
-        body = dict(task_id=self.task["id"], digest=self.task["draft"]["digest"], epoch=1,
-                    selected=["report", "thesis"], edits={"support": FACT["text"]} if evidence else {})
+        body = {"task_id": self.task["id"], "digest": self.task["draft"]["digest"], "epoch": 1,
+                "selected": ["report", "thesis"], "edits": {"support": FACT["text"]} if evidence else {}}
         approval = self.post(self.path + "/archive/preview", body)["approval"]
         saved = self.post(self.path + "/archive/confirm", dict(body, approval=approval, authorized=True))
         return saved["saved"]["thesis"]
@@ -68,7 +68,7 @@ class TaskReviews(ServiceCase):
 
     def delete_thesis(self, key):
         self.post(f"/api/research/thesis/{key}/delete",
-                  dict(confirmed=True, updated=self.store.get("theses", key)["updated"]))
+                  {"confirmed": True, "updated": self.store.get("theses", key)["updated"]})
 
     def test_deleted_thesis_blocks_new_preview_and_pending_launch(self):
         thesis = self.archive()
@@ -105,16 +105,16 @@ class TaskReviews(ServiceCase):
         sample = report()
         sample["sections"]["history"]["input_sha256"] = "600002" + "0" * 58
         self.facts = facts.project(sample)
-        self.post(self.path + "/turns", dict(request_id="second", message="分析合成公司600001"))
+        self.post(self.path + "/turns", {"request_id": "second", "message": "分析合成公司600001"})
         self.api.get(self.path + "/events").raise_for_status()
         task = self.api.get(self.path + "/task").json()["task"]
         self.query["task_id"] = task["id"]
         sides = {"quote": "context", "history": "context", "financials": "support", "valuation": "opposition"}
-        selected = [dict(index=i, side=sides[f["kind"]]) for i, f in enumerate(task["draft"]["facts"])
+        selected = [{"index": i, "side": sides[f["kind"]]} for i, f in enumerate(task["draft"]["facts"])
                     if f["kind"] in sides]
         self.assertEqual(len(selected), 4)
-        selection = dict(task_id=task["id"], digest=task["draft"]["digest"], epoch=1,
-                         selected=["report", "thesis"], evidence=selected, edits={"support": "待核假设"})
+        selection = {"task_id": task["id"], "digest": task["draft"]["digest"], "epoch": 1,
+                     "selected": ["report", "thesis"], "evidence": selected, "edits": {"support": "待核假设"}}
         preview = self.post(self.path + "/archive/preview", selection)
         self.assertEqual(sum("背景证据 · " in line for line in preview["summary"]), 2)
         self.assertIn("支持待核观点 · 待核假设", preview["summary"])
@@ -170,7 +170,7 @@ class TaskReviews(ServiceCase):
         archived = self.api.get(self.path + "/materials").json()[0]["archive"]
         self.assertEqual(archived["review_id"], key)
         confirmed = self.post("/api/reviews/" + key + "/confirm",
-                              dict(digest=item["digest"], decision="defer", note="等待补证", authorized=True))
+                              {"digest": item["digest"], "decision": "defer", "note": "等待补证", "authorized": True})
         self.assertEqual(confirmed["status"], "confirmed")
         self.assertEqual(confirmed["result"], item["result"])
         self.assertEqual(self.start(body)["id"], key)
@@ -195,7 +195,7 @@ class TaskReviews(ServiceCase):
         self.start(dict(body, material=plan["material"]), 422)
         self.start(dict(body, approval="0" * 64), 409)
         self.start(dict(body, model_id=self.other), 409)
-        other = self.post("/api/sessions", dict(title="另一会话"))["id"]
+        other = self.post("/api/sessions", {"title": "另一会话"})["id"]
         self.post("/api/sessions/" + other + "/review/start", body, (400, 409))
         self.chat.transfer(self.key, "desktop", 1)
         self.start(body, 409)

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
 import type { AgentCatalog, TokenUsage, Usage } from './api'
+import './task.css'
 import './usage.css'
 
 const states = { done: '完成', failed: '失败', unknown: '未知', error: '失败', cancelled: '已取消' }

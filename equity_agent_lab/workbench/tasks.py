@@ -1,7 +1,9 @@
 """Server-side task planning and durable progress. No chat text in task records."""
+from __future__ import annotations
+
 import hashlib
 import re
-from typing import Annotated, Optional
+from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -12,7 +14,7 @@ from .drafts import INSTRUCTIONS, resolve_codes
 class Preview(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     message: str = Field(min_length=1, max_length=16000)
-    preferred_agent: Optional[str] = Field(default=None, min_length=1, max_length=48)
+    preferred_agent: str | None = Field(default=None, min_length=1, max_length=48)
 
 
 Key = Annotated[str, Field(pattern=r"^[a-zA-Z0-9_-]{1,80}$")]
@@ -28,31 +30,50 @@ PLANS = {
 }
 
 
+def _quote_request(message):
+    no_analysis = r"(?:请)?(?:不要|不用|无需|不必|别|勿)(?:做)?(?:任何)?(?:分析|解读|展开)"
+    request = re.sub(r"^" + no_analysis + r"[，,。 ]*", "", message)
+    return re.sub(r"[，,。 ]*" + no_analysis + r"[。！ ]*$", "", request)
+
+
+def _quote_subject(message, name=""):
+    # All text other than the exact name must be just the request wording.
+    # A short name cannot match a prefix or suffix of a different stock.
+    request = _quote_request(message).casefold()
+    if name:
+        before, found, after = request.partition(name.casefold())
+        if not found:
+            return False
+        request = before + " " + after
+    return not re.sub(
+        r"请问|请|帮我|帮忙|那|只|查询|查|看|再|一下|它|该股|这只股票|这只股|这家公司|该公司|的|今天|"
+        r"现在|当前|实时|最新价|最新|今日|股票|报价|行情|快照|现价|股价|多少钱|多少|是|为|呢|吗|[？?。！、\s]",
+        "", request)
+
+
 def _snapshot(message):
     # Only a standalone quote request may bypass semantic routing and restrict MCP.
     # In particular, “这只股票” is not a restriction and a historical quote needs bars.
-    no_analysis = r"(?:请)?(?:不要|不用|无需|不必|别|勿)(?:做)?(?:任何)?(?:分析|解读|展开)"
-    request = re.sub(r"^" + no_analysis + r"[，,。 ]*", "", message)
-    request = re.sub(r"[，,。 ]*" + no_analysis + r"[。！ ]*$", "", request)
+    request = _quote_request(message)
     if not re.search(r"(?:报价|行情|快照|现价|最新价|股价|多少钱)\s*"
-                     r"(?:(?:是|为)?多少(?:钱)?|[沪深]?(?:sh|sz)?\d{6}(?:\.(?:sh|sz))?)?[?？。！ ]*$",
-                     request, re.I):
+                     r"(?:(?:是|为)?多少(?:钱)?|[沪深]?(?:sh|sz)?\d{6}(?:\.(?:sh|sz))?)?[呢吗]?[?？。！ ]*$",
+                     request, re.IGNORECASE):
         return False
-    if (re.search(r"历史|过去|最近|去年|昨日|昨天|上周|上月|上个|未来|预测|走势|趋势|日线|分钟|近.{0,4}[天周月年]|复权"
-                  r"|前天|前日|前一|上一|此前|当时|之前|明天|明日|[日天周月年]前|[年月周][初末底]|小时[前后]"
-                  r"|\d{1,2}[:：./-]\d{1,2}|(?:19|20)\d{6}"
-                  r"|[0-9零一二三四五六七八九十几两]\s*(?:[年月点]|日(?!内)|个?交易日)"
-                  r"|不要?只|不仅|除了|别只|和|以及|同时|再|对比|比较|分析|研究|解释|原因|为什么"
-                  r"|公告|新闻|基本面|技术面|回测|预览|策略|提醒|跟踪|监控|定时|[,，、；;\n]", request)
-            or dispatch.specialist_request(request)):
-        return False
-    return True
+    historical_or_compound = re.search(
+        r"历史|过去|最近|去年|昨日|昨天|上周|上月|上个|未来|预测|走势|趋势|日线|分钟|近.{0,4}[天周月年]|复权"
+        r"|前天|前日|前一|上一|此前|当时|之前|明天|明日|[日天周月年]前|[年月周][初末底]|小时[前后]"
+        r"|\d{1,2}[:：./-]\d{1,2}|(?:19|20)\d{6}"
+        r"|[0-9零一二三四五六七八九十几两]\s*(?:[年月点]|日(?!内)|个?交易日)"
+        r"|不要?只|不仅|除了|别只|和|以及|同时|再|对比|比较|分析|研究|解释|原因|为什么"
+        r"|公告|新闻|基本面|技术面|回测|预览|策略|提醒|跟踪|监控|定时|[,，、；;\n]", request,
+    )
+    return not (historical_or_compound or dispatch.specialist_request(request))
 
 
 def plan(message):
     if dispatch.text_only(message):
-        return dict(kind="question", label="只读问答", scope=["不调用工具"], steps=PLANS["question"][2],
-                    model_limit=12, tool_limit=0)
+        return {"kind": "question", "label": "只读问答", "scope": ["不调用工具"], "steps": PLANS["question"][2],
+                "model_limit": 12, "tool_limit": 0}
     if _snapshot(message):
         kind = "quote"
     elif dispatch.material_summary(message):
@@ -72,7 +93,7 @@ def plan(message):
     else:
         kind = "question"
     label, scope, steps = PLANS[kind]
-    return dict(kind=kind, label=label, scope=scope, steps=steps, model_limit=12, tool_limit=24)
+    return {"kind": kind, "label": label, "scope": scope, "steps": steps, "model_limit": 12, "tool_limit": 24}
 
 
 def task_id(token):
@@ -87,8 +108,26 @@ class Task:
         self.data = dict(plan(message), id=task_id(token), status="running", progress=[], step=1,
                          model_calls=0, tool_calls=0, symbol=next(iter(codes or []), None),
                          ambiguous=codes is None)
+        if self.data["kind"] == "quote" and codes == set() and _quote_subject(message):
+            # A follow-up may refer to the last completed turn, never a different named stock.
+            previous = (store.latest_turn(token.partition("/")[0]) or {}).get("task") or {}
+            if (previous.get("status") == "done" and not previous.get("ambiguous")
+                    and previous.get("step") == len(previous.get("steps", []))):
+                self.data["symbol"] = previous.get("symbol")
         self.evidence = False
-        self.record = store.put("turns", token, dict(digest=digest, task=self.data))
+        self.record = store.put("turns", token, {"digest": digest, "task": self.data})
+
+    def observe(self, message, receipt):
+        if not any(r.get("state") in ("ok", "partial") for r in receipt["rows"]):
+            return
+        if self.data["kind"] == "quote":
+            # Only a scope-checked, dated snapshot can bind a stock by name.
+            if "quote_names" not in receipt or self.data["ambiguous"]:
+                return
+            if not self.data["symbol"] and not any(
+                    _quote_subject(message, name) for name in receipt["quote_names"]):
+                return
+        self.update(symbol=receipt["symbol"])
 
     def update(self, *, status=None, tool=False, model=False, symbol=None):
         data = self.data
@@ -97,12 +136,13 @@ class Task:
             if data[key+"_calls"] >= data[key+"_limit"]:
                 raise ValueError("本轮任务已达到预算上限")
             data[key+"_calls"] += 1
-        if symbol and re.fullmatch(r"\d{6}\.(SH|SZ)", symbol) and not data["symbol"] and not data["ambiguous"]:
-            data["symbol"] = symbol
+        if symbol and not data["ambiguous"] and re.fullmatch(r"\d{6}\.(SH|SZ)", symbol):
+            if not data["symbol"]:
+                data["symbol"] = symbol
+            if symbol == data["symbol"]:
+                self.evidence = True
         if status:
             data["status"] = status
-        if symbol:
-            self.evidence = True
         if status == "done" and (self.evidence or data["kind"] == "question"):
             data["step"] = len(data["steps"])
         elif model or tool or symbol:

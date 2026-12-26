@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
 """深度估值卡：门禁 / 装配 / 渲染器校验 的回归测试。"""
 import copy
 import pathlib
@@ -9,11 +8,11 @@ import unittest
 SKILL = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SKILL / "scripts"))
 
-import build_inputs  # noqa: E402
-import deep_card  # noqa: E402
-import merge_card  # noqa: E402
-
+import build_inputs
+import deep_card
+import merge_card
 from test_valuation_policy import modern_facts
+
 FACTS = modern_facts()
 
 

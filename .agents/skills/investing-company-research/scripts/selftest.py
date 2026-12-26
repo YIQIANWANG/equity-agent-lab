@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
 """investing-company-research 自检（纯离线，约 1 秒）
 
 验证：
@@ -57,14 +56,14 @@ print()
 print("[2] financial_rigor.py")
 fr = BASE / "scripts" / "financial_rigor.py"
 r = subprocess.run([sys.executable, str(fr), "calc", "--expr", "0.1 + 0.2"],
-                   capture_output=True, text=True, timeout=30)
+                   check=False, capture_output=True, text=True, timeout=30)
 out = r.stdout + r.stderr
 check("Decimal 精确计算", r.returncode == 0 and "0.30" in out, "0.1+0.2 → 0.30")
 
 r = subprocess.run([sys.executable, str(fr), "verify-market-cap",
                     "--price", "480", "--shares", "91.5",
                     "--reported", "43920", "--currency", "HKD"],
-                   capture_output=True, text=True, timeout=30)
+                   check=False, capture_output=True, text=True, timeout=30)
 check("市值验算", r.returncode == 0 and "验证通过" in (r.stdout + r.stderr))
 
 # ── 3. report_audit ───────────────────────────
@@ -72,7 +71,7 @@ print()
 print("[3] report_audit.py")
 ra = BASE / "scripts" / "report_audit.py"
 r = subprocess.run([sys.executable, str(ra), "--help"],
-                   capture_output=True, text=True, timeout=30)
+                   check=False, capture_output=True, text=True, timeout=30)
 check("--help 可用", r.returncode == 0)
 check("extract / verdict 子命令", "extract" in r.stdout and "verdict" in r.stdout)
 

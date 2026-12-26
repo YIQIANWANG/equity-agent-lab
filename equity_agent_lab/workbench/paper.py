@@ -1,6 +1,6 @@
 """Forward-only paper accounts. A settlement replay never places a live order."""
 from datetime import date, datetime, time, timedelta
-from decimal import Decimal, ROUND_HALF_UP, localcontext
+from decimal import ROUND_HALF_UP, Decimal, localcontext
 
 from .. import market
 from ..backtest import _simulate, parse_strategy
@@ -9,7 +9,6 @@ from ..backtest.data import fingerprint, prepare_history
 from ..strategy_inputs import online_history
 from .store import Conflict
 from .strategies import strategy
-
 
 _CLOSE = time(15, 30)
 

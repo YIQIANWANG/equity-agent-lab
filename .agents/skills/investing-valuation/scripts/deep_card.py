@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
 """深度估值卡渲染器（卡面结构 v0.21 定稿）。
 
 只负责排版与版面审计，不计算任何金融数据：
@@ -106,15 +105,19 @@ SHAPE = {"hurdle": "tri", "epv": "circ", "dcf": "hollow", "price": "vline", "pri
 RISK_CLASS = {"低": "low", "中": "mid", "高": "high"}
 
 
+class CardSchemaError(ValueError):
+    """The submitted JSON contains a field of the wrong kind for this card."""
+
+
 def esc(value):
     if isinstance(value, (dict, list)):
-        raise ValueError("escape 只接受标量")
+        raise CardSchemaError("escape 只接受标量")
     return html.escape(str(value), quote=True)
 
 
 def validate(d):
     if not isinstance(d, dict):
-        raise ValueError("卡片输入必须是 JSON 对象")
+        raise CardSchemaError("卡片输入必须是 JSON 对象")
     for key in ("company", "code", "price", "currency", "asof", "market_cap", "amount_unit", "shares"):
         if not isinstance(d.get(key), str) or not d[key].strip():
             raise ValueError(f"缺少或无效字段: {key}")
@@ -135,7 +138,7 @@ def validate(d):
                 raise ValueError("模型卡行必须是 [标签, 数值]")
     quality = d.get("quality")
     if not isinstance(quality, dict):
-        raise ValueError("缺少 quality")
+        raise CardSchemaError("缺少 quality")
     cred = quality.get("credibility", {})
     axes = cred.get("axes")
     if not isinstance(axes, list) or len(axes) != 5:
@@ -151,7 +154,7 @@ def validate(d):
         raise ValueError("价值陷阱必须为 5 项")
     for item in items:
         if not isinstance(item.get("name"), str) or not isinstance(item.get("hit"), bool):
-            raise ValueError("陷阱项需要 name 与布尔 hit")
+            raise CardSchemaError("陷阱项需要 name 与布尔 hit")
     axis = d.get("price_axis", {})
     rows = axis.get("rows")
     if rows is not None:
@@ -479,8 +482,8 @@ def screenshot(data, out_path, scale=2, chrome=None):
         def measure(height):
             result = subprocess.run(common + [f"--window-size=750,{height}", "--virtual-time-budget=1500",
                                               "--dump-dom", page.as_uri()],
-                                    capture_output=True, text=True, timeout=60)
-            match = re.search(r'<pre id="card-audit"[^>]*>(.*?)</pre>', result.stdout, re.S)
+                                    check=False, capture_output=True, text=True, timeout=60)
+            match = re.search(r'<pre id="card-audit"[^>]*>(.*?)</pre>', result.stdout, re.DOTALL)
             if result.returncode or not match:
                 raise ValueError("无法测量卡片版面: " + result.stderr[-500:])
             return json.loads(html.unescape(match.group(1)))
@@ -509,7 +512,7 @@ def screenshot(data, out_path, scale=2, chrome=None):
         png = folder / "fresh.png"
         result = subprocess.run(common + [f"--window-size=750,{height}", "--virtual-time-budget=1500",
                                           f"--screenshot={png}", page.as_uri()],
-                                capture_output=True, text=True, timeout=60)
+                                check=False, capture_output=True, text=True, timeout=60)
         if result.returncode or not png.is_file():
             raise ValueError("截图失败: " + result.stderr[-500:])
         raw = png.read_bytes()

@@ -23,11 +23,11 @@ def initial(symbols, cash):
     capital = _number(cash, "本金", price=True)
     if capital > 10 ** 12:
         raise ValueError("本金超出支持范围")
-    positions = {name: dict(shares=0, bought_on=None, value=0, fast=None, slow=None,
-                            count=0, pending=None, signal_time=None) for name in names}
-    return dict(initial_cash=float(capital), cash=float(capital), equity=float(capital),
-                last_time=None, positions=positions, fees=0, fills=0, peak=float(capital),
-                max_drawdown_pct=0, strategy_digest=None)
+    positions = {name: {"shares": 0, "bought_on": None, "value": 0, "fast": None, "slow": None,
+                        "count": 0, "pending": None, "signal_time": None} for name in names}
+    return {"initial_cash": float(capital), "cash": float(capital), "equity": float(capital),
+            "last_time": None, "positions": positions, "fees": 0, "fills": 0, "peak": float(capital),
+            "max_drawdown_pct": 0, "strategy_digest": None}
 
 
 def _rules(spec):
@@ -110,7 +110,7 @@ def _bar(row, stamp, previous_close):
             or (upper and high > upper) or (lower and low < lower)):
         raise ValueError("分钟价格范围或涨跌停价异常")
     check_zero_volume(row, previous_close)
-    return dict(opening=opening, upper=upper, lower=lower, close=close, active=bool(volume))
+    return {"opening": opening, "upper": upper, "lower": lower, "close": close, "active": bool(volume)}
 
 
 def _match(state, bars, stamp, rules, orders):
@@ -122,8 +122,8 @@ def _match(state, bars, stamp, rules, orders):
             p, bar = positions[symbol], bars[symbol]
             if p["pending"] != side:
                 continue
-            order = dict(time=stamp.isoformat(), symbol=symbol, side=side, signal_time=p["signal_time"],
-                         status="deferred", reason="suspended", shares=0, price=None, fees=0)
+            order = {"time": stamp.isoformat(), "symbol": symbol, "side": side, "signal_time": p["signal_time"],
+                     "status": "deferred", "reason": "suspended", "shares": 0, "price": None, "fees": 0}
             orders.append(order)
             if not bar["active"]:
                 continue
@@ -192,5 +192,5 @@ def advance(state, spec, frames):
             drawdown = float((peak - equity) * 100 / peak)
             state.update(equity=float(equity), peak=float(peak), last_time=stamp.isoformat(),
                          max_drawdown_pct=max(state["max_drawdown_pct"], drawdown))
-            curve.append(dict(time=state["last_time"], equity=state["equity"]))
-    return dict(state=state, curve=curve, orders=orders)
+            curve.append({"time": state["last_time"], "equity": state["equity"]})
+    return {"state": state, "curve": curve, "orders": orders}

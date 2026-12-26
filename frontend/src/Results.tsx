@@ -1,10 +1,8 @@
-import { useEffect, useState } from 'react'
-import { ArrowUpRight, Blocks, Files, MessageCircle, Star } from 'lucide-react'
+import { MessageCircle } from 'lucide-react'
 import { ValidationTraces, type ValidationResult } from './Validation'
-import { api, type SessionContext } from './api'
+import { useResource } from './useResource'
 
 export type Version = { name: string; version: number }
-type Open = (id: string) => void
 type Metrics = { return_pct?: number; max_drawdown_pct?: number; fills?: number }
 type Summary = Metrics & {
   method: string; symbol?: string; start?: string; end?: string; as_of?: string; period?: string
@@ -26,62 +24,6 @@ const methods: Record<string, string> = {
 const method = (key: string) => methods[key] ?? '研究成果'
 const percent = (value?: number) => value == null ? '—' : (value > 0 ? '+' : '') + value.toFixed(2) + '%'
 const version = (v: Version) => v.name + ' v' + v.version
-const shortId = (id: string) => id.slice(0, 12)
-
-export function useResource<T>(path: string, token: string, revision = 0) {
-  const [data, setData] = useState<T>()
-  const [error, setError] = useState('')
-  const [attempt, setAttempt] = useState(0)
-  useEffect(() => {
-    let stale = false
-    setError('')
-    api<T>(path, token).then(value => {
-      if (!stale) setData(value)
-    }).catch(problem => {
-      if (!stale) setError(problem instanceof TypeError ? '连接中断，暂时无法读取。' : problem.message)
-    })
-    return () => { stale = true }
-  }, [path, token, revision, attempt])
-  const fallback = error
-    ? <div className="load-feedback" role="alert">{error}<button onClick={() => setAttempt(n => n + 1)}>重试</button></div>
-    : !data && <p className="load-feedback">正在读取…</p>
-  return { data, fallback }
-}
-
-export function ContextStrip({ context, open }: { context: SessionContext; open: Open }) {
-  if (['thesis', 'review', 'brief', 'retrospective'].includes(context.kind)) {
-    return <div className="context-strip"><strong>{context.label}</strong></div>
-  }
-  if (context.kind === 'report' || context.kind === 'chain' || context.kind === 'lab' || context.kind === 'pool') {
-    const [section, label] = { report: ['reports', '查看报告'], chain: ['chains', '查看产业链'],
-      lab: ['lab', '查看实验'], pool: ['pools', '查看入池记录'] }[context.kind]
-    return <div className="context-strip">
-      <button onClick={() => { location.hash = section + '/' + encodeURIComponent(context.id) }}>
-        <Files /><strong>{context.label}</strong><span>{label}</span><ArrowUpRight />
-      </button>
-    </div>
-  }
-  if (context.kind === 'watch') {
-    return <div className="context-strip">
-      <button onClick={() => { location.hash = 'watch/' + encodeURIComponent(context.id) + '/' + (context.rev ?? 0) }}>
-        <Star /><strong>{context.label}</strong><span>查看追踪</span><ArrowUpRight />
-      </button>
-    </div>
-  }
-  if (context.kind === 'record') {
-    return <div className="context-strip">
-      <button title={context.id} onClick={() => open(context.id)}>
-        <Files /><strong>{context.label}</strong><small>{shortId(context.id)}</small>
-        <span>打开结果</span><ArrowUpRight />
-      </button>
-    </div>
-  }
-  return <div className="context-strip">
-    <button onClick={() => { location.hash = 'strategies/' + encodeURIComponent(context.id) }}>
-      <Blocks /><strong>{context.label}</strong><span>查看策略版本</span><ArrowUpRight />
-    </button>
-  </div>
-}
 
 function SavedChart({ token, id, benchmark }: { token: string; id: string; benchmark?: string }) {
   const { data, fallback } = useResource<Pick<ValidationResult, 'traces'>>('validation/' + id, token)

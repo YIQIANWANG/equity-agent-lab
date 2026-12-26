@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
 """
 PDF 逐页文本提取 → pages.jsonl（每行 {"page": n, "text": "..."}）+ 可选全文 txt（含分页标记）
 
@@ -9,7 +8,9 @@ PDF 逐页文本提取 → pages.jsonl（每行 {"page": n, "text": "..."}）+ �
 依赖: PyMuPDF (import pymupdf / 兼容旧版 import fitz)
 提取后必须人工/程序检查跨页断表与扫描页；文本为空不代表公司未披露。
 """
-import sys, json, os
+import json
+import os
+import sys
 
 try:
     import pymupdf as fitz

@@ -4,8 +4,10 @@ import {
   FlaskConical, LoaderCircle, LockKeyhole, MessageCircle, Play, TriangleAlert,
 } from 'lucide-react'
 import { api } from './api'
-import { useResource, type Version } from './Results'
+import type { Version } from './Results'
+import { useResource } from './useResource'
 import { StrategyRules, type Spec } from './StrategyEditor'
+import './validation.css'
 import './lab.css'
 
 type Access = { token: string; connected: boolean }

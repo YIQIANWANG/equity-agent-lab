@@ -6,14 +6,15 @@ import unittest
 from pathlib import Path
 
 try:
-    from fastapi.testclient import TestClient
     import httpx2
+    from fastapi.testclient import TestClient
 except (ModuleNotFoundError, RuntimeError) as exc:
     raise unittest.SkipTest("安装项目 workbench,test 可选依赖后测试") from exc
 
+from validation_fixture import portfolio, validation_fixture
+
 from equity_agent_lab.workbench.app import create_app
 from equity_agent_lab.workbench.mcp import dispatch
-from validation_fixture import portfolio, validation_fixture
 
 
 async def fake(message, resume, emit, approve):
@@ -32,8 +33,9 @@ class Workbench(unittest.TestCase):
     def test_desktop_gpt_requires_opt_in_and_respects_disable(self):
         import os
         from unittest.mock import patch
+
         from equity_agent_lab.workbench import app
-        model = dict(id="gpt-example", contextWindow=8000, maxTokens=500)
+        model = {"id": "gpt-example", "contextWindow": 8000, "maxTokens": 500}
         with tempfile.TemporaryDirectory() as tmp, patch.object(app, "ROOT", Path(tmp)), \
                 patch.dict(os.environ, {}, clear=True):
             root = Path(tmp)
@@ -110,14 +112,16 @@ class Workbench(unittest.TestCase):
                          {"stock_lookup", "stock_research", "stock_backtest", "strategies", "records"})
         self.assertNotIn("stop", str(dispatch(msg)))
         self.assertIn("stop", str(dispatch(msg, True)))
-        self.assertFalse((self.root / "results").exists())
+        self.assertFalse((self.root / "data/results").exists())
 
     def test_desktop_uses_same_turn(self):
-        from unittest.mock import patch
-        from equity_agent_lab.workbench import mcp
         import socket
         import threading
+        from unittest.mock import patch
+
         import uvicorn
+
+        from equity_agent_lab.workbench import mcp
         with tempfile.TemporaryDirectory() as root, socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             url = "http://127.0.0.1:" + str(sock.getsockname()[1])
@@ -138,7 +142,7 @@ class Workbench(unittest.TestCase):
                     path = "/api/sessions/" + sid
                     web.post(path + "/turns", json=data).raise_for_status()
                     self.assertEqual(mcp.call(mcp.DESKTOP["sessions"], {}), [])
-                    web.post(path + "/handoff", json=dict(owner="desktop", epoch=1)).raise_for_status()
+                    web.post(path + "/handoff", json={"owner": "desktop", "epoch": 1}).raise_for_status()
                     self.assertEqual(mcp.call(mcp.DESKTOP["send"], dict(data, session=sid, epoch=2)), {"id": "desktop"})
                     mcp.call(mcp.DESKTOP["stop"], {"session": sid, "turn": "desktop", "epoch":2})
                     events = [json.loads(line)["type"] for line in web.get(path + "/events").iter_lines()]
@@ -151,22 +155,21 @@ class Workbench(unittest.TestCase):
 
 
     def test_context_version_replay_and_restart(self):
-        from equity_agent_lab.periodic import run_job
-        from equity_agent_lab.periodic import read_record
-        offline = run_job(Path("tests/fixtures/jobs/holdout.json"), directory=self.root / "results")
+        from equity_agent_lab.periodic import read_record, run_job
+        offline = run_job(Path("tests/fixtures/jobs/holdout.json"), directory=self.root / "data/results")
         old = offline["run_sha256"]
         self.assertEqual(self.api.get("/api/records/" + old).status_code, 400)
         self.assertEqual(self.api.get("/api/records").json()["records"], [])
         self.assertEqual(self.api.post("/api/sessions/preview", json={
             "title": "旧成果", "context": {"kind": "record", "id": old}}).status_code, 400)
-        self.assertEqual(read_record(old, self.root / "results"), offline)
+        self.assertEqual(read_record(old, self.root / "data/results"), offline)
         items = self.api.get("/api/strategies").json()
         with validation_fixture():
             saved = self.api.post("/api/validation", json=dict(
                 portfolio(), strategies=[s["id"] for s in items], save=True))
             saved.raise_for_status()
         digest = saved.json()["id"]
-        result = read_record(digest, self.root / "results")
+        result = read_record(digest, self.root / "data/results")
         spec = next(x for x in items if x["name"] == "three-down")
         key = spec.pop("id")
         rows = self.api.get("/api/strategies/" + key + "/records").json()
@@ -208,10 +211,10 @@ class Workbench(unittest.TestCase):
 
 
     def test_context_filters_untrusted_results(self):
-        from equity_agent_lab.workbench.context import project
         from equity_agent_lab.periodic import run_job
         from equity_agent_lab.providers import read_json
-        spec = read_json(Path("strategies/three-down.json"))
+        from equity_agent_lab.workbench.context import project
+        spec = read_json(Path("examples/strategies/three-down.json"))
         daily = project({"method": "daily-long-v1", "source": "tencent", "strategy": spec, "symbol": "private",
                          "metrics": {"return_pct": 1, "net_profit": "private", "raw": "private"}})
         self.assertEqual(daily["metrics"], {"return_pct": 1})

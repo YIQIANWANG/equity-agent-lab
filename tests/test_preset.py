@@ -12,7 +12,6 @@ from unittest.mock import patch
 from equity_agent_lab.workbench import agents, runtime
 from equity_agent_lab.workbench.preset import SKILLS, build_patch, desktop_gpt
 
-
 ROOT = Path(__file__).resolve().parents[1]
 HOOK = ROOT / "integrations/dsh/research-policy.mjs"
 
@@ -141,7 +140,7 @@ class PresetTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "integrations").symlink_to(ROOT / "integrations", target_is_directory=True)
-            gpt = dict(id="gpt-example", contextWindow=4096, maxTokens=1024)
+            gpt = {"id": "gpt-example", "contextWindow": 4096, "maxTokens": 1024}
             with patch("equity_agent_lab.workbench.preset.validate_skills", side_effect=AssertionError), \
                     patch.object(Path, "home", return_value=root):
                 overlay = build_patch(root, gpt=gpt, probe=True)
@@ -326,7 +325,7 @@ assert.equal(attempt(), "ok");
 assert.throws(() => attempt());
 """
         completed = subprocess.run([shutil.which("node"), "--input-type=module", "-"],
-                                   input=script, text=True, capture_output=True, cwd=ROOT,
+                                   input=script, text=True, capture_output=True, check=False, cwd=ROOT,
                                    env={"PATH": os.defpath}, timeout=10)
         self.assertEqual(completed.returncode, 0, completed.stderr)
         self.assertEqual(completed.stdout, "")

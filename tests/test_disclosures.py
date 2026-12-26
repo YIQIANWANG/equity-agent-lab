@@ -8,7 +8,6 @@ from unittest.mock import patch
 from equity_agent_lab.market import disclosures
 from equity_agent_lab.market.common import SHANGHAI, DataError, Symbol, parse_symbol
 
-
 SH = parse_symbol("600001")
 SZ = parse_symbol("000001")
 PERIOD = date(2024, 6, 30)

@@ -72,9 +72,9 @@ def validate_skills(root: Path) -> Path:
                 raise ValueError(f"项目 Skill {name} 含链接或额外入口")
         with file.open(encoding="utf-8") as stream:
             header, end, body = stream.read(8192).partition("\n---\n")
-        names = [m.strip() for m in re.findall(r"^name[ \t]*:(.*)$", header, re.M)]
+        names = [m.strip() for m in re.findall(r"^name[ \t]*:(.*)$", header, re.MULTILINE)]
         if (not header.startswith("---\n") or not end or names != [name]
-                or not re.search(r"^description:[ \t]*\S", header, re.M) or not body.strip()):
+                or not re.search(r"^description:[ \t]*\S", header, re.MULTILINE) or not body.strip()):
             raise ValueError(f"项目 Skill {name} 名称或内容无效")
     return directory
 
@@ -88,7 +88,7 @@ def company_methods(root: Path):
         if path.stat().st_nlink != 1:
             raise ValueError("项目 Skill 不能是硬链接")
         with path.open(encoding="utf-8") as stream:
-            match = re.search(r"^\*\*工作台要点\*\*　([^\r\n]{1,180})$", stream.read(4096), re.M)
+            match = re.search(r"^\*\*工作台要点\*\*　([^\r\n]{1,180})$", stream.read(4096), re.MULTILINE)
         if match:
             methods[name] = match[1]
     return methods

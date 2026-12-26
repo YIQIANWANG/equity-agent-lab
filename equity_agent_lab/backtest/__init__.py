@@ -1,14 +1,13 @@
 """Single-security, long-only daily backtesting. No data fetching or order routing."""
 
 from collections import Counter
-from decimal import Decimal, ROUND_HALF_UP, localcontext
-from typing import Iterable
+from collections.abc import Iterable
+from decimal import ROUND_HALF_UP, Decimal, localcontext
 
 from .broker import Fill, execute
 from .components import market_inputs
 from .data import CENT, fingerprint, prepare_history
 from .strategy import Strategy, parse_strategy
-
 
 __all__ = ["Strategy", "parse_strategy", "run_backtest"]
 METHOD = "daily-long-v1"

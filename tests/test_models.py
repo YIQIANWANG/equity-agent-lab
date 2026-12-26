@@ -10,6 +10,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from lab_case import TestClient, create_app
+
 from equity_agent_lab.workbench import models, runtime, stock_research
 
 
@@ -21,9 +22,9 @@ class Models(unittest.TestCase):
         data = root / "data"
         data.mkdir()
         self.desktop, self.file = data / "desktop-gpt.json", data / "models.json"
-        self.desktop.write_text(json.dumps(dict(id="gpt-fixture", contextWindow=4096, maxTokens=500)))
-        self.file.write_text(json.dumps([dict(provider="fixture", model="lab/stock",
-                                             input_rate=1, output_rate=2)]))
+        self.desktop.write_text(json.dumps({"id": "gpt-fixture", "contextWindow": 4096, "maxTokens": 500}))
+        self.file.write_text(json.dumps([{"provider": "fixture", "model": "lab/stock",
+                                             "input_rate": 1, "output_rate": 2}]))
         self.calls = []
         stack.enter_context(patch.object(runtime, "run", self.respond))
         self.app = create_app(root)
@@ -42,8 +43,8 @@ class Models(unittest.TestCase):
             emit("session", "private-resume")
             emit("delta", "private-answer")
         if route:
-            emit("usage", dict(input_tokens=100, output_tokens=50, cost_usd=None,
-                               uncached_input_tokens=42, cache_read_tokens=58, cache_write_tokens=0))
+            emit("usage", {"input_tokens": 100, "output_tokens": 50, "cost_usd": None,
+                           "uncached_input_tokens": 42, "cache_read_tokens": 58, "cache_write_tokens": 0})
 
     def post(self, path, expected=200, **body):
         response = self.api.post("/api/" + path, json=body)
@@ -74,9 +75,9 @@ class Models(unittest.TestCase):
         self.assertFalse(self.calls)
 
     def test_legacy_defaults_migrate_without_writes_or_changes_to_bound_jobs(self):
-        old = dict(chat=self.desktop_id, stock=self.stock_id, strategy=self.desktop_id, job="a"*32)
-        saved = self.store.put("settings", "models", dict(defaults=old))
-        job = self.store.put("jobs", "existing", dict(model_id=old["job"]))
+        old = {"chat": self.desktop_id, "stock": self.stock_id, "strategy": self.desktop_id, "job": "a"*32}
+        saved = self.store.put("settings", "models", {"defaults": old})
+        job = self.store.put("jobs", "existing", {"model_id": old["job"]})
         loaded = models.Catalog(self.store)
         self.assertEqual(self.store.get("settings", "models"), saved)
         expected = {**self.catalog["defaults"], "equity-research": self.stock_id}
@@ -92,8 +93,8 @@ class Models(unittest.TestCase):
         defaults = self.catalog["defaults"]
         self.post("models/defaults", rev=1, defaults=dict(defaults, valuation=added))
         self.post("models/remove", 409, rev=2, id=added)
-        self.store.put("sessions", "active", dict(title="会话", model_id=self.desktop_id,
-                                                  auto_dispatch=True, agent_models={"valuation": added}))
+        self.store.put("sessions", "active", {"title": "会话", "model_id": self.desktop_id,
+                                              "auto_dispatch": True, "agent_models": {"valuation": added}})
         self.api.get("/api/sessions/active/events").raise_for_status()
         stream = self.app.state.chat.streams["active"]
         stream.active = "turn"
@@ -120,7 +121,7 @@ class Models(unittest.TestCase):
         self.assertEqual([call[0] for call in self.calls], [None, "private-resume"])
         new = self.post("sessions", title="新会话", role="stock")["id"]
         usage = self.send(new)["usage"]
-        self.assertEqual(self.calls[-1], (None, dict(id="gpt-fixture", contextWindow=4096, maxTokens=500),
+        self.assertEqual(self.calls[-1], (None, {"id": "gpt-fixture", "contextWindow": 4096, "maxTokens": 500},
                                           None, False))
         self.assertIsNone(usage["input_tokens"])
         self.assertIsNone(usage["cost_usd"])
@@ -129,8 +130,8 @@ class Models(unittest.TestCase):
         self.assertNotIn("private-", history.text + str(self.store.all("usage")))
 
     def test_pre_m35_history_recovers_only_unique_split_without_rewriting(self):
-        saved = self.store.put("usage", "old", dict(input_tokens=1000, output_tokens=20,
-                               uncached_input_tokens=12, cache_write_tokens=91, cache_read_tokens=None))
+        saved = self.store.put("usage", "old", {"input_tokens": 1000, "output_tokens": 20,
+                               "uncached_input_tokens": 12, "cache_write_tokens": 91, "cache_read_tokens": None})
         row, = self.api.get("/api/usage").json()["items"]
         self.assertEqual((row["cache_read_tokens"], row["cache_hit_pct"], row["non_hit_input_tokens"]),
                          (897, 89.7, 103))
@@ -153,9 +154,9 @@ class Models(unittest.TestCase):
     def test_attempts_have_a_closed_numeric_projection_in_storage_events_and_history(self):
         async def runner(prompt, resume, emit, approve, **kwargs):
             emit("delta", "private-answer")
-            attempt = dict(step=1, retry=0, status="done", input_tokens=90, output_tokens=2,
-                           uncached_input_tokens=5, cache_write_tokens=10,
-                           secret="private-message", cache_hit_pct="private-raw")
+            attempt = {"step": 1, "retry": 0, "status": "done", "input_tokens": 90, "output_tokens": 2,
+                       "uncached_input_tokens": 5, "cache_write_tokens": 10,
+                       "secret": "private-message", "cache_hit_pct": "private-raw"}
             emit("usage", dict(attempt, attempts=[attempt]))
 
         with patch.object(runtime, "run", runner):
@@ -167,9 +168,9 @@ class Models(unittest.TestCase):
         self.assertNotIn("private-", repr(self.store.all("usage")) + str(item))
 
     def test_model_permissions_revision_and_removed_or_legacy_sessions(self):
-        body = dict(rev=0, model="gpt-extra", contextWindow=4096, maxTokens=300)
-        for extra in [dict(apiKey="private-value"), dict(url="private-host"), dict(input_rate=1),
-                      dict(maxTokens=5000), dict(model="../other")]:
+        body = {"rev": 0, "model": "gpt-extra", "contextWindow": 4096, "maxTokens": 300}
+        for extra in [{"apiKey": "private-value"}, {"url": "private-host"}, {"input_rate": 1},
+                      {"maxTokens": 5000}, {"model": "../other"}]:
             self.assertNotIn("private-", str(self.post("models/add", 422, **{**body, **extra})))
         self.post("models/add", **body)
         self.post("models/add", 409, **dict(body, model="gpt-stale"))
@@ -180,15 +181,15 @@ class Models(unittest.TestCase):
         self.post("models/remove", 400, rev=1, id=self.desktop_id)
         self.post("models/remove", rev=1, id=added.id)
         self.send(old, expected=409)
-        self.store.put("sessions", "legacy", dict(title="M14", resume="private-history"))
+        self.store.put("sessions", "legacy", {"title": "M14", "resume": "private-history"})
         self.send("legacy", expected=409)
         self.assertEqual(self.calls, [])
         self.assertEqual(self.store.all("turns"), [])
 
     def test_material_preview_keeps_source_when_default_model_disappears(self):
         watch = self.post("watch", symbol="600001.SH", reason="新增产能", metrics=["price"], invalid_if="延期")
-        source = dict(kind="watch", id=watch["id"], rev=watch["rev"])
-        body = dict(title="讨论", context=source, auto_dispatch=True)
+        source = {"kind": "watch", "id": watch["id"], "rev": watch["rev"]}
+        body = {"title": "讨论", "context": source, "auto_dispatch": True}
         self.post("models/defaults", rev=0, defaults={**self.catalog["defaults"], "investment-assistant": self.stock_id})
         self.assertEqual(self.post("sessions/preview", **body)["model_id"], self.stock_id)
         old = self.post("sessions", **body)
@@ -219,15 +220,15 @@ class Models(unittest.TestCase):
     def test_promoted_user_model_preserves_prices_and_uses_new_limits(self):
         self.post("models/add", rev=0, model="gpt-extra", contextWindow=4096, maxTokens=500,
                   input_rate=3, output_rate=4)
-        self.desktop.write_text(json.dumps(dict(id="gpt-extra", contextWindow=8000, maxTokens=800)))
+        self.desktop.write_text(json.dumps({"id": "gpt-extra", "contextWindow": 8000, "maxTokens": 800}))
         catalog = models.Catalog(self.store)
         promoted = next(r for r in catalog.routes.values() if r.source == "builtin")
         self.assertEqual((promoted.spec.maxTokens, promoted.spec.output_rate), (800, 4))
         self.assertNotIn(catalog.defaults["investment-assistant"], catalog.routes)
 
     def test_sensitive_or_ambiguous_configuration_fails_closed(self):
-        for row in (dict(model="sk-forbidden"), dict(model="lab", token="private-value"),
-                    dict(model="lab", url="private-url"), dict(model="lab", output_rate=1)):
+        for row in ({"model": "sk-forbidden"}, {"model": "lab", "token": "private-value"},
+                    {"model": "lab", "url": "private-url"}, {"model": "lab", "output_rate": 1}):
             self.file.write_text(json.dumps([dict(provider="fixture", **row)]))
             with self.assertRaisesRegex(ValueError, "^本机模型清单无效，请核对字段、重复项和费率$"):
                 models.Catalog(self.store)
@@ -245,8 +246,8 @@ class Models(unittest.TestCase):
         self.assertEqual(set(models.Catalog(self.store).defaults.values()), {None})
         home = str(self.file.parent / "private-home")
         Path(home).mkdir()
-        with patch.dict(os.environ, dict(EAL_DSH_ENABLED="1", EAL_DSH_HOME=home,
-                                        EAL_DSH_PROVIDER="fixture", EAL_DSH_MODEL="lab/stock"), clear=True):
+        with patch.dict(os.environ, {"EAL_DSH_ENABLED": "1", "EAL_DSH_HOME": home,
+                                        "EAL_DSH_PROVIDER": "fixture", "EAL_DSH_MODEL": "lab/stock"}, clear=True):
             catalog = models.Catalog(self.store, local=True)
         self.assertEqual(len(catalog.routes), 1)
         self.assertNotIn(home, str(catalog.public()))

@@ -1,10 +1,10 @@
 """Check local release metadata, prepare a stable version, or print release notes."""
 import argparse
-from datetime import date
 import json
 import os
-from pathlib import Path
 import re
+from datetime import date
+from pathlib import Path
 from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).absolute().parents[1]

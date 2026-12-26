@@ -102,7 +102,7 @@ async def analyze(chat, body, *, model_id=None, permitted=None):
         report = reports.create_document(store, request_id=key, title=title, excerpt=text,
                                          summary=summary, source=source, symbol=code,
                                          evidence_date=datetime.now(SHANGHAI).date().isoformat())
-        store.put("stock_analyses", key, dict(signature=signature, report_id=report["id"]))
+        store.put("stock_analyses", key, {"signature": signature, "report_id": report["id"]})
     return report
 
 

@@ -2,13 +2,12 @@ import json
 import unittest
 from datetime import date
 
-from equity_agent_lab.backtest.intraday import initial, advance
+from equity_agent_lab.backtest.intraday import advance, initial
 from equity_agent_lab.market.minutes import INTERVALS, bar_ends
 
-
 A, B = "600001.SH", "000001.SZ"
-RULE = dict(id="demo", name="demo", version=1, interval=60, fast=1, slow=2, commission_bps=3,
-            minimum_commission=5, sell_tax_bps=5, transfer_bps=.1, slippage_bps=10)
+RULE = {"id": "demo", "name": "demo", "version": 1, "interval": 60, "fast": 1, "slow": 2, "commission_bps": 3,
+        "minimum_commission": 5, "sell_tax_bps": 5, "transfer_bps": .1, "slippage_bps": 10}
 
 
 def sample(prices, other=None, interval=60):
@@ -16,15 +15,15 @@ def sample(prices, other=None, interval=60):
 
     def bar(pair):
         opening, close = pair if isinstance(pair, tuple) else (pair, pair)
-        return dict(open=opening, high=max(pair) if isinstance(pair, tuple) else close,
-                    low=min(opening, close), close=close, volume_lots=1000, limit_up=None, limit_down=None)
+        return {"open": opening, "high": max(pair) if isinstance(pair, tuple) else close,
+                "low": min(opening, close), "close": close, "volume_lots": 1000, "limit_up": None, "limit_down": None}
 
     result = []
     for i, p in enumerate(prices):
         bars = {A: bar(p)}
         if other:
             bars[B] = bar(other[i])
-        result.append(dict(time=ends[i], bars=bars))
+        result.append({"time": ends[i], "bars": bars})
     return result
 
 
@@ -57,7 +56,7 @@ class IntradayTests(unittest.TestCase):
                 orders.extend(batch["orders"])
                 curve.extend(batch["curve"])
                 carried = json.loads(json.dumps(batch["state"]))
-            self.assertEqual(whole, dict(orders=orders, curve=curve, state=carried))
+            self.assertEqual(whole, {"orders": orders, "curve": curve, "state": carried})
             self.assertNotIn("volume_lots", str(carried))
             self.assertIsNone(empty["last_time"])
             # The third bar's closing price cannot alter its own entry.
@@ -117,8 +116,8 @@ class IntradayTests(unittest.TestCase):
                     [dict(frames[0], time="2025-02-03T10:30:00")], [dict(frames[0], bars={})]):
             with self.assertRaises(ValueError):
                 advance(initial([A], 10000), RULE, bad)
-        for change in (dict(low=10), dict(high=8), dict(volume_lots=-1), dict(limit_up=8),
-                       dict(open=9.001), dict(low=float("nan")), dict(close=True), dict(cash_dividend=1)):
+        for change in ({"low": 10}, {"high": 8}, {"volume_lots": -1}, {"limit_up": 8},
+                       {"open": 9.001}, {"low": float("nan")}, {"close": True}, {"cash_dividend": 1}):
             with self.assertRaises(ValueError):
                 advance(initial([A], 10000), RULE,
                         [dict(frames[0], bars={A: dict(frames[0]["bars"][A], **change)})])

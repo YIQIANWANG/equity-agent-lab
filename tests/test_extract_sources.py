@@ -1,18 +1,20 @@
 """Synthetic read-only inputs for the document preview."""
 import base64
-from email.message import Message
 import io
 import unittest
+from email.message import Message
 from unittest.mock import MagicMock, patch
 
 from optional_deps import workbench_imports
+
 from equity_agent_lab.workbench import extract
 
 
 def pdf(text):
     with workbench_imports():
         from pypdf import PdfWriter
-        from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject as Name
+        from pypdf.generic import DecodedStreamObject, DictionaryObject
+        from pypdf.generic import NameObject as Name
 
     writer = PdfWriter()
     page = writer.add_blank_page(640, 480)

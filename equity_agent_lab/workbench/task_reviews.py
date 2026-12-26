@@ -1,10 +1,11 @@
 """Bind consent to one archived thesis, material digest, route and web grant."""
-from typing import Optional
+from __future__ import annotations
 
 from pydantic import Field, StrictBool
 
 from ..backtest.data import fingerprint
-from . import reviews, store as records
+from . import reviews
+from . import store as records
 from .store import Conflict
 from .theses import Input, Key, require_active
 
@@ -12,7 +13,7 @@ from .theses import Input, Key, require_active
 class Preview(Input):
     task_id: Key
     epoch: int = Field(gt=0)
-    model_id: Optional[str] = Field(None,pattern="^[a-f0-9]{32}$")
+    model_id: str | None = Field(None,pattern="^[a-f0-9]{32}$")
 
 
 class Launch(Preview):
@@ -36,9 +37,9 @@ def _preview(panel, key, body, *, replay=False):
     if not replay:
         require_active(chat.store, thesis)
     route = chat.catalog.resolve(body.model_id or chat.catalog.model_for("equity-research"))
-    result = dict(thesis_id=thesis, material=reviews._material(chat.store,thesis,records.now()),
-                  model=dict(id=route.id,provider=route.provider,model=route.model),
-                  roles=["多头","空头","行业","财务","风险"],limit=5)
+    result = {"thesis_id": thesis, "material": reviews._material(chat.store,thesis,records.now()),
+              "model": {"id": route.id,"provider": route.provider,"model": route.model},
+              "roles": ["多头","空头","行业","财务","风险"],"limit": 5}
     approval = fingerprint(["task-review",key,body.epoch,body.task_id,saved["approval"],result])
     return dict(result, approval=approval, existing=latest(chat.store,thesis))
 

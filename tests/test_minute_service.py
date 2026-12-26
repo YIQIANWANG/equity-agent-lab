@@ -2,10 +2,12 @@ import asyncio
 from datetime import datetime
 from unittest.mock import patch
 
-from lab_case import ServiceCase
 import minute_fixture
+from lab_case import ServiceCase
+
 from equity_agent_lab.market import SHANGHAI
-from equity_agent_lab.workbench import minute_feed, minute_service as service
+from equity_agent_lab.workbench import minute_feed
+from equity_agent_lab.workbench import minute_service as service
 
 
 def day(hour, minute=0):
@@ -16,7 +18,7 @@ class ServiceTests(ServiceCase):
     def setUp(self):
         super().setUp()
         self.path = "/api/minute-paper"
-        self.api.post("/api/watch/quick", json=dict(symbol="600519", groups=["分组"])).raise_for_status()
+        self.api.post("/api/watch/quick", json={"symbol": "600519", "groups": ["分组"]}).raise_for_status()
         strategy = self.api.get("/api/minute-strategies").json()[0]
         self.body = {"group": "分组", "confirmed_symbols": ["600519.SH"], "strategy_id": strategy["id"], "cash": 1000000,
                      "request_id": "run", "authorized": True}
@@ -54,9 +56,9 @@ class ServiceTests(ServiceCase):
 
     def test_ranking_whole_strategy_and_priorities(self):
         def row(key, name, version, opening, profit):
-            return dict(id=key, strategy=dict(name=name, version=version, interval=5),
-                        started_at=day(9).isoformat(), stopped_at=None,
-                        days=[] if opening is None else [dict(date="2025-01-06", opening=opening, profit=profit)])
+            return {"id": key, "strategy": {"name": name, "version": version, "interval": 5},
+                    "started_at": day(9).isoformat(), "stopped_at": None,
+                    "days": [] if opening is None else [{"date": "2025-01-06", "opening": opening, "profit": profit}]}
         accounts = [row("1", "a", 1, 100, 3), row("2", "a", 2, 900, -2),
                     row("3", "b", 1, 100, 1), row("4", "c", 1, 100, -2),
                     row("5", "d", 1, 100, 5), row("6", "e", 1, 100, 12),
@@ -98,7 +100,7 @@ class ServiceTests(ServiceCase):
             rank = self.api.get(self.path + "/leaders").json()["items"][0]
             self.assertEqual(rank["id"], row["id"])
             self.assertAlmostEqual(rank["return_pct"], now["days"][0]["return_pct"])
-            self.assertTrue(self.api.post(actions + "/stop", json=dict(rev=now["rev"])).json()["stopped_at"])
+            self.assertTrue(self.api.post(actions + "/stop", json={"rev": now["rev"]}).json()["stopped_at"])
 
     def test_failed_automatic_update_backoff_and_recovery(self):
         row = self.api.post(self.path, json=self.body).json()

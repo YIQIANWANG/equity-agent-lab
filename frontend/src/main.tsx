@@ -1,35 +1,64 @@
 import { createRoot } from 'react-dom/client'
-import { useEffect, useRef, useState } from 'react'
+import { Component, lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   Archive, ArchiveRestore, History, Trash2, ArrowLeftRight, ChevronRight, CircleAlert, MessageSquare, PanelLeft, Plus, RotateCw, X,
 } from 'lucide-react'
-import { ChatView, Mark } from './Chat'
 import { Navigation, pages } from './Navigation'
 import { CalendarView } from './CalendarView'
-import { Analysis } from './Analysis'
 import { Dashboard } from './Dashboard'
-import { RecordDetail } from './Results'
-import { Watch } from './Watch'
-import { Reports } from './Reports'
-import { Theses } from './Theses'
-import { Reviews } from './Reviews'
-import { Retrospectives } from './Retrospectives'
-import { Chains } from './Chains'
-import { Events } from './Events'
-import { Pools } from './Pools'
-import { Jobs } from './Jobs'
-import { Settings } from './Settings'
-import { Paper } from './Paper'
-import { Validation } from './Validation'
-import { Lab } from './Lab'
-import { Strategies } from './Strategies'
 import { useChat } from './useChat'
 import './style.css'
 import './workspace.css'
 import './select.css'
 
+const ChatView = lazy(() => import('./Chat').then(m => ({ default: m.ChatView })))
+const Analysis = lazy(() => import('./Analysis').then(m => ({ default: m.Analysis })))
+const RecordDetail = lazy(() => import('./Results').then(m => ({ default: m.RecordDetail })))
+const Watch = lazy(() => import('./Watch').then(m => ({ default: m.Watch })))
+const Reports = lazy(() => import('./Reports').then(m => ({ default: m.Reports })))
+const Theses = lazy(() => import('./Theses').then(m => ({ default: m.Theses })))
+const Reviews = lazy(() => import('./Reviews').then(m => ({ default: m.Reviews })))
+const Retrospectives = lazy(() => import('./Retrospectives').then(m => ({ default: m.Retrospectives })))
+const Chains = lazy(() => import('./Chains').then(m => ({ default: m.Chains })))
+const Events = lazy(() => import('./Events').then(m => ({ default: m.Events })))
+const Pools = lazy(() => import('./Pools').then(m => ({ default: m.Pools })))
+const Jobs = lazy(() => import('./Jobs').then(m => ({ default: m.Jobs })))
+const Settings = lazy(() => import('./Settings').then(m => ({ default: m.Settings })))
+const Paper = lazy(() => import('./Paper').then(m => ({ default: m.Paper })))
+const Validation = lazy(() => import('./Validation').then(m => ({ default: m.Validation })))
+const Lab = lazy(() => import('./Lab').then(m => ({ default: m.Lab })))
+const Strategies = lazy(() => import('./Strategies').then(m => ({ default: m.Strategies })))
+
 const statuses = { loading: '连接中', ready: '本地服务已连接', reconnecting: '重新连接中', offline: '连接已断开' }
 const narrow = '(max-width: 760px)'
+
+function Mark() {
+  return <svg viewBox="0 0 32 32" className="mark" aria-hidden="true">
+    <rect width="32" height="32" rx="9" fill="currentColor" />
+    <g fill="white" transform="translate(4 0) skewX(-10)">
+      <rect x="6" y="15" width="4" height="10" rx="1" opacity=".68" />
+      <rect x="13" y="10" width="4" height="15" rx="1" opacity=".85" />
+      <rect x="20" y="6" width="4" height="19" rx="1" />
+    </g>
+  </svg>
+}
+
+// Keep the navigation and live chat state usable if an old tab requests a retired asset.
+class PageBoundary extends Component<{ children: ReactNode }> {
+  state = { failed: false }
+
+  static getDerivedStateFromError() { return { failed: true } }
+
+  render() {
+    if (this.state.failed) return <div className="problem" role="alert">
+      <CircleAlert /><span>页面加载失败。请检查本地服务后刷新，未保存的输入会丢失。</span>
+      <button onClick={() => location.reload()}><RotateCw />刷新页面</button>
+    </div>
+    return <Suspense fallback={<div className="page" role="status">正在加载页面…</div>}>
+      {this.props.children}
+    </Suspense>
+  }
+}
 
 function App() {
   const chat = useChat()
@@ -166,36 +195,38 @@ function App() {
         {connection === 'offline' ? <button onClick={chat.connect}><RotateCw />重新连接</button>
           : <button aria-label="关闭提示" onClick={chat.dismissError}><X /></button>}
       </div>}
-      {inChat ? <ChatView chat={chat} open={open} /> : token &&
-        <div className="page-scroll" key={hash}>
-          <div className="page">
-            {record ? <RecordDetail token={token} id={record} discuss={discuss} />
-              : page.hash === 'settings' && chat.catalog ? <Settings token={token} catalog={chat.catalog} agents={chat.agents}
-                connected={connection === 'ready'} refresh={chat.refreshModels} />
-              : page.hash === 'jobs' && chat.catalog ? <Jobs token={token} open={open} choose={choose} catalog={chat.catalog} initialId={jobId} />
-              : page.hash === 'reports' ? <Reports token={token} id={reportId} discuss={discuss} />
-              : page.hash === 'theses' ? <Theses token={token} route={hash} discuss={discuss} />
-              : page.hash === 'reviews' && chat.catalog ? <Reviews key={token} token={token} route={hash}
-                  connected={connection === 'ready'} catalog={chat.catalog} discuss={discuss} />
-              : page.hash === 'retrospectives' ? <Retrospectives key={token} token={token} route={hash}
-                  connected={connection === 'ready'} discuss={discuss} />
-              : page.hash === 'chains' ? <Chains token={token} route={hash} discuss={discuss} />
-              : page.hash === 'analysis' ? <Analysis token={token} catalog={chat.catalog} symbol={hash.split('/')[1]} />
-              : page.hash === 'tracking-calendar' ? <CalendarView token={token} scope="stock" />
-              : hash === 'events' ? <CalendarView token={token} scope="research" />
-              : page.hash === 'events' ? <Events key={token} token={token} route={hash === 'events/all' ? 'events' : hash} discuss={discuss} />
-              : page.hash === 'watch' ? <Watch token={token} id={watchId}
-                  revision={watch?.[2] ? Number(watch[2]) : undefined} discuss={discuss} />
-              : page.hash === 'pools' ? <Pools key={token} token={token} route={hash}
-                  connected={connection === 'ready'} discuss={discuss} />
-              : page.hash === 'paper' ? <Paper token={token} id={hash === 'paper' ? undefined : hash.slice(6)} />
-              : page.hash === 'validation' ? <Validation token={token} open={open} />
-              : page.hash === 'lab' ? <Lab key={token} token={token} route={hash}
-                  connected={connection === 'ready'} discuss={discuss} />
-              : page.hash === 'strategies' ? <Strategies token={token} discuss={discuss} open={open} initialId={strategyId} />
-              : <Dashboard key={token} token={token} />}
-          </div>
-        </div>}
+      <PageBoundary key={record ? 'record' : page.hash}>
+        {inChat ? <ChatView chat={chat} open={open} /> : token &&
+          <div className="page-scroll" key={hash}>
+            <div className="page">
+              {record ? <RecordDetail token={token} id={record} discuss={discuss} />
+                : page.hash === 'settings' && chat.catalog ? <Settings token={token} catalog={chat.catalog} agents={chat.agents}
+                  connected={connection === 'ready'} refresh={chat.refreshModels} />
+                : page.hash === 'jobs' && chat.catalog ? <Jobs token={token} open={open} choose={choose} catalog={chat.catalog} initialId={jobId} />
+                : page.hash === 'reports' ? <Reports token={token} id={reportId} discuss={discuss} />
+                : page.hash === 'theses' ? <Theses token={token} route={hash} discuss={discuss} />
+                : page.hash === 'reviews' && chat.catalog ? <Reviews key={token} token={token} route={hash}
+                    connected={connection === 'ready'} catalog={chat.catalog} discuss={discuss} />
+                : page.hash === 'retrospectives' ? <Retrospectives key={token} token={token} route={hash}
+                    connected={connection === 'ready'} discuss={discuss} />
+                : page.hash === 'chains' ? <Chains token={token} route={hash} discuss={discuss} />
+                : page.hash === 'analysis' ? <Analysis token={token} catalog={chat.catalog} symbol={hash.split('/')[1]} />
+                : page.hash === 'tracking-calendar' ? <CalendarView token={token} scope="stock" />
+                : hash === 'events' ? <CalendarView token={token} scope="research" />
+                : page.hash === 'events' ? <Events key={token} token={token} route={hash === 'events/all' ? 'events' : hash} discuss={discuss} />
+                : page.hash === 'watch' ? <Watch token={token} id={watchId}
+                    revision={watch?.[2] ? Number(watch[2]) : undefined} discuss={discuss} />
+                : page.hash === 'pools' ? <Pools key={token} token={token} route={hash}
+                    connected={connection === 'ready'} discuss={discuss} />
+                : page.hash === 'paper' ? <Paper token={token} id={hash === 'paper' ? undefined : hash.slice(6)} />
+                : page.hash === 'validation' ? <Validation token={token} open={open} />
+                : page.hash === 'lab' ? <Lab key={token} token={token} route={hash}
+                    connected={connection === 'ready'} discuss={discuss} />
+                : page.hash === 'strategies' ? <Strategies token={token} discuss={discuss} open={open} initialId={strategyId} />
+                : <Dashboard key={token} token={token} />}
+            </div>
+          </div>}
+      </PageBoundary>
     </main>
   </div>
 }

@@ -23,16 +23,16 @@ class Followup(ServiceCase):
 
         async def fixture(message, resume, emit, approve):
             self.calls += 1
-            emit("evidence", dict(symbol="600001.SH", rows=[dict(state="ok")], facts=[FACT]))
+            emit("evidence", {"symbol": "600001.SH", "rows": [{"state": "ok"}], "facts": [FACT]})
             emit("delta", ANSWER)
 
         self.chat.run = fixture
-        self.key = self.post("/api/sessions", dict(title="合成跟踪"))["id"]
+        self.key = self.post("/api/sessions", {"title": "合成跟踪"})["id"]
         self.path = "/api/sessions/" + self.key
-        self.post(self.path + "/turns", dict(request_id="one", message="分析合成公司600001"))
+        self.post(self.path + "/turns", {"request_id": "one", "message": "分析合成公司600001"})
         self.api.get(self.path + "/events").raise_for_status()
         self.task = self.api.get(self.path + "/task").json()["task"]
-        self.base = dict(task_id=self.task["id"], epoch=1)
+        self.base = {"task_id": self.task["id"], "epoch": 1}
 
     def post(self, path, body, expected=200):
         reply = self.api.post(path, json=body)
@@ -42,7 +42,7 @@ class Followup(ServiceCase):
     def archive(self, with_thesis=True):
         data = dict(self.base, digest=self.task["draft"]["digest"],
                     selected=["report", "thesis"] if with_thesis else ["report"],
-                    edits=dict(review_on="2025-02-04") if with_thesis else {})
+                    edits={"review_on": "2025-02-04"} if with_thesis else {})
         preview = self.post(self.path + "/archive/preview", data)
         return self.post(self.path + "/archive/confirm",
                          dict(data, approval=preview["approval"], authorized=True))["saved"]
@@ -64,7 +64,7 @@ class Followup(ServiceCase):
         watch = self.authorize("watch")
         job = self.authorize("job")
         self.post(f"/api/research/thesis/{key}/delete",
-                  dict(confirmed=True, updated=self.store.get("theses", key)["updated"]))
+                  {"confirmed": True, "updated": self.store.get("theses", key)["updated"]})
         self.confirm(watch, 409)
         self.confirm(job, 409)
         self.preview("watch", 409)
@@ -132,7 +132,7 @@ class Followup(ServiceCase):
         self.assertTrue(self.preview("watch")["due"])
         self.confirm(before, 409)
         now = self.authorize("watch")
-        other = self.post("/api/sessions", dict(title="另一会话"))["id"]
+        other = self.post("/api/sessions", {"title": "另一会话"})["id"]
         self.post(f"/api/sessions/{other}/followup/confirm", now, 409)
         self.chat.transfer(self.key, "desktop", 1)
         self.confirm(now, 409)
@@ -149,7 +149,7 @@ class Followup(ServiceCase):
         self.assertEqual(len(self.store.all("followups")), 1)
         target = results[0]["id"]
         self.assertEqual(self.preview("watch")["existing"], target)
-        self.post("/api/watch/" + target + "/delete", dict(rev=1))
+        self.post("/api/watch/" + target + "/delete", {"rev": 1})
         self.confirm(approval, 409)
         self.assertTrue(self.store.get("watch", target)["deleted"])
         self.preview("watch", 409)
@@ -168,8 +168,8 @@ class Followup(ServiceCase):
     def test_existing_watch_and_receipt_failure_do_not_overwrite_or_partially_commit(self):
         self.archive()
         old = self.authorize("watch")
-        prior = self.post("/api/watch", dict(symbol="600001.SH", metrics=["high"],
-                                             reason="原有判断", invalid_if="不同条件"))
+        prior = self.post("/api/watch", {"symbol": "600001.SH", "metrics": ["high"],
+                                         "reason": "原有判断", "invalid_if": "不同条件"})
         self.confirm(old, 409)
         self.assertEqual(self.preview("watch")["existing"], prior["id"])
         self.assertEqual(self.store.get("watch", prior["id"]), prior)

@@ -1,11 +1,11 @@
 """Versioned, declarative rules evaluated at the close of each valid trading day."""
+from __future__ import annotations
 
 import re
 import sys
 from dataclasses import asdict, dataclass, fields
 from datetime import date
 from decimal import Decimal, localcontext
-from typing import Optional
 
 from ..market.benchmark import BENCHMARKS
 from ..market.common import parse_symbol
@@ -68,15 +68,15 @@ class _RSI:
 
 @dataclass(frozen=True)
 class _Entry:
-    consecutive_down: Optional[int]
-    rsi_below: Optional[_RSI]
-    sma_cross_above: Optional[_Cross]
+    consecutive_down: int | None
+    rsi_below: _RSI | None
+    sma_cross_above: _Cross | None
 
 
 @dataclass(frozen=True)
 class _Exit:
-    holding_days: Optional[int]
-    sma_cross_below: Optional[_Cross]
+    holding_days: int | None
+    sma_cross_below: _Cross | None
 
 
 def _json_number(value: Decimal):
@@ -97,11 +97,11 @@ class _Legacy:
 
 @dataclass(frozen=True)
 class Strategy(_Legacy):
-    market: Optional[Market] = None
-    universe: Optional[Universe] = None
-    factors: Optional[Factors] = None
-    risk: Optional[Risk] = None
-    execution: Optional[Execution] = None
+    market: Market | None = None
+    universe: Universe | None = None
+    factors: Factors | None = None
+    risk: Risk | None = None
+    execution: Execution | None = None
 
     def to_dict(self) -> dict:
         def encode(items):
@@ -125,9 +125,10 @@ class Strategy(_Legacy):
         """All configured entry conditions must pass on this close."""
         rule = self.entry
         n = rule.consecutive_down
-        if n is not None:
-            if len(closes) <= n or any(closes[i] >= closes[i - 1] for i in range(-n, 0)):
-                return False
+        if n is not None and (
+            len(closes) <= n or any(closes[i] >= closes[i - 1] for i in range(-n, 0))
+        ):
+            return False
         if rule.rsi_below and not rule.rsi_below.triggered(closes):
             return False
         return rule.sma_cross_above is None or rule.sma_cross_above.triggered(closes, above=True)
@@ -151,9 +152,9 @@ def _check_fields(obj, model, path: str, *, subset: bool = False) -> None:
 
 
 def _integer(value, path: str) -> int:
-    if isinstance(value, Decimal) and value.is_finite() and 0 < value <= sys.maxsize:
-        if value == value.to_integral_value():
-            value = int(value)
+    if (isinstance(value, Decimal) and value.is_finite() and 0 < value <= sys.maxsize
+            and value == value.to_integral_value()):
+        value = int(value)
     if type(value) is not int or not 0 < value <= sys.maxsize:
         raise ValueError(f"{path} 必须是正整数")
     return value
@@ -174,7 +175,7 @@ def _number(value, path: str, maximum: int, places: int = 6) -> Decimal:
     return number
 
 
-def _cross(section: dict, name: str) -> Optional[_Cross]:
+def _cross(section: dict, name: str) -> _Cross | None:
     if name not in section:
         return None
     rule = section[name]

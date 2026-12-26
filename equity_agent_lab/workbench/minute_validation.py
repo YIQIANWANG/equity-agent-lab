@@ -1,6 +1,8 @@
 """Compare immutable intraday versions on a single synchronized, in-memory window."""
+from __future__ import annotations
+
 from datetime import date, datetime, time
-from typing import Literal, Optional
+from typing import Literal
 
 from pydantic import Field
 
@@ -14,8 +16,8 @@ from .theses import Day
 
 class Comparison(watch.Input):
     source: Literal["online"]
-    symbol: Optional[str] = Field(default=None, min_length=1, max_length=16)
-    group: Optional[watch.Group] = None
+    symbol: str | None = Field(default=None, min_length=1, max_length=16)
+    group: watch.Group | None = None
     strategies: list[watch.Key] = Field(min_length=1, max_length=8)
     cash: float = Field(gt=0, le=10**12, allow_inf_nan=False)
     start: Day
@@ -78,16 +80,16 @@ def compare(store, body, *, now=None):
         interval = spec["interval"]
         result = intraday.advance(initial, spec, batches[interval])
         state = result["state"]
-        metrics = dict(final_equity=state["equity"], fees=state["fees"], fills=state["fills"],
-                       max_drawdown_pct=state["max_drawdown_pct"],
-                       return_pct=round((state["equity"] / body.cash - 1) * 100, 8))
+        metrics = {"final_equity": state["equity"], "fees": state["fees"], "fills": state["fills"],
+                   "max_drawdown_pct": state["max_drawdown_pct"],
+                   "return_pct": round((state["equity"] / body.cash - 1) * 100, 8)}
         if not state["fills"]:
             warnings.append(_no_fill(state, result["orders"], spec))
         digest = fingerprint(["minute-validation-v1", body.source, symbols, body.cash, spec, inputs[interval]])
-        traces.append(dict(strategy=spec, curve=result["curve"], orders=result["orders"],
-                           metrics=metrics, digest=digest))
-    return dict(symbols=symbols, source=body.source, cash=body.cash, start=min(days).isoformat(),
-                end=max(days).isoformat(), warnings=warnings, traces=traces)
+        traces.append({"strategy": spec, "curve": result["curve"], "orders": result["orders"],
+                       "metrics": metrics, "digest": digest})
+    return {"symbols": symbols, "source": body.source, "cash": body.cash, "start": min(days).isoformat(),
+            "end": max(days).isoformat(), "warnings": warnings, "traces": traces}
 
 
 def register(app, store):

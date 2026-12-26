@@ -60,10 +60,10 @@ def create(store, body, now):
         if len(symbols) > 30:
             raise ValueError("单个账户最多 30 只股票")
         spec = minute_strategies.strategy(tx, body.strategy_id)
-        return _save(tx, dict(id=key, signature=signature, group=body.group, symbols=symbols,
-                              strategy=spec, cash=body.cash, started_at=_local(now).isoformat(),
-                              stopped_at=None, state=intraday.initial(symbols, body.cash),
-                              checked_through=None, pending_digest=None, warnings=[], days=[], orders=[]))
+        return _save(tx, {"id": key, "signature": signature, "group": body.group, "symbols": symbols,
+                          "strategy": spec, "cash": body.cash, "started_at": _local(now).isoformat(),
+                          "stopped_at": None, "state": intraday.initial(symbols, body.cash),
+                          "checked_through": None, "pending_digest": None, "warnings": [], "days": [], "orders": []})
 
 
 def stop(store, key, rev, now):
@@ -132,9 +132,9 @@ def _apply(row, frames, settled):
         opening = row["days"][-1]["equity"] if row["days"] else row["cash"]
         equity = row["state"]["equity"]
         profit = Decimal(str(equity)) - Decimal(str(opening))
-        row["days"].append(dict(date=day, opening=opening, equity=equity, profit=float(profit),
-                                return_pct=round(float(profit * 100 / Decimal(str(opening))), 8),
-                                digest=digest))
+        row["days"].append({"date": day, "opening": opening, "equity": equity, "profit": float(profit),
+                            "return_pct": round(float(profit * 100 / Decimal(str(opening))), 8),
+                            "digest": digest})
 
 
 def advance(store, key, now):

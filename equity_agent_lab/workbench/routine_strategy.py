@@ -31,8 +31,8 @@ async def run(store, symbols, strategy_id, now):
         if as_of != max(sessions).isoformat() or result["symbol"] != symbol:
             raise ValueError("策略数据未覆盖最新已收盘日或标的不一致")
         metrics = result["metrics"]
-        results.append(dict(symbol=symbol, return_pct=metrics["return_pct"], fills=metrics["fills"],
-                            rejections=metrics["rejection_reasons"], as_of=as_of))
+        results.append({"symbol": symbol, "return_pct": metrics["return_pct"], "fills": metrics["fills"],
+                        "rejections": metrics["rejection_reasons"], "as_of": as_of})
     lines = []
     for r in results:
         causes = r["rejections"]
@@ -40,5 +40,5 @@ async def run(store, symbols, strategy_id, now):
         if "insufficient_cash" in causes:
             note += f"，其中资金不足 {causes['insufficient_cash']} 笔"
         lines.append(f"{r['symbol']} {r['return_pct']:+.2f}%（{note}）")
-    return dict(summary=(f"{spec['name']} v{spec['version']} · 最近 90 自然日逐股回测，截至 {as_of} · "
-                         + "，".join(lines)), results=results)
+    return {"summary": (f"{spec['name']} v{spec['version']} · 最近 90 自然日逐股回测，截至 {as_of} · "
+                         + "，".join(lines)), "results": results}

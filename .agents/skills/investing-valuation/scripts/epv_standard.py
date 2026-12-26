@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
 """EPV 计算器 —— 标准零增长或显式增长调整情景（2026-11-25）
 
 唯一主口径：
@@ -23,6 +22,7 @@ WACC 与 本模块的 DCF 引擎 同一事实快照；Rf 匹配现金流币种�
   python3 epv_standard.py --data facts.json --caliber equity   # 股东口径（对账）
 """
 from __future__ import annotations
+
 import argparse
 import json
 from fractions import Fraction
@@ -58,8 +58,9 @@ HISTORICAL_DEMO = {
 }
 
 
-from pathlib import Path
 import sys
+from pathlib import Path
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import valuation_policy
 
@@ -151,7 +152,7 @@ def compute_equity(P):
          "ke": {"value": ke, "detail": ked},
          "bridge": {"netcash": nc, "shares": sh, "price": price},
          "g": g, "epv": main}
-    costs = sorted(set(float(x) for x in (P.get("cost_grid") or [])) | {ke})
+    costs = sorted({float(x) for x in (P.get("cost_grid") or [])} | {ke})
     R["grid_ke"] = {
         "costs": costs,
         "per": [None if epv_equity(NI, c, g, nc, sh) is None else epv_equity(NI, c, g, nc, sh)["per"]
@@ -278,7 +279,7 @@ def compute_enterprise(P):
          "wacc": {"value": w, "detail": wd},
          "bridge": {"netcash": nc, "minority": mi, "shares": sh, "price": price},
          "g": g, "epv": at(w, g)}
-    costs = sorted(set(float(x) for x in (P.get("cost_grid") or [])) | {w})
+    costs = sorted({float(x) for x in (P.get("cost_grid") or [])} | {w})
     R["grid_ke"] = {"costs": costs,
                     "per": [None if at(c, g) is None else at(c, g)["per"] for c in costs]}
     mgrid = [float(x) for x in (P.get("margin_grid") or [])]

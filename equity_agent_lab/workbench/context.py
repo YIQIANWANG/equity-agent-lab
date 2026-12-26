@@ -5,10 +5,11 @@ import re
 import sys
 from datetime import date
 
+from ..backtest import parse_strategy
 from ..periodic import list_records, read_record
 from ..periodic.history import has_offline_inputs
+from ..storage import RESULTS
 from .strategies import matches, strategy
-from ..backtest import parse_strategy
 
 
 def _metrics(values):
@@ -24,7 +25,7 @@ def _code(value):
 
 
 def visible_record(store, key):
-    result = read_record(key, store.root / "results")
+    result = read_record(key, store.root / RESULTS)
     if has_offline_inputs(result):
         raise ValueError("未找到该研究记录")
     return result
@@ -32,7 +33,7 @@ def visible_record(store, key):
 
 def visible_records(store, limit=20):
     # Filter before pagination so old offline runs cannot crowd out real results.
-    archive = list_records(store.root / "results", limit=limit, online_only=True)
+    archive = list_records(store.root / RESULTS, limit=limit, online_only=True)
     for row in archive["records"]:
         row["synthetic"] = False  # Preserve the records API for existing clients.
     return archive

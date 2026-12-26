@@ -1,5 +1,4 @@
 """Offline renderer regression tests; fixtures are not company data."""
-from pathlib import Path
 import importlib.util
 import json
 import os
@@ -8,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "combo_card.py"
@@ -144,8 +144,8 @@ class TestInputContract(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             run = subprocess.run(
                 [sys.executable, "-I", "-B", "-c",
-                 "import json, runpy, sys; render = runpy.run_path(sys.argv[1])['render']; "
-                 "print(render(json.load(sys.stdin)))", str(SCRIPT)],
+                 ("import json, runpy, sys; render = runpy.run_path(sys.argv[1])['render']; "
+                  "print(render(json.load(sys.stdin)))"), str(SCRIPT)],
                 cwd=tmp, input=json.dumps(fixture()), text=True, capture_output=True, check=True)
         self.assertIn("未核验数据", run.stdout)
         self.assertIn("未取得", run.stdout)
@@ -228,7 +228,7 @@ class TestRealScreenshot(unittest.TestCase):
             data['footer'] = 'END_OF_CARD_SENTINEL'
             src, png = folder/'input.json', folder/'output.png'
             src.write_text(json.dumps(data, ensure_ascii=False))
-            proc = subprocess.run([sys.executable, '-B', str(SCRIPT), '--data', str(src), '--out', str(png), '--scale', '1'], capture_output=True, text=True, timeout=90)
+            proc = subprocess.run([sys.executable, '-B', str(SCRIPT), '--data', str(src), '--out', str(png), '--scale', '1'], check=False, capture_output=True, text=True, timeout=90)
             self.assertEqual(proc.returncode, 0, proc.stderr)
             raw = png.read_bytes()
             self.assertEqual(raw[:8], b'\x89PNG\r\n\x1a\n')

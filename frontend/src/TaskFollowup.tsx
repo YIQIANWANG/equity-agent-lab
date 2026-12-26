@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import { api, sessionPath } from './api'
-import { useResource } from './Results'
+import { useResource } from './useResource'
 import type { Spec } from './StrategyEditor'
 
 const actions = {

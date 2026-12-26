@@ -12,7 +12,6 @@ from equity_agent_lab.backtest.data import fingerprint
 from equity_agent_lab.research import screen, validate
 from equity_agent_lab.storage import save_research
 
-
 ROOT = Path(__file__).resolve().parents[1]
 A, B, C = "600036.SH", "000001.SZ", "600519.SH"
 
@@ -36,7 +35,7 @@ class AnalysisHandoffTest(unittest.TestCase):
         self.record = screen(self.plan, self.bundle)
 
     def test_live_and_saved_screen_and_holdout_match(self):
-        holdout = validate(self.plan, [load("strategies/one-down.json")], train_end="2025-01-17",
+        holdout = validate(self.plan, [load("examples/strategies/one-down.json")], train_end="2025-01-17",
                            end="2025-01-24", data=self.bundle)
         expected = read_selection(self.record)
         self.assertEqual(set(expected), {"as_of", "selected", "plan", "run_sha256",

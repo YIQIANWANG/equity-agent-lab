@@ -13,9 +13,8 @@ from ..backtest.data import fingerprint
 from ..engines import PriceSummary
 from ..market.common import SHANGHAI
 from ..providers import unique_fields
-from ..storage import backtest_record, research_record
+from ..storage import RESULTS, backtest_record, check_result_directory, research_record
 from .comparison import compare_results
-
 
 METHODS = ("close-summary-v1", "daily-long-v1", "screen-v1", "holdout-v1", "joint-review-v1", "failure-v1")
 _FILENAME = re.compile(r"(" + "|".join(METHODS) + r")-([a-f0-9]{64})\.json")
@@ -27,8 +26,7 @@ def record_id(result):
 
 def _matches(directory, prefix="", method=None):
     directory = Path(directory)
-    if directory.is_symlink():
-        raise ValueError("拒绝读取软链接结果目录")
+    check_result_directory(directory)
     if not directory.exists():
         return
     for path in directory.iterdir():
@@ -89,7 +87,7 @@ def _open_record(path, method, digest):
         raise ValueError(f"文件不可用、格式错误或指纹不匹配，已拒绝读取 {path.name}") from None
 
 
-def read_record(identifier, directory=Path("results")):
+def read_record(identifier, directory=RESULTS):
     """Resolve an unambiguous SHA-256 prefix, never an arbitrary file path."""
     if not isinstance(identifier, str) or not re.fullmatch("[a-f0-9]{8,64}", identifier):
         raise ValueError("请使用 8 至 64 位小写十六进制结果指纹")
@@ -129,9 +127,9 @@ def has_offline_inputs(record):
     """Keep samples and imports with unknown market sources outside the workbench."""
     if record.get("synthetic") is True:
         return True
-    if "source" in record or record.get("method") in ("close-summary-v1", "daily-long-v1"):
-        if record.get("source") not in DAILY_FEEDS:
-            return True
+    if (("source" in record or record.get("method") in ("close-summary-v1", "daily-long-v1"))
+            and record.get("source") not in DAILY_FEEDS):
+        return True
     selection = record.get("selection", record)
     # Joint reviews retain a compact map of stock sources instead of full evidence.
     if any(src not in DAILY_FEEDS for src in selection.get("sources", {}).values()):
@@ -148,7 +146,7 @@ def has_offline_inputs(record):
                for group in groups for item in group.values())
 
 
-def list_records(directory=Path("results"), *, method=None, limit=20, online_only=False):
+def list_records(directory=RESULTS, *, method=None, limit=20, online_only=False):
     if type(limit) is not int or limit < 1 or (method is not None and method not in METHODS):
         raise ValueError("历史查询的类型或条数无效")
     rows, invalid = [], []
@@ -164,7 +162,7 @@ def list_records(directory=Path("results"), *, method=None, limit=20, online_onl
     return {"records": rows[:limit], "total": len(rows), "invalid": sorted(invalid)}
 
 
-def compare_records(before, after, directory=Path("results")):
+def compare_records(before, after, directory=RESULTS):
     left = read_record(before, directory)
     right = read_record(after, directory)
     if any(r["method"] == "failure-v1" for r in (left, right)):

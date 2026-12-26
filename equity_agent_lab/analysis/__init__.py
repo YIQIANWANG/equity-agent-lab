@@ -10,7 +10,6 @@ from .financials import financial_review, industry_review
 from .handoff import read_selection
 from .valuation import value_company
 
-
 __all__ = ["analyze"]
 
 

@@ -2,14 +2,14 @@
 import argparse
 import json
 import os
-from pathlib import Path
 import shutil
 import tempfile
 import time
+from pathlib import Path
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
-from verify_dsh import ADAPTER, ROOT, PATH
+from verify_dsh import ADAPTER, PATH, ROOT
 
 from equity_agent_lab.workbench import runtime
 from equity_agent_lab.workbench.app import create_app
@@ -24,7 +24,7 @@ def configure(root):
         shutil.copytree(ROOT / name,root / name)
     (root / ".venv").symlink_to(ROOT / ".venv",target_is_directory=True)
     (root / "data").mkdir()
-    (root / "data/models.json").write_text(json.dumps([dict(provider="eal-offline-fixture",model="research")]))
+    (root / "data/models.json").write_text(json.dumps([{"provider": "eal-offline-fixture","model": "research"}]))
     # Use the normal stdio server and argument validation. Route only read-only
     # stock calls to this temporary checkout; never contact a running workbench.
     bridge = root / "equity_agent_lab/workbench"
@@ -49,18 +49,18 @@ for line in sys.stdin:
     reply=mcp.dispatch(json.loads(line))
     if reply:print(json.dumps(reply),flush=True)
 """)
-    requests = [["skill",dict(name="stock-analysis")],["skill",dict(name="investing-market-data")],
-                ["mcp__equity-lab__stock_research",dict(scope="brief",symbol=SYMBOL)],
-                ["mcp__equity-lab__stock_research",dict(scope="originals",symbol=SYMBOL,
-                                                       start="2025-04-01",end="2025-04-28")]]
+    requests = [["skill",{"name": "stock-analysis"}],["skill",{"name": "investing-market-data"}],
+                ["mcp__equity-lab__stock_research",{"scope": "brief","symbol": SYMBOL}],
+                ["mcp__equity-lab__stock_research",{"scope": "originals","symbol": SYMBOL,
+                                                       "start": "2025-04-01","end": "2025-04-28"}]]
     adapter = root / "fixture.mjs"
     adapter.write_text("const ROLES={}, REQUESTS="+json.dumps(requests)+";\n"+
                        ADAPTER.replace('"离线固定回复。"',json.dumps(ANSWER)))
     patchfile = root / "fixture.yml"
-    rows = [dict(id=key,disabled=True) for key in (
+    rows = [{"id": key,"disabled": True} for key in (
         "llm-deepseek", "llm-deepseek-account","llm-pi-ai","web-search-deepseek","web-deepseek-api",
         "web-fetch-http","session-title-llm")]
-    rows.append({"insert":[dict(id="fixture",name=adapter.as_uri(),inject=["llm"])]})
+    rows.append({"insert":[{"id": "fixture","name": adapter.as_uri(),"inject": ["llm"]}]})
     patchfile.write_text(json.dumps(rows))
     return patchfile
 
@@ -72,7 +72,7 @@ def verify(root):
         cmd,env,params=original(*args,**kwargs)
         return cmd+["--patch",str(fixture)],env,params
 
-    env=dict(HOME=str(root),PATH=PATH,TMPDIR=str(root))
+    env={"HOME": str(root),"PATH": PATH,"TMPDIR": str(root)}
     with patch.dict(os.environ,env,clear=True),patch.object(runtime,"ROOT",root),\
             patch.object(runtime,"_launch",launch):
         app=create_app(root,bridge=False)
@@ -96,10 +96,10 @@ def verify(root):
             kinds=sorted({fact["kind"] for fact in draft["facts"]})
             print("收到可追溯卡片",kinds,flush=True)
             assert "originals" in kinds and "financials" in kinds
-            evidence=[dict(index=i,side="context") for i,f in enumerate(draft["facts"])
+            evidence=[{"index": i,"side": "context"} for i,f in enumerate(draft["facts"])
                       if f["state"]=="ok"][:12]
             assert len(evidence)>=2, "可核对证据不足，不能验证多项传递"
-            shared=dict(task_id=task["id"],epoch=1)
+            shared={"task_id": task["id"],"epoch": 1}
             selection=dict(shared,digest=draft["digest"],selected=["report","thesis","event","pool"],
                            evidence=evidence)
             approval=post(path+"archive/preview",**selection)["approval"]
@@ -110,9 +110,9 @@ def verify(root):
             async def opinion(message,resume,emit,approve):
                 role=message.splitlines()[0].split("：")[1]
                 if role=="risk":
-                    reply=dict(summary="仅测试评审关联，仍需独立证据。",conflicts=[],questions=["原件是否更新？"])
+                    reply={"summary": "仅测试评审关联，仍需独立证据。","conflicts": [],"questions": ["原件是否更新？"]}
                 else:
-                    reply=dict(stance="uncertain",reason="原件定位尚需交叉核实",refs=["E1"],gap="待补独立资料")
+                    reply={"stance": "uncertain","reason": "原件定位尚需交叉核实","refs": ["E1"],"gap": "待补独立资料"}
                 emit("delta",json.dumps(reply,ensure_ascii=False))
             chat.run=opinion
             query=dict(shared,model_id=model)

@@ -28,7 +28,7 @@ def material_summary(message):
 
 
 def specialist_request(message):
-    return any(re.search(pattern, message, re.I) for name, pattern in RULES if name != "equity-research")
+    return any(re.search(pattern, message, re.IGNORECASE) for name, pattern in RULES if name != "equity-research")
 
 
 def roster():
@@ -38,7 +38,7 @@ def roster():
 
 
 def describe(names, labels):
-    return [dict(id=name, label=labels[name]) for name in names]
+    return [{"id": name, "label": labels[name]} for name in names]
 
 
 def _team(names, preferred):
@@ -72,10 +72,10 @@ def estimate(message, kind, labels, preferred=None, default=ROOT):
         return [preferred or ("equity-research" if "equity-research" in labels else agents.DEFAULT_AGENT)]
     if kind == "question" and material_summary(message):
         return [preferred or agents.DEFAULT_AGENT]
-    names = [name for name, pattern in RULES if name in labels and re.search(pattern, message, re.I)]
+    names = [name for name, pattern in RULES if name in labels and re.search(pattern, message, re.IGNORECASE)]
     # Referencing a multiple for context does not imply another valuation exercise.
     if kind == "company" and "valuation" in names and re.search(
-            r"(?:PE|PB|市盈率|市净率|估值倍数)(?:仅|只)?作(?:为)?(?:背景|参考)", message, re.I):
+            r"(?:PE|PB|市盈率|市净率|估值倍数)(?:仅|只)?作(?:为)?(?:背景|参考)", message, re.IGNORECASE):
         names.remove("valuation")
     if kind in ("strategy", "company"):
         name = "strategy-research" if kind == "strategy" else "equity-research"
@@ -94,7 +94,7 @@ def bindings(row):
     """Upgrade the old single binding even when the first new turn switches roles."""
     result = dict(row.get("role_sessions", {}))
     if row.get("resume_agent") and row.get("resume"):
-        result.setdefault(row["resume_agent"], dict(resume=row["resume"]))
+        result.setdefault(row["resume_agent"], {"resume": row["resume"]})
     return result
 
 
@@ -127,7 +127,7 @@ def recent(events, after=None):
                 turns[key]["answer"].clear()
             elif kind == "delta":
                 turns[key]["answer"].append(event["text"])
-    return [dict(question=t["question"], answer=_clip("".join(t["answer"]), 320)) for t in turns.values()]
+    return [{"question": t["question"], "answer": _clip("".join(t["answer"]), 320)} for t in turns.values()]
 
 
 def history_prompt(turns):
@@ -149,8 +149,8 @@ def _needs_plan(message, kind, names, preferred):
 
 
 def _plan_prompt(labels, message, preferred, context, previous, default):
-    hints = dict(available=labels, preferred=preferred, default=default, context=context,
-                 previous=previous, question=message)
+    hints = {"available": labels, "preferred": preferred, "default": default, "context": context,
+             "previous": previous, "question": message}
     return (PLANNER + "\n" + agents.catalog()[ROOT]["prompt"] + "\n此步骤只做分派，不回答问题。"
             "只输出 JSON 对象，如 {\"agents\":[\"financial-analysis\",\"risk-review\"]}。"
             "只用 available 的键。有 preferred 则必须以它为主答。"
@@ -304,7 +304,7 @@ class InvestmentAssistant:
         for name in names[1:]:
             label = self.labels[name]
             if self.task.data["model_calls"] >= self.task.data["model_limit"] - 1:
-                notes.append(dict(role=label, gap="剩余预算留给主答，未执行"))
+                notes.append({"role": label, "gap": "剩余预算留给主答，未执行"})
                 self.emit("tool", f"协作 · {label} · 预算不足，未执行")
                 continue
             self.emit("tool", "协作 · " + label)
@@ -315,10 +315,10 @@ class InvestmentAssistant:
             except (ValueError, RuntimeError, asyncio.TimeoutError):
                 result = ""
             if result:
-                notes.append(dict(role=label, excerpt=result[:1600], truncated=len(result) > 1600))
+                notes.append({"role": label, "excerpt": result[:1600], "truncated": len(result) > 1600})
                 self.emit("tool", f"协作 · {label} · 已返回摘要")
             else:
-                notes.append(dict(role=label, gap="未取得协作结果"))
+                notes.append({"role": label, "gap": "未取得协作结果"})
                 self.emit("tool", f"协作 · {label} · 未取得结果")
         # A DSH session is bound to its preset. Helpers and isolated answers never own one.
         binding = bindings(self.row).get(main, {})

@@ -24,7 +24,7 @@ _SECRET = re.compile(r"(?i)(?:token|secret|passw|signature|api[_-]?key|auth|sess
 
 class _Page(HTMLParser):
     """Only static page text. Never run scripts or load embedded resources."""
-    ignored = {"script", "style", "template", "noscript", "svg", "iframe", "form", "nav"}
+    ignored = frozenset({"script", "style", "template", "noscript", "svg", "iframe", "form", "nav"})
 
     def __init__(self):
         super().__init__()
@@ -85,7 +85,7 @@ def _web(value):
                 raise ValueError
             charset = response.headers.get_content_charset()
             if not charset:
-                tag = re.search(rb"""charset=["']?([a-zA-Z0-9_-]+)""", payload[:4096], re.I)
+                tag = re.search(rb"""charset=["']?([a-zA-Z0-9_-]+)""", payload[:4096], re.IGNORECASE)
                 charset = tag[1].decode().lower() if tag else "utf-8"
             if charset not in ("utf-8", "utf8", "gbk", "gb2312", "gb18030", "big5", "ascii"):
                 raise ValueError
@@ -96,7 +96,7 @@ def _web(value):
                 parser.close()
                 text = "\n".join(parser.lines)
             public_ids = [part for part in url.query.split("&")
-                          if re.fullmatch(r"(?:postId|articleId|id|announcementId)=[0-9]{1,24}", part, re.I)]
+                          if re.fullmatch(r"(?:postId|articleId|id|announcementId)=[0-9]{1,24}", part, re.IGNORECASE)]
             reference = url._replace(query="&".join(public_ids), fragment="").geturl()
             return text, reference, ["仅提取网页静态文字，来源链接只保留公开文章编号等必要参数，请核对。"]
         finally:
@@ -105,9 +105,10 @@ def _web(value):
 
 
 def _pdf(payload):
-    import pypdf
     import resource
     from contextlib import nullcontext
+
+    import pypdf
 
     resource.setrlimit(resource.RLIMIT_CPU, (8, 8))
     if sys.platform == "linux":
@@ -174,7 +175,7 @@ def extract(kind: str, value: str) -> dict:
                                     input=payload, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                     env={}, check=True, timeout=16)
             text, source, warnings = json.loads(result.stdout)
-    except Exception:
+    except (ValueError, OSError, subprocess.SubprocessError, TypeError, RecursionError):
         reason = {"web": "无法读取公开 HTTPS 页面，请核对链接、权限和内容大小",
                   "image": "截图识别失败，请检查图片或安装系统 Swift 或带中英文语言包的 Tesseract",
                   "pdf": "PDF 解析失败，请检查加密状态或缩小文档"}[kind]
@@ -184,7 +185,7 @@ def extract(kind: str, value: str) -> dict:
         raise ValueError("未提取到可读文字，请改用清晰截图或含文字层的 PDF")
     if len(text) > MAX_TEXT:
         warnings.append(f"材料过长，仅保留前 {MAX_TEXT} 字，请核对遗漏部分。")
-    return dict(text=text[:MAX_TEXT], source=source, warnings=warnings)
+    return {"text": text[:MAX_TEXT], "source": source, "warnings": warnings}
 
 
 if __name__ == "__main__":

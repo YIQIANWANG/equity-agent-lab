@@ -10,13 +10,12 @@ from equity_agent_lab.backtest.data import price_limits
 from equity_agent_lab.market.common import parse_symbol
 from equity_agent_lab.market.history import _bars
 
-
 ROOT = Path(__file__).resolve().parents[1]
 
 
 class BacktestTests(unittest.TestCase):
     def setUp(self):
-        self.config = json.loads((ROOT / "strategies/three-down.json").read_text())
+        self.config = json.loads((ROOT / "examples/strategies/three-down.json").read_text())
         self.history = json.loads((ROOT / "tests/fixtures/backtest.json").read_text())
         self.rows = self.history["data"]
 
@@ -82,9 +81,9 @@ class BacktestTests(unittest.TestCase):
         self.assertEqual(price_limits(main, date(2025, 1, 7), Decimal("10.05")),
                          (Decimal("11.06"), Decimal("9.05")))
         growth = parse_symbol("300001")
-        self.assertEqual(price_limits(growth, date(2020, 8, 21), Decimal("10")), (11, 9))
-        self.assertEqual(price_limits(growth, date(2020, 8, 24), Decimal("10")), (12, 8))
-        self.assertEqual(price_limits(parse_symbol("688001"), date(2025, 1, 7), Decimal("10")), (12, 8))
+        self.assertEqual(price_limits(growth, date(2020, 8, 21), Decimal(10)), (11, 9))
+        self.assertEqual(price_limits(growth, date(2020, 8, 24), Decimal(10)), (12, 8))
+        self.assertEqual(price_limits(parse_symbol("688001"), date(2025, 1, 7), Decimal(10)), (12, 8))
         self.rows[4].update(open=10.50, high=10.50, limit_up=10.50, limit_down=9.50)
         self.assertEqual(self.simulate()["orders"][0]["reason"], "limit_up")
 
@@ -112,7 +111,7 @@ class BacktestTests(unittest.TestCase):
 
     def test_validation_cannot_be_bypassed_by_explicit_limits_or_objects(self):
         strategy = parse_strategy(self.config)
-        broken = replace(strategy, costs=replace(strategy.costs, sell_tax_bps=Decimal("-10")))
+        broken = replace(strategy, costs=replace(strategy.costs, sell_tax_bps=Decimal(-10)))
         with self.assertRaises(ValueError):
             run_backtest(broken, self.history)
         self.rows[5].update(cash_dividend=99, limit_up=11, limit_down=9)

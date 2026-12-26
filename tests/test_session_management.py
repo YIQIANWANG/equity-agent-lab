@@ -3,6 +3,7 @@ import asyncio
 from unittest.mock import patch
 
 from lab_case import ServiceCase
+
 from equity_agent_lab.workbench.models import FileModel
 
 
@@ -13,7 +14,7 @@ class SessionManagement(ServiceCase):
         return response.json()
 
     def test_preview_is_read_only_and_first_create_is_idempotent(self):
-        req = dict(title="测试", request_id="create-1", context=dict(kind="strategy", id=self.ids[0]))
+        req = {"title": "测试", "request_id": "create-1", "context": {"kind": "strategy", "id": self.ids[0]}}
         for _ in range(2):
             preview = self.post("/preview", **req)
             self.assertEqual(preview["id"], "")
@@ -32,13 +33,13 @@ class SessionManagement(ServiceCase):
         models = {route.model: route.id for route in catalog.routes.values()}
         catalog.defaults.update({"investment-assistant": models["chat"], "equity-research": models["stock"],
                                  "strategy-research": models["strategy"]})
-        self.store.put("sessions", "legacy", dict(title="旧会话", role="stock",
-                                                   model_id=models["stock"], resume="not-public"))
+        self.store.put("sessions", "legacy", {"title": "旧会话", "role": "stock",
+                                                   "model_id": models["stock"], "resume": "not-public"})
         with patch("equity_agent_lab.workbench.chat.resolve", return_value=("材料", {"rev": 1})):
             for kind, role in (("watch", "stock"), ("thesis", "chat"), ("report", "chat"),
                                ("review", "chat"), ("chain", "chat"), ("retrospective", "chat"),
                                ("brief", "chat"), ("record", "strategy"), ("strategy", "strategy")):
-                context = dict(kind=kind, id="ref")
+                context = {"kind": kind, "id": "ref"}
                 if kind == "watch":
                     context["rev"] = 1
                 for path in ("/preview", ""):

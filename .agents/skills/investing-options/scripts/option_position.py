@@ -7,13 +7,12 @@ possible, otherwise reduced fractions such as "1/3". None denotes an
 unbounded endpoint or an unknown Delta, as identified by its surrounding field.
 """
 import argparse
-from decimal import Decimal
-from fractions import Fraction
 import json
 import math
-from pathlib import Path
 import sys
-
+from decimal import Decimal
+from fractions import Fraction
+from pathlib import Path
 
 TOP_REQUIRED = {"underlying", "expiry", "currency", "legs"}
 TOP_OPTIONAL = {"stock_quantity", "stock_entry", "fees"}
@@ -21,9 +20,13 @@ LEG_REQUIRED = {"type", "strike", "premium", "quantity", "multiplier"}
 LEG_OPTIONAL = {"underlying", "expiry", "currency", "delta"}
 
 
+class PositionSchemaError(ValueError):
+    """A position or leg contains an invalid JSON field type."""
+
+
 def check_keys(value, required, optional, label):
     if not isinstance(value, dict):
-        raise ValueError(label + " 必须是对象")
+        raise PositionSchemaError(label + " 必须是对象")
     missing = required - value.keys()
     extra = value.keys() - required - optional
     if missing:
@@ -34,7 +37,7 @@ def check_keys(value, required, optional, label):
 
 def number(value, label, minimum=None, positive=False):
     if isinstance(value, bool) or not isinstance(value, (int, float, Decimal)):
-        raise ValueError(label + " 必须是有限 JSON 数字")
+        raise PositionSchemaError(label + " 必须是有限 JSON 数字")
     if ((isinstance(value, float) and not math.isfinite(value)) or
             (isinstance(value, Decimal) and not value.is_finite())):
         raise ValueError(label + " 必须是有限数字")
@@ -76,7 +79,7 @@ def analyze(data):
         if not isinstance(data[key], str) or not data[key].strip():
             raise ValueError(key + " 必须是非空字符串")
     if not isinstance(data["legs"], list):
-        raise ValueError("legs 必须是数组")
+        raise PositionSchemaError("legs 必须是数组")
     stock = number(data.get("stock_quantity", 0), "stock_quantity")
     if stock != 0 and "stock_entry" not in data:
         raise ValueError("stock_quantity 非零时必须明确输入 stock_entry，不能假定现货成本为 0")

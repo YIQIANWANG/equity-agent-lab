@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation
 
-from .common import DataError, SHANGHAI, Symbol, fetch_bytes
+from .common import SHANGHAI, DataError, Symbol, fetch_bytes
 from .trading import session
 
 

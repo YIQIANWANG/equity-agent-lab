@@ -1,7 +1,9 @@
 """Explicit, independently authorized actions for a single archived thesis version."""
+from __future__ import annotations
+
 import sqlite3
 from datetime import timedelta
-from typing import Literal, Optional
+from typing import Literal
 
 from pydantic import Field, StrictBool, ValidationError, model_validator
 
@@ -17,8 +19,8 @@ class Preview(theses.Input):
     task_id: theses.Key
     epoch: int = Field(gt=0)
     action: Literal["watch", "paper", "job"]
-    strategy_id: Optional[theses.Key] = None
-    at: Optional[str] = Field(None, pattern=r"^(?:15:[3-5][0-9]|1[6-9]:[0-5][0-9]|2[0-3]:[0-5][0-9])$")
+    strategy_id: theses.Key | None = None
+    at: str | None = Field(None, pattern=r"^(?:15:[3-5][0-9]|1[6-9]:[0-5][0-9]|2[0-3]:[0-5][0-9])$")
 
     @model_validator(mode="after")
     def selection(self):
@@ -37,10 +39,10 @@ class Confirm(Preview):
 def _job(thesis, symbol, at):
     known = theses._local(thesis["updated"]).date()
     # Signal history may precede the thesis. Membership can never do so.
-    plan = dict(schema_version=1, as_of=known.isoformat(), history_start=(known - timedelta(days=89)).isoformat(),
-                universe=dict(source=thesis["id"], known_on=known.isoformat(), expected_count=1,
-                              members=[dict(symbol=symbol, since=known.isoformat())]),
-                lookback=20, filters={}, rank_by=[dict(factor="momentum_pct", order="desc")], top_n=1)
+    plan = {"schema_version": 1, "as_of": known.isoformat(), "history_start": (known - timedelta(days=89)).isoformat(),
+            "universe": {"source": thesis["id"], "known_on": known.isoformat(), "expected_count": 1,
+                         "members": [{"symbol": symbol, "since": known.isoformat()}]},
+            "lookback": 20, "filters": {}, "rank_by": [{"factor": "momentum_pct", "order": "desc"}], "top_n": 1}
     screening.check(plan, 90)
     return jobs.Job(name=f"{symbol} 收盘跟踪", at=at or "16:00", window_days=90, plan=plan, analyze=False)
 
@@ -78,7 +80,7 @@ def _apply(chat, key, body, *, confirm):
                 raise Conflict("本任务已确认同类操作，请查看原记录")
             if action == "watch" and tx.get("watch", prior["target"]).get("deleted"):
                 raise Conflict("原追踪已删除，不会重新创建")
-            return dict(id=prior["target"], action=action)
+            return {"id": prior["target"], "action": action}
 
         if action == "watch":
             params = watch.Create(symbol=symbol, reason=thesis["hypothesis"], invalid_if=thesis["invalid_if"],
@@ -98,8 +100,8 @@ def _apply(chat, key, body, *, confirm):
             params = _job(thesis, symbol, body.at)
             kind, target = "jobs", jobs.job_id(params)
             definition = params.model_dump()
-            summary += [f"工作日上海时间 {params.at} · 收盘筛选，股票池仅含 {symbol}，"
-                        f"自 {params.plan['universe']['known_on']} 起可得。",
+            summary += [(f"工作日上海时间 {params.at} · 收盘筛选，股票池仅含 {symbol}，"
+                        f"自 {params.plan['universe']['known_on']} 起可得。"),
                         "滚动 90 个自然日，按 20 个交易日区间动量降序取前 1 名，无额外阈值。",
                         "创建后停用，不调用模型。需要时到定时任务页单独开启。"]
 
@@ -116,8 +118,8 @@ def _apply(chat, key, body, *, confirm):
         approval = fingerprint(["followup", ref, request, archive["approval"], thesis["digest"], symbol,
                                 now.date().isoformat(), definition, summary, current and current["rev"]])
         if not confirm:
-            return dict(approval=approval, action=action, symbol=symbol, review_on=thesis["review_on"],
-                        due=due, summary=summary, existing=existing)
+            return {"approval": approval, "action": action, "symbol": symbol, "review_on": thesis["review_on"],
+                    "due": due, "summary": summary, "existing": existing}
         if existing or body.approval != approval:
             raise Conflict("记录已存在或跟踪参数已变化，请重新预览")
         if action == "watch":
@@ -128,9 +130,9 @@ def _apply(chat, key, body, *, confirm):
             created = jobs.create_job(tx, chat, params)
         if created["id"] != target:
             raise Conflict("目标记录与授权不一致")
-        tx.put("followups", ref, dict(action=action, target=target, task_id=body.task_id, session_id=key,
-                                     thesis_id=thesis["id"], request=request, approval=approval))
-        return dict(id=target, action=action)
+        tx.put("followups", ref, {"action": action, "target": target, "task_id": body.task_id, "session_id": key,
+                                     "thesis_id": thesis["id"], "request": request, "approval": approval})
+        return {"id": target, "action": action}
 
 
 def register(app, chat):

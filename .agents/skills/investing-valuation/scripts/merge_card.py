@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
 """三引擎数字包 → 深度估值卡 JSON（卡面契约 v0.21）。
 
 只做取数与格式化；不重算金融口径。输出可直接交给 scripts/deep_card.py 渲染。
@@ -10,7 +9,7 @@ import argparse
 import json
 import pathlib
 import sys
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 
 def dec(value, name):
@@ -76,7 +75,7 @@ def build_card(facts, dcf, epv, pen):
     cap_rate = epv.get("reverse", {}).get("implied_cap_rate")
     if cap_rate is None:
         raise ValueError("EPV 反推隐含资本化率缺失")
-    growth_premium = price / epv_per - Decimal("1")
+    growth_premium = price / epv_per - Decimal(1)
 
     dcf_per = dec(dcf["main"]["per"], "dcf.main.per")
     dcf_wacc = dec(dcf["wacc"], "dcf.wacc")

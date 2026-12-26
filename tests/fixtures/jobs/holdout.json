@@ -4,7 +4,7 @@
   "source": "offline",
   "plan": "../../../examples/screen.json",
   "data": "../research.json",
-  "strategies": ["../../../strategies/one-down.json", "../../../strategies/three-down.json"],
+  "strategies": ["../../../examples/strategies/one-down.json", "../../../examples/strategies/three-down.json"],
   "train_end": "2025-01-17",
   "end": "2025-01-24",
   "benchmark": "000300.SH"

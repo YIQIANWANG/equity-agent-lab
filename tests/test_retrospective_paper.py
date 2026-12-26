@@ -59,8 +59,8 @@ class RetrospectivePaper(unittest.TestCase):
             return paper.advance(self.db, self.key, now=now)
 
     def summary(self, dates=None, **changes):
-        args = dict(key=self.key, symbol=SYMBOL, started=self.started, now=self.at,
-                    dates=self.dates if dates is None else dates)
+        args = {"key": self.key, "symbol": SYMBOL, "started": self.started, "now": self.at,
+                "dates": self.dates if dates is None else dates}
         return summarize(self.db, **{**args, **changes})
 
     def test_cutoff_pending_and_fingerprint_are_independent_of_future_fills(self):
@@ -95,7 +95,7 @@ class RetrospectivePaper(unittest.TestCase):
         self.settle()
         result = self.summary(self.dates[:4])
         self.assertEqual((result["signals"], result["deferred"], result["pending"]), (1, 2, True))
-        self.assertEqual(result["reasons"], [dict(status="deferred", reason="零成交量", count=2)])
+        self.assertEqual(result["reasons"], [{"status": "deferred", "reason": "零成交量", "count": 2}])
         later = self.summary(self.dates[:5])
         self.assertEqual((later["deferred"], later["filled"]), (2, 1))
         earlier_signal = self.summary(self.dates[2:4], started=clock(7))
@@ -105,32 +105,32 @@ class RetrospectivePaper(unittest.TestCase):
     def test_blocked_cancel_and_price_rejection_never_count_as_fills(self):
         spec = {k: v for k, v in self.one.items() if k != "id"}
         spec.update(name="cancel-test", schema_version=2, universe={}, factors={}, risk={}, market={},
-                    execution=dict(timing="next_open", on_blocked="cancel"))
+                    execution={"timing": "next_open", "on_blocked": "cancel"})
         self.activate(strategies.create_strategy(self.db, spec))
         self.rows[2].update(open=10.4, close=10.4, high=10.4, low=10.4, volume_lots=0)
         self.settle()
         result = self.summary(self.dates[:3])
         self.assertEqual((result["cancelled"], result["filled"], result["pending"]), (1, 0, False))
-        self.assertEqual(result["reasons"], [dict(status="cancelled", reason="零成交量", count=1)])
+        self.assertEqual(result["reasons"], [{"status": "cancelled", "reason": "零成交量", "count": 1}])
         self.activate()
         self.rows[2].update(open=11.44, high=11.44, low=10.4, close=10.4, volume_lots=500)
         self.settle()
         rejected = self.summary(self.dates[:3])
         self.assertEqual((rejected["filled"], rejected["rejected"], rejected["pending"]), (0, 1, False))
-        self.assertEqual(rejected["reasons"], [dict(status="rejected", reason="涨停", count=1)])
+        self.assertEqual(rejected["reasons"], [{"status": "rejected", "reason": "涨停", "count": 1}])
 
     def test_only_eligible_accounts_are_visible_and_partial_windows_fail_closed(self):
         account = self.activate()
         self.assertEqual(options(self.db, SYMBOL, self.started, self.at), [])
         self.settle(2)
         self.assertEqual(options(self.db, SYMBOL, self.started, self.at),
-                         [dict(id=account["id"], name=self.one["name"], version=1)])
+                         [{"id": account["id"], "name": self.one["name"], "version": 1}])
         self.assertEqual(options(self.db, SYMBOL, self.started, clock(7, 15, 29)), [])
         self.assertEqual(options(self.db, SYMBOL, clock(6, 7), self.at), [])
         self.assertEqual(options(self.db, "000001.SZ", self.started, self.at), [])
-        for changes in (dict(dates=self.dates[:1]), dict(started=clock(6, 7)),
-                        dict(symbol="000001.SZ"), dict(now=clock(7, 15, 29)), dict(key="0" * 64),
-                        dict(started=self.started.replace(tzinfo=None)), dict(now=None)):
+        for changes in ({"dates": self.dates[:1]}, {"started": clock(6, 7)},
+                        {"symbol": "000001.SZ"}, {"now": clock(7, 15, 29)}, {"key": "0" * 64},
+                        {"started": self.started.replace(tzinfo=None)}, {"now": None}):
             with self.subTest(changes=changes), self.assertRaises(ValueError):
                 self.summary(**dict({"dates": self.dates[:2]}, **changes))
         with self.assertRaises(ValueError):

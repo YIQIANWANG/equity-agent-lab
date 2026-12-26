@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { ArrowLeft, ArrowUpRight, ChartLine, ChevronRight, History, MessageCircle, Plus } from 'lucide-react'
 import { api } from './api'
-import { useResource } from './Results'
+import { useResource } from './useResource'
 import './retrospectives.css'
 
 const judgments = { supported: '判断成立', refuted: '判断失败', unclear: '证据不足' }

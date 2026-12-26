@@ -11,14 +11,12 @@ from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 from lab_case import create_app
-import httpx2
-import uvicorn
 
 from equity_agent_lab import market
 from equity_agent_lab.workbench.strategies import strategies
 
 ROOT = Path(__file__).resolve().parents[1]
-WINDOW = dict(symbol="600001.SH", start="2025-01-06", end="2025-01-17")
+WINDOW = {"symbol": "600001.SH", "start": "2025-01-06", "end": "2025-01-17"}
 
 # Set the module globals before its first stdin read. Run the real __main__
 # loop, with a second guard against any connection outside the fixture.
@@ -53,6 +51,8 @@ def data(reply):
 
 class ResearchMCP(unittest.TestCase):
     def setUp(self):
+        import uvicorn
+
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
@@ -93,7 +93,7 @@ class ResearchMCP(unittest.TestCase):
 
     def test_originals_only_accept_bounded_index_queries(self):
         with patch("equity_agent_lab.workbench.originals.check",
-                   return_value=dict(status="unavailable", items=[], warnings=["无原件"])) as verify:
+                   return_value={"status": "unavailable", "items": [], "warnings": ["无原件"]}) as verify:
             ok, invalid = self.rpc(call("stock_research", scope="originals", **WINDOW),
                                    call("stock_research", scope="originals", url="https://evil.invalid/", **WINDOW))
         verify.assert_called_once()
@@ -104,7 +104,7 @@ class ResearchMCP(unittest.TestCase):
         # Shape a public-source response from the repository's synthetic daily bars.
         bars = json.loads((ROOT / "tests/fixtures/backtest.json").read_text())
         bars.update(WINDOW, source="tencent", internal="PRIVATE")
-        matches = [dict(code="600001", zwjc="甲科技", category="A股", other="PRIVATE")]
+        matches = [{"code": "600001", "zwjc": "甲科技", "category": "A股", "other": "PRIVATE"}]
         with patch("equity_agent_lab.market.lookup.fetch_json", return_value=matches), \
                 patch.object(market, "get_history", return_value=bars) as history:
             init, catalog, lookup, stats, simulation = self.rpc(
@@ -125,7 +125,7 @@ class ResearchMCP(unittest.TestCase):
         self.assertEqual(history.call_count, 2)
         for field in ("volume_lots", "equity_curve", "orders"):
             self.assertNotIn(field, str([stats, simulation]))
-        self.assertFalse((self.root / "results").exists())
+        self.assertFalse((self.root / "data/results").exists())
         self.assertEqual(self.store.all("charts"), [])
 
     def test_demo_tools_are_unavailable_even_to_legacy_clients(self):
@@ -137,6 +137,8 @@ class ResearchMCP(unittest.TestCase):
             self.assertEqual(reply["error"]["code"], -32601)
 
     def test_boundaries_and_permissions(self):
+        import httpx2
+
         with httpx2.Client(base_url=f"http://127.0.0.1:{self.port}", trust_env=False) as client:
             for path in ("lookup", "stock", "backtest"):
                 self.assertEqual(client.post("/api/research/" + path, json={}).status_code, 403)
@@ -152,7 +154,7 @@ class ResearchMCP(unittest.TestCase):
         for reply in self.rpc(call("stock_lookup", name="甲科技"), call("stock_research", scope="history", **WINDOW),
                               call("stock_backtest", strategy_id=self.strategy, **WINDOW), desktop=True):
             self.assertEqual(reply["error"]["code"], -32601)
-        self.assertFalse((self.root / "results").exists())
+        self.assertFalse((self.root / "data/results").exists())
 
     def test_online_research_and_backtest_reject_synthetic_bars(self):
         bars = json.loads((ROOT / "tests/fixtures/backtest.json").read_text())

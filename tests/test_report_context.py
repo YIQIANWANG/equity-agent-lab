@@ -14,12 +14,12 @@ class ReportChat(ServiceCase):
 
         def send(sid, turn):
             url = "/api/sessions/" + sid
-            self.api.post(url + "/turns", json=dict(request_id=turn, message="复核")).raise_for_status()
+            self.api.post(url + "/turns", json={"request_id": turn, "message": "复核"}).raise_for_status()
             self.api.get(url + "/events").raise_for_status()
 
         send(session, "first")
-        base = dict(session_id=session, title="实验复盘", source="合成实验材料第六页",
-                    evidence_date="2025-01-17", authorized=True)
+        base = {"session_id": session, "title": "实验复盘", "source": "合成实验材料第六页",
+                "evidence_date": "2025-01-17", "authorized": True}
         v1 = self.api.post("/api/reports", json=dict(base, turn="first", excerpt="结论1")).json()
         send(session, "second")
         v2 = self.api.post("/api/reports", json=dict(base, turn="second", excerpt="结论2",
@@ -53,8 +53,8 @@ class ReportChat(ServiceCase):
         url = "/api/sessions/" + sid
         self.api.post(url + "/turns", json={"request_id": "replay", "message": "总结样本外"}).raise_for_status()
         self.api.get(url + "/events").raise_for_status()
-        archive = dict(session_id=sid, turn="replay", title="组合复核", excerpt=excerpt,
-                       source="组合实验 " + key, evidence_date="2025-01-24", authorized=True)
+        archive = {"session_id": sid, "turn": "replay", "title": "组合复核", "excerpt": excerpt,
+                   "source": "组合实验 " + key, "evidence_date": "2025-01-24", "authorized": True}
         self.assertEqual(self.api.get("/api/reports").json(), [])
         self.assertGreaterEqual(self.api.post("/api/reports", json=dict(archive, excerpt="虚构结论")).status_code, 400)
         record = self.api.post("/api/reports", json=archive).json()
@@ -73,10 +73,10 @@ class ReportChat(ServiceCase):
             emit("delta", "支持原有")
             emit("delta", "假设。")
         self.app.state.chat.run = answer
-        self.api.post(url + "/turns", json=dict(request_id="control", message="研究")).raise_for_status()
+        self.api.post(url + "/turns", json={"request_id": "control", "message": "研究"}).raise_for_status()
         self.api.get(url + "/events").raise_for_status()
-        req = dict(session_id=session, turn="control", title="合成检验", evidence_date="2025-01-17",
-                   source="合成实验第 1 页", authorized=True)
+        req = {"session_id": session, "turn": "control", "title": "合成检验", "evidence_date": "2025-01-17",
+               "source": "合成实验第 1 页", "authorized": True}
         for excerpt in ("不足支持原有假设。", "当前数据不足"):
             self.assertEqual(self.api.post("/api/reports", json=dict(req, excerpt=excerpt)).status_code, 400)
         self.api.post("/api/reports", json=dict(req, excerpt="支持原有假设。")).raise_for_status()

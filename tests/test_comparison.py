@@ -11,7 +11,6 @@ from equity_agent_lab.backtest import run_backtest
 from equity_agent_lab.periodic.comparison import compare_results
 from equity_agent_lab.research import screen, validate
 
-
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -20,16 +19,16 @@ def load(name):
 
 
 def prices():
-    return dict(method="close-summary-v1", symbol="600001.SH", currency="CNY", source="synthetic",
-                adjustment="none", start="2025-01-06", end="2025-01-10", input_sha256="a" * 64,
-                observations=5, return_pct=1.2, max_drawdown_pct=10)
+    return {"method": "close-summary-v1", "symbol": "600001.SH", "currency": "CNY", "source": "synthetic",
+            "adjustment": "none", "start": "2025-01-06", "end": "2025-01-10", "input_sha256": "a" * 64,
+            "observations": 5, "return_pct": 1.2, "max_drawdown_pct": 10}
 
 
 class ComparisonTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         with patch("equity_agent_lab.market.common.urlopen", side_effect=AssertionError("offline")):
-            strategy = load("strategies/three-down")
+            strategy = load("examples/strategies/three-down")
             data = load("tests/fixtures/research")
             plan = load("examples/screen")
             cls.backtest = run_backtest(strategy, load("tests/fixtures/backtest"))
@@ -45,8 +44,8 @@ class ComparisonTest(unittest.TestCase):
                                                         "delta": -0.1, "unit": "pp"})
         self.assertEqual(diff["dates"]["before"]["end"], before["end"])
         self.assertTrue(diff["warnings"] and diff["input_changed"])
-        for change in (dict(method="daily-long-v1"), dict(symbol="600002.SH"), dict(currency="USD"),
-                       dict(adjustment="forward"), dict(return_pct=float("inf")), dict(return_pct=True)):
+        for change in ({"method": "daily-long-v1"}, {"symbol": "600002.SH"}, {"currency": "USD"},
+                       {"adjustment": "forward"}, {"return_pct": float("inf")}, {"return_pct": True}):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 compare_results(before, dict(after, **change))
 
