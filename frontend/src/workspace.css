@@ -27,14 +27,6 @@
   .side .aside-note { padding-block: 10px; }
 }
 .topbar .pending { padding: 5px 10px; font-size: 12px; color: #895a10; background: #fff4d6; }
-.handoff {
-  display: flex; flex: none; align-items: center; justify-content: space-between;
-  padding: 10px 0 0; gap: 8px; font-size: 13px; color: #496064;
-}
-.handoff button { flex: none; min-height: 34px; padding: 6px 12px; gap: 6px; font-weight: 550; }
-.handoff .lucide { width: 15px; height: 15px; }
-.approval-hint { color: #895a10; font-size: 13px; margin-top: 8px; }
-.composer textarea:disabled { color: var(--muted); }
 .main > .problem { margin: 12px 20px; }
 .page-scroll { overflow: auto; flex: 1; background: #fbfcfc; }
 .page { width: min(calc(100% - 72px), 1100px); margin: 0 auto; padding: 34px 0 48px; font-variant-numeric: tabular-nums; }

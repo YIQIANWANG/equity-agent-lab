@@ -27,7 +27,7 @@ export function Materials({ token, session, refresh }: { token: string; session:
         {rows?.map((task, index) => <section key={task.id} className="material-item">
           <h3>{task.label} · {task.symbol || task.strategy?.title || task.id.slice(0, 8)}</h3>
           <DraftActions task={task} token={token} session={session}
-            readOnly={session.owner !== 'web' || !!session.active}
+            readOnly={!!session.active}
             onSaved={archive => { setRows(prev => prev?.map((t, i) => i === index ? { ...t, archive } : t)); refresh() }} />
         </section>)}
       </div>

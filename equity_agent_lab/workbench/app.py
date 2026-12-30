@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import fcntl
-import os
 import re
 import secrets
 from contextlib import asynccontextmanager
@@ -22,7 +21,6 @@ from . import (
     calendar_view,
     chains,
     dashboard,
-    desktop,
     events,
     followup,
     jobs,
@@ -85,10 +83,6 @@ class SessionStatus(Epoch):
     action: Literal["archive", "restore", "delete"]
 
 
-class Handoff(Epoch):
-    owner: Literal["desktop", "web"]
-
-
 class Turn(Epoch):
     preferred_agent: Key | None = None
     request_id: Key
@@ -113,9 +107,7 @@ def error(status, message):
     return JSONResponse({"detail": message}, status_code=status)
 
 
-def create_app(root=ROOT, run=None, *, bridge=None):
-    if bridge is None:
-        bridge = os.environ.get("EAL_DESKTOP_ENABLED") == "1" and Path(root) == ROOT
+def create_app(root=ROOT, run=None):
     store = Store(root)
     catalog = models.Catalog(store, local=Path(root) == ROOT)
     chat = Chat(store, run, catalog)
@@ -130,22 +122,19 @@ def create_app(root=ROOT, run=None, *, bridge=None):
     async def lifespan(app):
         with (store.path.parent / "server.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            with desktop.channel(store, bridge) as secret:
-                app.state.desktop_secret = secret
-                decisions.start()
-                scheduled.start()
-                simulation.start()
-                scheduler.start()
-                try:
-                    yield
-                finally:
-                    app.state.desktop_secret = None
-                    await simulation.close()
-                    await scheduled.close()
-                    await decisions.close()
-                    await panel.close()
-                    await scheduler.close()
-                    await chat.close()
+            decisions.start()
+            scheduled.start()
+            simulation.start()
+            scheduler.start()
+            try:
+                yield
+            finally:
+                await simulation.close()
+                await scheduled.close()
+                await decisions.close()
+                await panel.close()
+                await scheduler.close()
+                await chat.close()
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.chat, app.state.store = chat, store
@@ -160,13 +149,8 @@ def create_app(root=ROOT, run=None, *, bridge=None):
         if (origin and origin != "http://" + host) or request.headers.get("sec-fetch-site") == "cross-site":
             return error(403, "不允许跨站请求")
         path = request.url.path
-        if path.startswith("/api/desktop/"):
-            secret = getattr(app.state, "desktop_secret", None)
-            key = request.headers.get("x-lab-desktop", "")
-            if not secret or origin or not secrets.compare_digest(key.encode(), secret.encode()):
-                return error(403, "未授权桌面控制")
-        elif (path.startswith("/api") and path != "/api/bootstrap"
-              and not secrets.compare_digest(request.headers.get("x-lab-token", "").encode(), token.encode())):
+        if (path.startswith("/api") and path != "/api/bootstrap"
+                and not secrets.compare_digest(request.headers.get("x-lab-token", "").encode(), token.encode())):
             return error(403, "会话已失效，请刷新")
         response = await call_next(request)
         response.headers["Cache-Control"] = "no-store"
@@ -185,7 +169,7 @@ def create_app(root=ROOT, run=None, *, bridge=None):
 
     @app.get("/api/bootstrap")
     async def bootstrap():
-        return {"token": token, "desktop": bridge, "model": catalog.pin}
+        return {"token": token, "model": catalog.pin}
 
     tasks.register(app, chat)
     archive.register(app, chat)
@@ -223,37 +207,6 @@ def create_app(root=ROOT, run=None, *, bridge=None):
     @app.post("/api/sessions/{key}/approval")
     async def approve(key: Key, body: Approval):
         return chat.control(key, body.turn, body.approval_id, body.allow, epoch=body.epoch)
-
-    @app.post("/api/sessions/{key}/handoff")
-    async def handoff(key: Key, body: Handoff):
-        if not bridge:
-            return error(403, "桌面扩展未启用")
-        return chat.transfer(key, body.owner, body.epoch)
-
-    @app.get("/api/desktop/sessions")
-    async def grants():
-        return [chat.describe(r) for r in store.all("sessions") if r.get("owner") == "desktop"]
-
-    @app.post("/api/desktop/sessions/{key}/status")
-    async def status(key: Key, body: Epoch):
-        row = chat.check(key, "desktop", body.epoch)
-        stream = chat.session(key)
-        return {**chat.describe(row), "awaiting_user": bool(stream.pending),
-                "last_event": stream.events[-1]["type"] if stream.events else None}
-
-    @app.post("/api/desktop/sessions/{key}/turns")
-    async def desktop_turn(key: Key, body: Turn):
-        return chat.send(key, body.request_id, body.message, owner="desktop", epoch=body.epoch,
-                         preferred=body.preferred_agent)
-
-    @app.post("/api/desktop/sessions/{key}/cancel")
-    async def desktop_stop(key: Key, body: Control):
-        return chat.control(key, body.turn, owner="desktop", epoch=body.epoch)
-
-    @app.post("/api/desktop/sessions/{key}/release")
-    async def release(key: Key, body: Epoch):
-        chat.check(key, "desktop", body.epoch)
-        return chat.transfer(key, "web", body.epoch)
 
     @app.get("/api/sessions/{key}/events")
     async def session_events(key: Key, after: int = Query(0, ge=0)):

@@ -140,7 +140,7 @@ class WorkbenchServiceTests(unittest.TestCase):
         directory = self.home / "independent"
         directory.mkdir()
         config = {"EAL_DSH_ENABLED": "1", "EAL_DSH_PROVIDER": "fixture", "EAL_DSH_MODEL": "demo",
-                  "EAL_DSH_HOME": str(directory), "EAL_DESKTOP_ENABLED": "1"}
+                  "EAL_DSH_HOME": str(directory)}
         with patch.dict(os.environ, dict(config, EAL_DSH_MODEL="sk-fake")), self.assertRaises(ValueError):
             service.control("enable")
         self.assertFalse(self.unit.route.exists())
@@ -163,6 +163,22 @@ class WorkbenchServiceTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             service.control("restart")
         self.assertEqual(self.commands, ["bootstrap"])
+
+    def test_retired_flag_is_ignored_without_rewriting_legacy_routes(self):
+        with patch.dict(os.environ, EAL_DESKTOP_ENABLED="1"):
+            service.control("enable")
+        route = service._route(self.unit.route)
+        self.assertNotIn("EAL_DESKTOP_ENABLED", route)
+        for value in ("0", "1"):
+            previous = service._encode(dict(route, EAL_DESKTOP_ENABLED=value))
+            self.unit.route.write_bytes(previous)
+            with patch.object(os, "execve") as start:
+                self.unit.serve()
+            self.assertNotIn("EAL_DESKTOP_ENABLED", start.call_args.args[2])
+            self.assertEqual(self.unit.route.read_bytes(), previous)
+        self.unit.route.write_bytes(service._encode(dict(route, EAL_DESKTOP_ENABLED="invalid")))
+        with self.assertRaises(ValueError):
+            service._route(self.unit.route)
 
     def test_incomplete_routes_and_unknown_environment_are_rejected(self):
         for config in ({"EAL_DSH_ENABLED": "1"}, {"EAL_DSH_ENABLED": "other"},

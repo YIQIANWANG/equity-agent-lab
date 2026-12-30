@@ -1,3 +1,4 @@
+import asyncio
 import json
 from unittest.mock import patch
 
@@ -43,7 +44,7 @@ class ExperimentPreview(ServiceCase):
                 report = json.dumps({"symbol": code, "sections": sections})
                 client = runtime._Client(None, "active", emit, None)
                 ask = {"symbol": code, "strategy_id": spec["strategy_id"], "start": spec["start"], "end": spec["end"]}
-                call = {"name": "mcp__equity-lab__stock_backtest", "callId": "id", "arguments": json.dumps(ask)}
+                call = {"name": "eal_stock_backtest", "callId": "id", "arguments": json.dumps(ask)}
                 reply = {"message": {"toolCallId": "id", "content": [{"type": "text", "text": report}]}}
                 for kind, data in (("tool/call", call), ("tool/result", reply)):
                     client.event({"sessionId": "active", "event": {"type": kind, "data": data}})
@@ -75,6 +76,43 @@ class ExperimentPreview(ServiceCase):
             self.assertNotIn("strategy", task)
             self.assertIs(task["backtested"], expected)
             self.assertEqual(task["step"] == len(task["steps"]), expected)
+
+    def test_failed_receipt_verification_does_not_block_the_next_turn(self):
+        async def run(message, resume, emit, approve):
+            emit("delta", "回测答复")
+
+        self.app.state.chat.run = run
+        for exc in (FileNotFoundError("private"), KeyError("private")):
+            sid = self.api.post("/api/sessions", json={"title": "验证"}).json()["id"]
+            path = "/api/sessions/" + sid
+            request = {"message": "回测 three-down v1 600519.SH 2025-01-06 至 2025-01-17", "request_id": "a"}
+            with patch.object(experiments, "confirmed_backtest", side_effect=exc):
+                self.api.post(path + "/turns", json=request).raise_for_status()
+                # Inspect the task before reading the stream, which used to wait forever.
+                self.api.portal.call(asyncio.sleep, 0)
+                self.assertIsNone(self.app.state.chat.streams[sid].active)
+            events = self.api.get(path + "/events").text
+            self.assertTrue(json.loads(events.splitlines()[-1])["progress_error"])
+            self.assertNotIn("private", events)
+            task = self.api.get(path + "/task").json()["task"]
+            self.assertEqual(task["status"], "done")
+            self.assertFalse(task["backtested"])
+            self.assertLess(task["step"], len(task["steps"]))
+            self.api.post(path + "/turns", json={"message": "继续", "request_id": "b"}).raise_for_status()
+            self.api.get(path + "/events").raise_for_status()
+
+    def test_first_backtest_accepts_bundled_strategy_without_seeding_database(self):
+        from tempfile import TemporaryDirectory
+
+        from equity_agent_lab.workbench.store import Store
+        with TemporaryDirectory() as root:
+            empty = Store(root)
+            receipt = {"symbol": "600519.SH", "backtest": {
+                "strategy_id": strategy_key("three-down", 1), "start": "2025-01-06", "end": "2025-01-17"}}
+            text = "回测 three-down v1 600519 2025-01-06 至 2025-01-17"
+            self.assertTrue(experiments.confirmed_backtest(empty, text, None, [receipt]))
+            self.assertFalse(experiments.confirmed_backtest(empty, text.replace("v1", "v2"), None, [receipt]))
+            self.assertEqual(empty.all("strategies"), [])
 
     def test_backtest_requires_one_matching_symbol_strategy_and_window(self):
         strategies(self.store)

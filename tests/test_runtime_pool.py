@@ -59,7 +59,7 @@ for line in sys.stdin:
         if message == "hang":
             time.sleep(60)
         if message == "approve":
-            send(method="approval/request", id="ask", params=dict(sessionId=sid, toolName="mcp__equity-lab__records"))
+            send(method="approval/request", id="ask", params=dict(sessionId=sid, toolName="eal_records"))
             assert json.loads(input())["result"]["outcome"] == "allowed-once"
         event("assistant/message", dict(turn=1, step=1, usage=dict(inputTokens=2,outputTokens=3,totalTokens=5),
             message=dict(content=[dict(type="text",text=pid)])))
@@ -164,7 +164,7 @@ class PooledRuntimeTests(unittest.IsolatedAsyncioTestCase):
         self.assert_reaped(pid)
         self.assertNotEqual(pid, (await self.ask(sid))[1])
 
-    async def test_exited_host_with_live_mcp_holding_pipes_is_reaped(self):
+    async def test_exited_host_with_live_cli_holding_pipes_is_reaped(self):
         sid, pid = await self.ask()
         with self.assertRaises(RuntimeError):
             await asyncio.wait_for(self.ask(sid, "orphan", timeout=.5), 3)

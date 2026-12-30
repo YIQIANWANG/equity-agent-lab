@@ -23,7 +23,7 @@ if mode == "wrong-policy":
     assert "equity-probe" in overlay and "mcp-server-equity-lab" not in overlay
     assert not list(Path.cwd().iterdir())
 else:
-    assert "equity-lab" in overlay
+    assert "eal_stock_research" in overlay
 if mode != "no-policy":
     print("EAL_POLICY_READY_V1", file=sys.stderr, flush=True)
 (home / "pid").write_text(str(os.getpid()))
@@ -78,16 +78,16 @@ assert wait["params"] == {"sessionId":sid}
 if mode == "hang":
     time.sleep(15)
     sys.exit()
-event("tool/call", dict(name="mcp__equity-lab__records", arguments="{}"))
+event("tool/call", dict(name="eal_records", arguments="{}"))
 event("tool/call", dict(name="private-unknown", arguments="private-arguments"))
 event("tool/result", dict(result="private-output"))
 event("assistant/message", dict(message=dict(content=[dict(type="text",text="private-other")])), "other")
-for name, owner, outcome in [("mcp__equity-lab__records", sid, "allowed-once"),
-                             ("mcp__equity-lab__strategies", sid, "rejected"),
-                             ("mcp__equity-lab__replay", sid, "rejected"),
-                             ("mcp__equity-lab__sample", sid, "rejected"),
-                             ("mcp__equity-lab__records", "other", "rejected"),
-                             ("mcp__equity-lab__send", sid, "rejected"),
+for name, owner, outcome in [("eal_records", sid, "allowed-once"),
+                             ("eal_strategies", sid, "rejected"),
+                             ("eal_replay", sid, "rejected"),
+                             ("eal_sample", sid, "rejected"),
+                             ("eal_records", "other", "rejected"),
+                             ("eal_send", sid, "rejected"),
                              ("mcp__foreign__records", sid, "rejected"),
                              ("records", sid, "rejected"), ("bash", sid, "rejected"),
                              ("private\ntool", sid, "rejected")]:
@@ -159,7 +159,7 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
             usage = self.events[3][1]
             self.assertIsNone(usage["input_tokens"])
             self.assertIsNone(usage["attempts"][0]["step"])
-            self.assertEqual(self.events[1:], [("tool", "mcp__equity-lab__records"),
+            self.assertEqual(self.events[1:], [("tool", "eal_records"),
                                                ("tool", "其他工具"),
                                                ("usage", usage),
                                                ("delta", "甲"),

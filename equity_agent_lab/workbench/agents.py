@@ -1,13 +1,13 @@
-"""Discover trusted project roles. The only executable capabilities are declared by MCP."""
+"""Discover trusted project roles. The only executable capabilities are declared by the research CLI."""
 import json
 import re
 from pathlib import Path
 
-from . import mcp
+from . import research_cli
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_AGENT = "investment-assistant"
-TOOLS = tuple(mcp.TOOLS)
+TOOLS = tuple(research_cli.TOOLS)
 
 
 def _unique(pairs):

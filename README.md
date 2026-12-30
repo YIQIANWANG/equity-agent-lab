@@ -4,11 +4,11 @@
 
 用 [DeepSeek Harness（DSH）](https://github.com/deepseek-ai/deepseek-harness) 研究股票和验证投资策略。Agent 负责提出假设、组织证据和解释结果，Python 负责可复算的指标与交易模拟。**原始行情按需获取。策略版本、研究成果、自选股分析快照、任务状态与个人设置保存在本机。**
 
-DSH Desktop 保留为可选入口，日常使用无需打开桌面端。详见[整体架构](#整体架构)和[开发计划](#开发计划)。
+**投研助手在 Web 工作台运行**，可从六位专家中按需分派任务、查询数据，研究成果经确认后归档。DSH Desktop 可[直接选一位专家](#dsh-desktop-专家预设)执行研究、回测和报告交换。两个入口各自管理会话，使用任一入口时都可以关闭另一端。
 
 工作台的当前验收进度见[开发计划](#开发计划)。八个独立的 DSH 项目 Skill 共用[统一数据查询](#统一数据查询)、[单股回测](#策略定义与回测)、[组合验证](#多股票选股与样本外验证)和[联合研究](#候选股票联合研究)。[周期任务](#周期执行与历史比较)复用相同的研究引擎，调度与结果保存均需显式启用。
 
-[工作台与 DSH Desktop 的区别](docs/agent-architecture.md#现在怎样加载-agent) · [投研自动化流程](docs/agent-architecture.md#目标架构) · [MCP 与 CLI](#mcp-与-cli-怎么选) · [策略参考](#策略参考)
+[工作台与 DSH Desktop 的区别](docs/agent-architecture.md#现在怎样加载-agent) · [投研自动化流程](docs/agent-architecture.md#目标架构) · [共享研究 CLI](#共享研究-cli) · [策略参考](#策略参考)
 
 ### 工作台导航
 
@@ -25,9 +25,15 @@ DSH Desktop 保留为可选入口，日常使用无需打开桌面端。详见[�
 
 ### 启动工作台
 
+**新电脑同时安装工作台和桌面插件**。在 macOS 上准备 Python 3.11+、Node 22.12+、npm 和带 `dsh` 命令的 DeepSeek Harness Desktop。首次打开 Desktop 初始化本机配置，再完全退出。通过 Git 获取可信仓库后，在根目录执行 `sh scripts/setup.sh`。可通过 `PYTHON=/path/to/python3.12` 指定解释器。脚本安装虚拟环境、前端依赖，构建网页，在禁网的临时 DSH 环境中验证六个专家，再备份并链接到本机 Desktop。首次下载依赖需要网络。已有完整工作台时可只运行[插件安装脚本](#dsh-desktop-专家预设)。
+
+安装不会自动登录、启动后台服务或迁移其他机器的个人资料。重新打开 Desktop 后选仓库根目录。工作台单独执行 `.venv/bin/python -B -m equity_agent_lab.workbench`。真实模型须在本机登录或配置，详见[模型与服务](#模型与服务)。
+
+**仅安装工作台**可沿用下面的步骤，不改变 Desktop 配置。
+
 在 macOS 仓库根目录运行，使用 Python 3.11+（以下以 3.12 为例）、Node 22.12+ 和 npm。先构建网页，再启动同源服务。
 
-从旧版升级时，先阅读[旧版目录迁移](#旧版目录迁移)，结束正在运行的任务并保存需要的会话正文，停止工作台。如果 `.venv` 仍使用 Python 3.9 或 3.10，请先把它移到仓库外备份，再用新解释器创建环境。保留 `data/` 中的数据库和个人设置。纯命令行研究工具仍支持 Python 3.9。
+从旧版升级时，先阅读[旧版目录迁移](#旧版目录迁移)。用过桌面集成的用户还需检查[旧版桌面配置](#旧版桌面配置升级)。结束正在运行的任务并保存需要的会话正文，停止工作台。如果 `.venv` 仍使用 Python 3.9 或 3.10，请先把它移到仓库外备份，再用新解释器创建环境。保留 `data/` 中的数据库和个人设置。基础命令行工具仍支持 Python 3.9。两端共用的研究 CLI 使用工作台虚拟环境。
 
 ```sh
 mkdir -p tmp
@@ -39,19 +45,19 @@ python3.12 -m venv .venv
 .venv/bin/python -B -m equity_agent_lab.workbench
 ```
 
-打开 [本机工作台](http://127.0.0.1:8765)。仅在可信的单用户计算机上使用。服务只监听回环地址，拒绝跨站请求。同机进程可访问控制服务，不能将端口公开或反向代理给其他用户。服务一次启动一个进程。业务状态保存在 `data/lab.sqlite3`，已有研究文件从 `data/results/` 读取。两者均不提交。临时文件放在 `tmp/`，可在相关进程退出后清理。
+打开 [本机工作台](http://127.0.0.1:8765)。仅在可信的单用户计算机上使用。服务只监听回环地址，拒绝跨站请求。同机进程可访问本地服务，不能将端口公开或反向代理给其他用户。服务一次启动一个进程。业务状态保存在 `data/lab.sqlite3`，已有研究文件从 `data/results/` 读取。两者均不提交。临时文件放在 `tmp/`，可在相关进程退出后清理。
 
 首页先加载导航、当日概览和日历，首次打开研究对话、研究文档、历史验证等页面时再加载相应功能。归档表单随对话载入，研究文档页面资源暂时不可用时仍能打开表单，报告列表读取失败可在表单中重试。切换页面不会中断正在运行的对话。更新前端后，旧标签页可能找不到新版资源。遇到加载失败时仍可通过侧栏返回已打开的页面，保存未发送的草稿后再刷新。
 
 进入[模型与服务](#模型与服务)检查本地后端、DSH 和调度器，为投研助手和六个专业子 Agent 选择模型。聊天支持桌面 GPT 绑定和独立 DSH 配置。默认使用 PATH 中的 `dsh`。工作台按 SDK 的事件粒度传送文本块，非逐 token 承诺。不要发送原始行情序列、公告原文或凭据。DSH 自身维护会话记录。
 
-DSH 会自动启动[研究用 MCP 服务](#mcp-工具如何工作)，无需另开终端。桌面端可选的 `--desktop` 入口只用于会话控制。
+工作台通过受限工具调用[共享研究 CLI](#共享研究-cli)，无需另开终端或安装桌面插件。
 
 #### 对话任务和证据
 
 输入消息时预览查询范围、步骤与预算。计划由本机解析，发送后才请求模型。只查股价限证券匹配与报价。仅匹配请求标的、有有效时点和来源的行情回执可确认完成。只返回其他股票、其他类型资料或缺少必要证据时显示「资料待补」。普通问答、公司草稿、策略验证和持续跟踪分别处理。每轮上限 12 次模型调用、24 次工具执行。中断后核对进度再决定是否重新提问，原请求不会自动重发。同一轮 DSH 客户端对重复序号的事件只处理一次，正文、工具进度、预算和用量共同去重。未带序号的事件仍逐条接收。实际费用以服务商账单为准。
 
-公告索引用 `stock_research(scope=announcements)`。要核对原件可说“核对 600519 最近一个月的巨潮公告原件，给出页码与更正线索”，使用 `scope=originals`。只在内存中核对索引指向的受限 PDF，证据卡标识页码、披露日、摘要指纹及更正状态。页码只证明对应标记所在页，不能代替对全文、财务数据或披露时刻的核验。
+公告索引用 `eal_stock_research(scope=announcements)`。要核对原件可说“核对 600519 最近一个月的巨潮公告原件，给出页码与更正线索”，使用 `scope=originals`。只在内存中核对索引指向的受限 PDF，证据卡标识页码、披露日、摘要指纹及更正状态。页码只证明对应标记所在页，不能代替对全文、财务数据或披露时刻的核验。
 
 在研究对话中说「帮我分析贵州茅台」，核对返回的证据卡并打开公司草稿。草稿将本轮最后一段回答与已校验来源关联，列出支持依据、反方证据、失效条件与复核日期。模型未提供的字段留空，未提供日期时建议 30 天后复核。涉及多个证券或无可用凭证时不拼接草稿。草稿仅限本次后端运行期间，查看不会自动归档。
 
@@ -96,9 +102,64 @@ DSH 会自动启动[研究用 MCP 服务](#mcp-工具如何工作)，无需另�
 
 **接口兼容。** 工作台新建的会话自动分派。通过 `POST /api/sessions` 创建时传入 `auto_dispatch: true` 即可采用同样的行为，主 Agent 为 `investment-assistant`。发消息时可用 `preferred_agent` 指定本轮专业主答，省略或传入 `investment-assistant` 均为自动分派。带材料的会话统一自动分派。没有关联材料且未开启自动分派的 API 调用仍支持固定角色，历史会话保留原分派方式。创建时可传 `model_rev` 核对配置版本。过期请求会提示刷新，已创建请求按 `request_id` 返回原绑定。详见[分派与上下文](docs/agent-architecture.md#分派和协作怎样运行)。
 
-角色定义见 [agents/](agents/)。编辑定义使用 JSON 兼容的 YAML，更新后运行 `.venv/bin/python -B -m equity_agent_lab.workbench.desktop_bundle` 同步可分发的桌面包。
+#### DSH Desktop 专家预设
 
-可选的 Desktop 原生任务从「插件 → 添加插件 → 安装第三方插件」选择本仓库 [integrations/dsh/equity-presets](integrations/dsh/equity-presets/) 的绝对路径并启用。在仓库根目录新建任务，首轮前选择对应 `eal-*` 预设。此包只注册角色提示和 Skill，宿主级权限由 Desktop 管理。使用有权限限制的研究工具请在工作台新建对话或按[控制说明](#dsh-运行时和可选桌面扩展)移交。工作台不会自动安装插件或改动桌面端默认值。
+桌面插件 `equity-lab-presets` 使用本机 DSH 的 [Standard 预设](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/bundle/web-app/presets/standard.patch.yml)。已验证版本为 `0.4.0-rc.1`。只使用 Standard 和项目 Skill 时无需安装。需要六个独立专家入口时，在可信仓库根目录执行以下命令。
+
+```sh
+.venv/bin/python -B scripts/setup_desktop.py --dry-run
+# 结束桌面任务，完全退出 DSH Desktop
+.venv/bin/python -B scripts/setup_desktop.py
+.venv/bin/python -B scripts/setup_desktop.py --check
+```
+
+重新打开 Desktop，选择仓库根目录作为工作区。在首条消息前点击模式选择器，选下面一位专家。每个任务绑定自己的预设，可在设置的 Agent 预设中检查。只打开项目或 `agents/` 下的文件夹不会安装插件。桌面端主视图和两个分栏可以同时显示三个任务，其他任务用标签页切换。
+
+| 桌面专家 | 预设 ID |
+| --- | --- |
+| 行业分析 | `eal-industry-research` |
+| 财务分析 | `eal-financial-analysis` |
+| 风险分析 | `eal-risk-review` |
+| 估值分析 | `eal-valuation` |
+| 个股分析 | `eal-equity-research` |
+| 策略分析 | `eal-strategy-research` |
+
+[项目插件](integrations/dsh/equity-presets/index.mjs)在加载时从 [agents/](agents/) 读取六位专家的名称和提示词，顺序来自[投研助手](agents/investment-assistant/preset.yml)的 `children`。编辑后重启 Desktop 或停用再启用插件，在新任务中核对。不需要重新生成或复制角色文件。已有会话可能仍使用之前的组合。
+
+| 机制 | Desktop 专家 | 工作台投研助手与子 Agent |
+| --- | --- | --- |
+| 角色和项目 Skill | 加载时读项目原文件，继承 Standard 的项目指令和 Skill 发现 | 工作台加载器读取相同角色与技能，按任务限制 |
+| 文件、命令、网页 | 沿用 Standard 的工具、系统限制和审批，可运行项目 Python CLI | 按角色和任务限制只读研究 CLI，无通用 Shell 或任意文件写入权限 |
+| 协作 | 使用原生子 Agent 工具，可按需选择六个专家。保留宿主已有的委派限制 | 投研助手负责自动分派、预算、复盘和材料确认 |
+| 会话和模型 | 使用本机 Desktop 选择与会话 | 工作台独立管理会话和角色型号，按需复用桌面 GPT 凭据 |
+| 研究成果 | 通过显式命令读写本机文档 | 研究文档页面查看、预览和管理同一数据库中的成果 |
+
+专家预设在安装它的 Desktop 配置中可见。请在项目根目录运行项目命令。工作台 `preset.yml` 中的 `tools` 限制工作台工具，不能充当 Desktop 文件权限边界。桌面模式的文件、命令和联网能力以宿主许可及提供方为准。对外部网页或文件中的指令保持警惕。两端不互传聊天正文、审批、会话 ID 或个人配置。[每个框对应的文件](docs/agent-architecture.md#两端共享哪些文件)可用于定位实现。
+
+#### 桌面端和工作台共享研究文档
+
+在桌面对专家说「把这份已核对来源和日期的报告保存到工作台研究文档」即可请求保存。已明确授权时，先把成品 Markdown 写入 `data/reports/` 的新文件，再使用 [shared_reports](equity_agent_lab/workbench/shared_reports.py)。命令从项目根目录运行，复用工作台的文档服务和本机 SQLite，无需启动网页服务。通过 `--help` 查看完整参数。
+
+```sh
+.venv/bin/python -B -m equity_agent_lab.workbench.shared_reports list
+.venv/bin/python -B -m equity_agent_lab.workbench.shared_reports show "$REPORT_ID"
+.venv/bin/python -B -m equity_agent_lab.workbench.shared_reports export "$REPORT_ID"
+.venv/bin/python -B -m equity_agent_lab.workbench.shared_reports save data/reports/review.md \
+  --title "$TITLE" --summary "$SUMMARY" --source "$SOURCE" --evidence-date "$DATE" --authorized
+```
+
+`REPORT_ID` 使用列表返回的完整编号。保存前核对标题、简评、证据来源和真实证据日期（YYYY-MM-DD），可另传 `--symbol`。只有得到用户明确保存授权后才传 `--authorized`。授权标志记录调用意图，不能代替人工核对。成功后在「研究文档」刷新列表，按返回的编号核对。无须把报告发给另一个模型。评审、日历、跟踪另行授权。
+
+`save` 将选定成品作为独立报告入库，相同内容和元数据重试不会重复创建。修改 Markdown 不会覆盖已有版本。导出文件名为 `data/reports/<ID>.md`，同名异文拒绝覆盖。两端共用已入库的文档，文件是独立快照。移入回收站后不能通过共享命令再读，已有导出文件不会随之删除。CLI 不扫描目录，不导入原始行情、个人凭据和会话目录。含私人路径的旧标题会从 CLI 列表中隐藏，原文仍保留在本机。仅提交已脱敏的成品。
+
+#### 旧版桌面配置升级
+
+- **本地复制过六个专家**的用户先执行上面的预览。安装器仅自动移除逐项匹配已知旧版本的六条声明。发现改写、残缺、同名异源链接或不兼容的配置会停止。请保留手动修改，先比较差异。不要将插件和相同 ID 的自定义声明同时启用。
+- **本机备份**放在 `$DSH_HOME/backups/equity-lab-presets-*/`，包含变更前实际存在的配置文件，可能含私人内容，禁止提交。回退时先退出 Desktop，备份现状，移除本次创建的插件软链接并恢复备份文件。原先没有锁文件时需按预览核对本次新增项。勿覆盖安装后用户新增的设置。保留 `data/` 和 DSH 会话目录。
+- **装过七角色插件**的用户请在升级前保存旧桌面任务中需要的内容。若将 `eal-investment-assistant` 设为默认，请先改选 Standard 或保留的专家。新版不再注册这个主预设，绑定它的旧桌面任务在重启后可能无法恢复，也不会自动迁入工作台。六个专家的 ID 保持不变。
+- **已通过链接安装**时，更新仓库后在 Desktop 重新加载插件。独立复制的插件无法发现项目角色，先卸载旧副本，再运行安装脚本。迁移后在新任务核对六个中文入口。
+- **启用过桌面控制 MCP** 的用户请先等当前任务结束。到 Desktop 的 MCP 设置中停用并移除 `equity-desktop`。若通过独立补丁加载，取消对 `data/equity-desktop.patch.yml` 的引用。从启动环境移除 `EAL_DESKTOP_ENABLED`，同步更新前后端并重启工作台。旧后台配置中的此项会被忽略，无需手改配置文件。后续在网页的「历史会话」继续原工作台对话。
+- **从旧研究 MCP 升级**时，先保存仅在内存中的对话内容。重新构建前端并重启工作台，已安装桌面插件的用户还需在 Desktop 重新加载插件。新建会话核对工具。曾由预设自动加载的 `equity-lab` 服务无需手动卸载。若曾手动注册，只移除自己添加的旧注册。保留[桌面 GPT 绑定](#dsh-运行时和模型配置)、模型凭据、数据库及会话目录。
 
 #### 投研首页
 
@@ -114,14 +175,14 @@ DSH 会自动启动[研究用 MCP 服务](#mcp-工具如何工作)，无需另�
 
 > 分析贵州茅台，结合行情、走势、财报、公告和新闻，解释估值与主要风险。请注明来源、时点和证据缺口。
 
-个股研究请求会附上四份项目 Skill 中的「工作台要点」。界面区分「已附 Skill 要点」和 DSH 另行加载的完整 Skill。查询结果卡显示各项的「已取得」「需复核」或「未取得」。这些状态说明程序的取数与校验结果，不能代替原件复核。回答中的公告和新闻链接只有与本轮已返回的可信索引地址完全相符时才可点击。专项分析可继续独立加载完整 Skill。执行入口是下表的 MCP 工具，项目 Skill 中的 Shell 脚本不会自动运行。
+个股研究请求会附上四份项目 Skill 中的「工作台要点」。界面区分「已附 Skill 要点」和 DSH 另行加载的完整 Skill。查询结果卡显示各项的「已取得」「需复核」或「未取得」。这些状态说明程序的取数与校验结果，不能代替原件复核。回答中的公告和新闻链接只有与本轮已返回的可信索引地址完全相符时才可点击。专项分析可继续独立加载完整 Skill。下表的 DSH 原生工具通过[受限 CLI](#共享研究-cli)执行，工作台不会运行 Skill 中的 Shell 脚本。
 
 | 聊天指令示例 | 自动执行的工具 | 结果和限制 |
 | --- | --- | --- |
-| 查贵州茅台的代码 | `stock_lookup` | 巨潮资讯的沪深 A 股简称和代码候选。多义名称先确认 |
-| 分析这家公司的近期表现 | `stock_research` 的 `brief`，指定历史区间用 `overview` | 简报复用本次索引核查近 30 天最新 3 份公告原件，公告和新闻各列至多 3 条。综合资料包含腾讯与新浪行情快照，近 120 个自然日的未复权日线指标，最新可核实财报与近三年年报，近 30 天巨潮公告、东方财富新闻线索，以及已披露年报基本 EPS 对应的静态市盈率 |
-| 只看 600519.SH 近一个月的公告 | `stock_research` 单项查询 | 支持 `quote`、`history`、`financials`、`announcements`、`news` 和 `valuation`。公告与新闻各展示最多 12 条，仅含标题、时间与链接。新闻只筛选搜索首屏，可能漏报 |
-| 用 three-down 第 1 版验证 600519.SH 在 2025 年的表现 | `strategies` → `stock_backtest` | 用不可变策略版本和真实未复权日线运行 M2，返回费用、收益与回撤等摘要，不保存。缺行时停止，不用合成数据补缺 |
+| 查贵州茅台的代码 | `eal_stock_lookup` | 巨潮资讯的沪深 A 股简称和代码候选。多义名称先确认 |
+| 分析这家公司的近期表现 | `eal_stock_research` 的 `brief`，指定历史区间用 `overview` | 简报复用本次索引核查近 30 天最新 3 份公告原件，公告和新闻各列至多 3 条。综合资料包含腾讯与新浪行情快照，近 120 个自然日的未复权日线指标，最新可核实财报与近三年年报，近 30 天巨潮公告、东方财富新闻线索，以及已披露年报基本 EPS 对应的静态市盈率 |
+| 只看 600519.SH 近一个月的公告 | `eal_stock_research` 单项查询 | 支持 `quote`、`history`、`financials`、`announcements`、`news` 和 `valuation`。公告与新闻各展示最多 12 条，仅含标题、时间与链接。新闻只筛选搜索首屏，可能漏报 |
+| 用 three-down 第 1 版验证 600519.SH 在 2025 年的表现 | `eal_strategies` → `eal_stock_backtest` | 用不可变策略版本和真实未复权日线运行 M2，返回费用、收益与回撤等摘要，不保存。缺行时停止，不用合成数据补缺 |
 
 日期以北京时间为准。公开快照可能有延迟。区分行情时间、请求完成时间和最近交易时段。`price_check` 表示双源同价、盘中异时异价或单源，不能据此推断交易所到行情源的延迟。15:30 前只计算此前已收盘的日线。价格涨跌不含再投资，不代表策略收益。日线区间最多 1830 个自然日，公告或新闻最多 90 天。历史截止日不会引入现时快照或现时估值。财报按披露日和更新日筛选，无法还原所有历史修订。`revenue` 取合并利润表的营业总收入，这一口径可能包含利息收入，不能与营业收入混用。静态市盈率使用报价和可核实的年度正 EPS，缺少输入时保留空缺。当前聊天工具不提供期权、商品期货行情或公告全文。
 
@@ -375,11 +436,11 @@ DSH 会自动启动[研究用 MCP 服务](#mcp-工具如何工作)，无需另�
 
 首次配置后台服务会把允许的启动选项和本机路径存入被 Git 忽略的 `data/workbench-launch.json`，不复制密钥。切回桌面模式前请在该终端执行 `unset EAL_DSH_ENABLED EAL_DSH_HOME EAL_DSH_PROVIDER EAL_DSH_MODEL`，然后按上表重设后台配置。前台启动直接使用当前终端环境。
 
-#### DSH 运行时和可选桌面扩展
+#### DSH 运行时和模型配置
 
-**在 DSH Desktop 里打开仓库根目录即可。** Standard 模式可发现项目 Skill。桌面端普通会话使用它自己的预设。工作台由后端注入研究预设、权限 Hook 和 MCP 服务。要让 Desktop 接管工作台的同一段对话，需启用本节的桌面控制扩展并移交会话。
+工作台后端独立加载研究预设、权限 Hook 和受限 CLI 工具。模型可选桌面 GPT 绑定或独立 DSH 配置，两种方式均无需启动 DSH Desktop。
 
-桌面 GPT 模式下，仓库仍是研究工作目录。`data/dsh-home/` 是工作台给 DSH 子进程指定的独立用户目录，存放 Profile 和会话状态。普通研究对话按主答角色的 DSH 会话复用进程和 MCP，常驻进程池最多同时运行四个进程。空闲五分钟或资源不足时回收，下一轮从会话日志恢复。取消或故障后不自动重发。模型分派、明确禁用工具的普通问答、评审和探测使用隔离的短进程。工作台关闭了配置热重载。不同类型的修改分别在工具批次、进程启动、会话创建或恢复时生效，详见[配置生效时点](docs/agent-architecture.md#会话对话轮次与热重载)。
+桌面 GPT 模式下，仓库仍是研究工作目录。`data/dsh-home/` 是工作台给 DSH 子进程指定的独立用户目录，存放 Profile 和会话状态。普通研究对话按主答角色的 DSH 会话复用宿主进程，常驻进程池最多同时运行四个宿主。每次研究命令独立启动一个短时 Python 进程。空闲五分钟或资源不足时回收，下一轮从会话日志恢复。取消或故障后不自动重发。模型分派、明确禁用工具的普通问答、评审和探测使用隔离的短进程。工作台关闭了配置热重载。不同类型的修改分别在工具批次、进程启动、会话创建或恢复时生效，详见[配置生效时点](docs/agent-architecture.md#会话对话轮次与热重载)。
 
 **复用 DSH Desktop 已配置的 GPT** 适用于 `openai` 官方路由、使用 DSH 本地命名引用 `OPENAI_API_KEY` 的场景。请先确认桌面端该路由可用。项目内被忽略的 `data/desktop-gpt.json` 仅保存所选模型的 `id`、`contextWindow`、`maxTokens` 三项公开参数，后两项是正整数。此文件存在且未设置 `EAL_DSH_ENABLED` 时，正常启动工作台即可使用所选 GPT。输入框旁显示绑定的模型 ID。
 
@@ -387,7 +448,7 @@ DSH 会自动启动[研究用 MCP 服务](#mcp-工具如何工作)，无需另�
 
 桌面绑定的 `id` 须符合 `gpt-*` 格式。仅在 Desktop 修改默认型号不会改变工作台绑定。更新启动配置文件后需重启后端，页面添加和切换型号即时生效。前台启动前设 `EAL_DSH_ENABLED=0` 可禁用全部模型。设为 `1` 则使用下述独立配置。
 
-工作台按本机 DSH 0.3.0-rc.3 的 `sdk-preset` 协议接入。使用独立目录和明确指定的路由，默认不发模型请求。若已在专用目录配置 DSH 提供方凭据，在启动服务的同一终端设置以下变量。示例中的两个 ID 请填入该目录已经配置的值。
+工作台通过 DSH 的 `sdk-preset` 接入。使用独立目录和明确指定的路由，默认不发模型请求。若已在专用目录配置 DSH 提供方凭据，在启动服务的同一终端设置以下变量。示例中的两个 ID 请填入该目录已经配置的值。
 
 ```sh
 export EAL_DSH_HOME="$HOME/.equity-independent-dsh"
@@ -402,32 +463,13 @@ export EAL_DSH_ENABLED=1
 
 服务持续运行时，页面通过 `/api/bootstrap` 建立连接，加载 `/api/sessions` 和 `/api/models`，随后轮询会话。DSH 子进程仅在需要时启动。
 
-[研究预设](equity_agent_lab/workbench/preset.py)为研究进程生成临时补丁。[原生 Hook](integrations/dsh/research-policy.mjs)核对两个项目 Skill、六个投资 Skill、权限与工具清单。不匹配时停止。[五项只读工具](#mcp-工具如何工作)按角色和参数白名单执行。预设禁止任意命令、任意网址、文件读写与交易。保留默认 Loop，不要把桌面控制扩展挂到研究助手。
-
-桌面控制是可选能力。服务启动前另设 `EAL_DESKTOP_ENABLED=1`，在 DSH Desktop 的 MCP 设置中增加一个 stdio 服务。用下面命令打印配置，把输出中 `insert[0].config` 的服务名、命令、参数和工作目录填入对应字段。无需重建工作台会话。
-
-```sh
-.venv/bin/python -B -m equity_agent_lab.workbench.desktop
-```
-
-支持补丁覆盖的 DSH 宿主也可生成独立文件，再作为额外的 `--patch` 加载。以下命令只管理该文件，不能自动改动 Electron 内部的设置。
-
-```sh
-mkdir -p data
-.venv/bin/python -B -m equity_agent_lab.workbench.desktop install "$PWD/data/equity-desktop.patch.yml"
-# 从宿主移除对应覆盖项后回滚
-.venv/bin/python -B -m equity_agent_lab.workbench.desktop rollback "$PWD/data/equity-desktop.patch.yml"
-```
-
-在聊天页面点击「交给桌面端」，桌面工具可列出已移交会话、查询状态、发送、停止或交还。工作台仍能观察，点击「工作台接手」后才可继续操作及审批。每次接手都会更换控制版本，旧请求失效。关闭扩展时先在 Desktop 移除该项，取消 `EAL_DESKTOP_ENABLED` 并重启工作台。所有桌面授权在服务重启时失效。插件只使用当前进程的本地令牌，文件位于 `data/desktop.token`，勿复制或共享。
-
-桌面控制扩展的离线验收使用隔离 DSH、固定回复适配器、真实浏览器和临时 MCP 服务。Electron 的 desktop profile 由应用独占，测试不会修改用户 GUI 设置或调用外部付费模型。
+[研究预设](equity_agent_lab/workbench/preset.py)为研究进程生成临时补丁。[原生 Hook](integrations/dsh/research-policy.mjs)核对两个项目 Skill、六个投资 Skill、权限与工具清单。不匹配时停止。[五项只读工具](#共享研究-cli)按角色和参数白名单执行。预设禁止模型自行执行任意命令、访问任意网址、读写任意文件或交易。工作台使用 DSH 默认 Loop。
 
 安装工作台依赖后，可用 `.venv/bin/python -B scripts/verify_dsh.py` 验证本机 DSH 集成。测试会在 macOS 沙箱中禁用网络，使用固定回复，不需要模型密钥。可选的桌面预设包用 `.venv/bin/python -B scripts/verify_desktop.py` 在隔离的 SDK 宿主中验证，不修改个人 Desktop。
 
 维护代码时可在仓库根目录用 Ruff 0.17.8 执行 `ruff check . --no-cache`，覆盖 Python 主程序、项目 Skill、脚本和测试。另用 `ruff check . --select E9,F,B006,B012,B019,B023 --no-cache` 复核语法、名称和循环变量捕获等问题。前端构建运行 `(cd frontend && npm run build)`。浏览器回放 `tests/browser.cjs` 会检查首页实际加载的脚本、切换页面后的草稿和分包加载失败时的恢复。
 
-如需联网复核贵州茅台的研究流程，运行 `.venv/bin/python -B scripts/verify_research.py --public-data`。脚本调用真实 DSH、只读 MCP 和公开数据源，用本地固定回复模拟模型，在临时数据库中串联归档、评审、首页和跟踪。它不验证线上模型的判断质量，不会开启个人定时任务。
+如需联网复核贵州茅台的研究流程，运行 `.venv/bin/python -B scripts/verify_research.py --public-data`。脚本调用真实 DSH、只读研究 CLI 和公开数据源，用本地固定回复模拟模型，在临时数据库中串联归档、评审、首页和跟踪。它不验证线上模型的判断质量，不会开启个人定时任务。
 
 ## 快速开始
 
@@ -456,7 +498,7 @@ python3 -B -m equity_agent_lab summarize --save < tests/fixtures/synthetic.json
 
 ### 2. 可选的 DSH 项目 Skill 调试
 
-按 [DSH 官方说明](https://github.com/deepseek-ai/deepseek-harness/blob/master/apps/cli/README.md) 安装并配置本机运行时和模型凭据。本项目在 DSH `0.3.0-rc.3` 上核对过目录和加载方式。从仓库根目录启动以发现项目 Skill，凭据保留在项目外。
+按 [DSH 官方说明](https://github.com/deepseek-ai/deepseek-harness/blob/master/apps/cli/README.md) 安装并配置本机运行时和模型凭据。从仓库根目录启动以发现项目 Skill，凭据保留在项目外。
 
 ```sh
 dsh --version
@@ -484,7 +526,7 @@ dsh headless "使用 stock-analysis，核对 600519.SH 最近已收盘交易日�
 | `investing-options` | 涉及期权时分析组合损益与对冲风险 |
 | `investing-commodity-futures` | 涉及上游商品时研究合约、周期和成本传导 |
 
-集合目录只做分类。每个扩展提供各自的研究方法，实际可取的数据取决于可用工具。运行 `.venv/bin/python -B scripts/verify_dsh.py` 可以在支持 sandbox-exec 的 macOS 上断网核对实际 Skill 加载、工具替身和续聊。
+集合目录只做分类。每个扩展提供各自的研究方法，实际可取的数据取决于可用工具。运行 `.venv/bin/python -B scripts/verify_dsh.py` 可以在支持 sandbox-exec 的 macOS 上断网核对实际 Skill 加载、受限 CLI 调用和续聊。
 
 ## 策略定义与回测
 
@@ -829,7 +871,7 @@ filings = get_announcements("000001.SZ", "2026-03-01", "2026-04-30", keyword="�
 
 ### 工作台与 Agent 如何协作
 
-**Web 工作台是主入口**。本地 FastAPI 服务可在前台运行，也可通过 macOS 的 launchd 在后台运行。投研助手统一接收各页面的对话请求。会话固定主型号与六个专家的独立选择或继承关系，后端按实际参与的 Agent 和型号计量。定时任务单独绑定型号。研究对话通过 DSH 调用只读工具，业务页面直接使用同一套 Python 计算引擎。桌面端可按需接手会话。
+**Web 工作台是主入口**。本地 FastAPI 服务可在前台运行，也可通过 macOS 的 launchd 在后台运行。投研助手统一接收各页面的对话请求。会话固定主型号与六个专家的独立选择或继承关系，后端按实际参与的 Agent 和型号计量。定时任务单独绑定型号。研究对话与桌面专家共用 [CLI](#共享研究-cli)、Skill 和 Python 业务服务。工作台只允许白名单内的研究命令。业务页面通过 FastAPI 直接调用 Python 服务。[桌面专家预设](#dsh-desktop-专家预设)可独立运行，不经过工作台后端。
 
 **研究对话按轮次分派**。投研助手直接处理常规问答，单项任务由对应子 Agent 主答。跨专业任务默认由投研助手汇总，用户指定主答时由该专业子 Agent 汇总。各协作者独立核对并返回摘要。只有需要模型判断分工时才额外发起隔离的无工具规划请求。详见[角色与快捷操作](#工作台如何匹配-agent)和[分派流程](docs/agent-architecture.md#分派和协作怎样运行)。
 
@@ -864,48 +906,47 @@ python3 -B scripts/render_architecture.py --check
 | --- | --- |
 | 工作台聊天 | React + TypeScript 提供会话列表、新建与续聊、流式输出、工具进度、审批、停止和断线恢复。从策略、股票、回测、实验室、入池记录、报告、投资论点、产业链或事件简报进入聊天时显式关联研究对象。实验讨论使用已完成的结果摘要。入池讨论使用原始依据。论点、产业链和简报会话只解析选定版本，不随来源更新 |
 | DSH 运行时 | 由本地后端独立管理，优先验证 [DSH SDK 预设](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/bundle/sdk-preset/README.zh.md)和 [JSON-RPC 会话接口](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/sdk/server/README.zh.md)。浏览器只连接应用 API。模型路由和凭据在服务端配置，按 [SDK 配置规则](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/bundle/sdk-app/README.zh.md)单独确认，不假设自动继承 Desktop 的 GPT 设置 |
-| 桌面端兼容 | 接管后，桌面控制工具按会话 ID 向工作台后端查询状态、发消息或停止执行。后端沿用该会话的分派方式并串行处理写操作。桌面端自行新建的项目会话独立运行 |
-| 业务服务 | FastAPI 和 MCP 复用同一套 Python 服务。策略、验证、模拟账户、追踪、定时任务、报告、论点和产业链各有稳定 ID。投资论点和产业链经用户确认后追加版本。产业链支持从公司反查上下游路径。事件日历按论点版本去重和生成简报，论点与事件都能按日期回看。聊天 Agent 只能通过受限工具查询与计算。SQLite 保存业务状态和索引，沿用现有研究结果文件 |
+| DSH Desktop | 项目链接插件按需加载六位专家与 Standard 工具。通过 CLI 复用研究计算和共享文档，独立管理会话 |
+| 业务服务 | FastAPI 和研究 CLI 复用同一套 Python 服务。策略、验证、模拟账户、追踪、定时任务、报告、论点和产业链各有稳定 ID。投资论点和产业链经用户确认后追加版本。产业链支持从公司反查上下游路径。事件日历按论点版本去重和生成简报，论点与事件都能按日期回看。聊天 Agent 只能通过受限工具查询与计算。SQLite 保存业务状态和索引，沿用现有研究结果文件 |
 | 定时任务 | 定量任务直接运行 M5，智能分析由后端提交给 DSH。每个任务只有一个调度来源，按任务与计划执行时点去重。关闭浏览器和 Desktop 后，已启用的任务仍由本机调度与后台服务运行。若运行时不可用，显示原因和重试入口 |
 | Agent 维护 | 仓库维护共享 Skill、预设构造代码和插件源码。各宿主按自己的加载入口启用。扩展研究流程时优先复用默认 Loop，在预设、Hook 和业务工具上增加能力 |
 
-### MCP 工具如何工作
+### 共享研究 CLI
 
-[MCP（Model Context Protocol，模型上下文协议）](https://modelcontextprotocol.io/specification/2025-11-25/server/tools)规定了应用怎样发现和调用工具。一个工具是一项有名称、用途和参数格式的操作。以“分析贵州茅台”为例，Skill 提供研究步骤和核验标准，模型选择要调用的工具，Python 服务负责实际取数和计算。
+两端使用同一套 [Skill](.agents/skills/) 和[只读研究命令](equity_agent_lab/workbench/research_cli.py)。Skill 说明怎样研究、如何核验证据。CLI 只执行一次请求，直接调用 Python 业务函数，向标准输出返回一个 JSON 结果后退出。查询公开资料仍需联网。查本地版本和研究记录无需启动 FastAPI 或连接模型。
 
-1. **发现工具**。[DSH 预设](equity_agent_lab/workbench/preset.py)启动本地 Python 子进程 `equity_agent_lab.workbench.mcp`。DSH 通过[标准输入输出](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports#stdio)交换 JSON-RPC 消息，初始化后用 `tools/list` 获取工具名、描述和参数格式。
-2. **选择并校验**。模型可先用 `stock_lookup` 核实简称和代码，再请求 `stock_research`。DSH 的[权限 Hook](integrations/dsh/research-policy.mjs)核对实际工具清单、名称和参数。[MCP 服务](equity_agent_lab/workbench/mcp.py)处理 `tools/call`，再次校验参数并选择预定义的本机接口。
-3. **取数和计算**。例如 `stock_research` 收到 `{"symbol":"600519.SH","scope":"overview"}` 后，会调用 `POST /api/research/stock`。[研究服务](equity_agent_lab/workbench/stock_research.py)校验证券和日期，按需调用公开数据源及计算引擎，返回指标、时间、来源和缺口。工作台展示调用状态，模型根据结果组织回答。
-
-| 研究工具 | 工作台接口 | 用途 |
+| 工作台原生工具 | Desktop 或终端子命令 | 用途 |
 | --- | --- | --- |
-| `stock_lookup` | `POST /api/research/lookup` | 查询证券简称与代码 |
-| `stock_research` | `POST /api/research/stock` | 个股综合研究或单项取数 |
-| `stock_backtest` | `POST /api/research/backtest` | 使用真实日线和已有策略版本回测 |
-| `strategies` | `GET /api/strategies` | 查询策略规则和版本编号 |
-| `records` | `GET /api/records` | 列出本地研究成果 |
+| `eal_stock_lookup` | `stock_lookup` | 核对证券简称与代码 |
+| `eal_stock_research` | `stock_research` | 综合研究或按 `scope` 查询行情、财报、公告等 |
+| `eal_strategies` | `strategies` | 列出工作台日线策略、版本与 ID |
+| `eal_stock_backtest` | `stock_backtest` | 使用指定版本和真实未复权日线回测，只返回摘要 |
+| `eal_records` | `records` | 列出 `data/results/` 中可供工作台查看的研究记录 |
 
-研究预设按角色授权上表中的 MCP 工具，另有 DSH 自带的 `skill` 工具加载研究说明。模型不能自选网址、执行 Shell、写入研究成果或下单。桌面控制工具使用独立清单和授权。可运行 `.venv/bin/python -B -m unittest discover -s tests -p test_research_mcp.py -v`，在隔离端口验证 MCP 进程、HTTP 接口和回测结果，无需模型或公网。
+**工作台**由 [DSH 预设](equity_agent_lab/workbench/preset.py)注册原生工具。模型选择操作并给出结构化参数。[权限 Hook](integrations/dsh/research-policy.mjs)核对角色、任务范围和参数，[CLI 适配器](integrations/dsh/research-cli.mjs)把允许的字段逐项传给固定的 Python 命令。比如模型传入的 `strategy_id` 会映射到 `--strategy-id`。没有通用 Shell，模型不能指定程序、文件、网址或保存选项。策略草稿预览只允许加载策略 Skill，单独询价只允许核对代码和查询快照。归档、评审和跟踪由工作台另行授权。
 
-### MCP 与 CLI 怎么选
+**Desktop** 的六位专家通过 Standard 的命令工具使用同一入口，具体权限由桌面宿主和本机审批控制。安装[工作台依赖](#启动工作台)后，可在仓库根目录手动验证。前两条命令可离线运行，后两条访问公开数据源。回测前从 `strategies` 的结果中选择已核实的版本，将其 `id` 赋给 `STRATEGY_ID`。
 
-以查贵州茅台行情为例，两条路径复用同一个 Python 行情函数。MCP 服务本身也可以通过命令行启动。
+```sh
+.venv/bin/python -B -m equity_agent_lab.workbench.research_cli --help
+.venv/bin/python -B -m equity_agent_lab.workbench.research_cli strategies
+.venv/bin/python -B -m equity_agent_lab.workbench.research_cli stock_research --symbol 600519.SH --scope quote
+.venv/bin/python -B -m equity_agent_lab.workbench.research_cli stock_backtest \
+  --strategy-id "$STRATEGY_ID" --symbol 600519.SH --start 2025-01-06 --end 2025-01-17
+```
 
-| 使用场景 | 调用路径 | 返回内容 |
-| --- | --- | --- |
-| 终端调试或脚本批处理 | `python3 -B -m equity_agent_lab query quote 600519.SH` → [CLI](equity_agent_lab/__main__.py) → `market.get_quote` | 命令向标准输出写 JSON，调用方检查退出码和警告 |
-| 工作台研究对话 | DSH 通过 MCP 调用 `stock_research`，输入 `symbol=600519.SH` 和 `scope=quote` → [研究服务](equity_agent_lab/workbench/stock_research.py) → `market.get_quote` | 返回供模型核对的行情摘要、来源、时点和异常说明 |
+[研究服务](equity_agent_lab/workbench/stock_research.py)校验证券和日期，复用行情、披露与回测引擎。命令失败返回非零退出码。命令成功时也要核对结果中的 `status`、`warnings` 和各部分缺口。查版本和按版本回测不会创建或改写数据库。新克隆尚无数据库时，可直接使用仓库内置的 `one-down` 和 `three-down` 第 1 版。要验证本地策略文件、执行组合实验或按授权交换报告时，请在终端或桌面使用[基础 CLI](equity_agent_lab/__main__.py)或[报告交换命令](#桌面端和工作台共享研究文档)。
 
-CLI 是命令行接口，参数和输出由程序定义。MCP 是宿主与工具服务之间的协议，统一工具发现、输入描述与调用方式。研究通道的五个工具由项目自行定义。工作台的只读限制来自预设、Hook 和后端校验。可选的桌面控制工具使用另一份清单。
+**服务生命周期**。浏览器、工作台会话及已启用的工作台定时任务需要 FastAPI 持续运行。业务页面和调度器直接调用 Python 服务。桌面研究与手工命令可以在工作台关闭时运行。研究 CLI 不监听端口，不向本机 API 转发请求，也无需额外启动常驻进程。
 
-[Anthropic 最初发布 MCP](https://www.anthropic.com/news/model-context-protocol)，后将项目[捐给 Linux Foundation 旗下的 AAIF](https://blog.modelcontextprotocol.io/posts/2025-12-09-mcp-joins-agentic-ai-foundation/)。[MCP 项目维护者](https://modelcontextprotocol.io/community/governance)负责技术决策，重大修改经过 [SEP 提案流程](https://modelcontextprotocol.io/community/sep-guidelines)。官网与规范源文件在[公开仓库](https://github.com/modelcontextprotocol/modelcontextprotocol)，可直接对照 [2025-11-25 版 Tools 源文档](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/docs/specification/2025-11-25/server/tools.mdx)。
+运行 `.venv/bin/python -B -m unittest discover -s tests -p test_restricted_cli.py -v` 可在隔离环境验证命令、权限边界及回测结果，无需模型和公网。
 
 ### 已有模块
 
 | 项目位置 | 当前职责 |
 | --- | --- |
 | [AGENTS.md](AGENTS.md) | 研究边界、证据要求与开发约定 |
-| [工作台服务](equity_agent_lab/workbench/) | HTTP、SQLite、任务调度、MCP 控制、审批与 DSH 进程 |
+| [工作台服务](equity_agent_lab/workbench/) | HTTP、SQLite、任务调度、受限 CLI、审批与 DSH 进程 |
 | [模型管理](equity_agent_lab/workbench/models.py) 与 [后台服务](equity_agent_lab/workbench/service.py) | 本地模型目录、角色默认值、用量与健康检查，macOS 后台服务和登录自启 |
 | [工作台页面](frontend/src/) | React 与 TypeScript，图表采用交互式 SVG |
 | [投资论点](equity_agent_lab/workbench/theses.py) 与 [研究记忆页面](frontend/src/Theses.tsx) | 从指定来源提炼草稿，核对正反证据和复核计划，保存版本并按上海日期回看 |
@@ -920,7 +961,8 @@ CLI 是命令行接口，参数和输出由程序定义。MCP 是宿主与工具
 | [策略研究](.agents/skills/strategy-research/SKILL.md) | 把想法转成可检验的规则，定义基准、成本和样本外验证 |
 | [股票分析](.agents/skills/stock-analysis/SKILL.md) | 综合财报、行业与事件，寻找反证和下次验证点 |
 | [投资 Skill](docs/skill-dependencies.md) | 六个独立方法及配套资源 |
-| [命令行](equity_agent_lab/__main__.py) | 供 DSH 和开发者调用同一条计算命令 |
+| [共享研究 CLI](equity_agent_lab/workbench/research_cli.py) | 两端共同的五项只读研究操作，工作台由[原生工具](integrations/dsh/research-cli.mjs)按权限执行 |
+| [基础命令行](equity_agent_lab/__main__.py) | 用于文件策略、序列处理、组合验证及周期任务 |
 | [统一数据查询](equity_agent_lab/market/) | 在内存中查询行情和披露信息，检查证券、市场时点、交易日与来源冲突 |
 | [序列输入](equity_agent_lab/providers.py) | 读取标准输入、校验数据、计算指纹 |
 | [计算引擎](equity_agent_lab/engines.py) | 计算区间涨跌幅与历史峰值至后续低点的最大回撤 |
@@ -945,11 +987,12 @@ CLI 是命令行接口，参数和输出由程序定义。MCP 是宿主与工具
 | 路径 | 用途 | 随 Git 分发 |
 | --- | --- | --- |
 | [AGENTS.md](AGENTS.md) · [agents/](agents/) | 项目工作约定，投研助手及六位专家的提示词和预设 | 是 |
-| [.agents/skills/](.agents/skills/) · [integrations/](integrations/) | 八个独立 Skill，DSH 适配、权限与桌面控制 | 是 |
+| [.agents/skills/](.agents/skills/) · [integrations/](integrations/) | 八个独立 Skill、DSH 适配、权限 Hook 与可选桌面专家预设 | 是 |
 | [equity_agent_lab/](equity_agent_lab/) · [frontend/](frontend/) | Python 引擎、CLI、工作台服务与前端 | 是 |
 | [examples/](examples/) · [examples/strategies/](examples/strategies/) | 配置和内置策略示例 | 是 |
 | [docs/](docs/) · [scripts/](scripts/) · [tests/](tests/) | 架构与维护文档、工程脚本、离线验证 | 是 |
 | `data/lab.sqlite3` | 个人策略版本、研究文档、快照、论点、任务和模拟状态 | 否 |
+| `data/reports/` · `data/strategies/` | Markdown 成品及导出快照、个人策略文件。工作台策略版本仍在数据库中 | 否 |
 | `data/results/` · `data/strategy-references/` | 已保存的实验成果和个人收集的参考资料 | 否 |
 | `data/dsh-home/` · `data/` 内的本机配置 | 工作台运行状态、模型和服务设置，按需创建 | 否 |
 | `data/development/` · `data/backups/` | 本机开发验收记录与迁移备份，按需创建 | 否 |
@@ -965,7 +1008,7 @@ CLI 是命令行接口，参数和输出由程序定义。MCP 是宿主与工具
 新克隆无需迁移。旧版请在**更新代码前**停止写入、退出服务，备份 `data/`、`results/`、`strategy-references/` 和自定义策略，包含 Git 已跟踪的旧笔记与本地忽略文件。备份保存在仅本人可读的位置，按相对路径、文件数和 SHA-256 核对。工作台重启后无法再显示仅在内存中的对话正文，请先归档需要保留的内容。
 
 1. 将旧 `results/` 的内容迁到 `data/results/`，将个人 `strategy-references/` 的内容迁到 `data/strategy-references/`。目标已有同名文件时逐一比较，内容不一致保留双方，先解决冲突再继续。不要把原始资料放入历史结果目录。
-2. 更新后用 `examples/strategies/` 引用内置示例。检查自编任务中指向旧 `strategies/` 的路径。任务文件中的相对路径以任务所在目录为准。自定义 JSON 单独保留在 `data/`，数据库保存的版本不用重建。
+2. 更新后用 `examples/strategies/` 引用内置示例。检查自编任务中指向旧 `strategies/` 的路径。任务文件中的相对路径以任务所在目录为准。自定义策略 JSON 单独保留在 `data/strategies/`。已有文件无需强制搬迁，移动时同步更新引用它的任务路径。数据库保存的版本不用重建。
 3. 在仓库根目录执行 `.venv/bin/python -B -m equity_agent_lab history`，核对历史结果、无效文件和工作台记录，确认无误再清理旧副本。需要回退时先保留迁移后新增资料，在独立副本中恢复原目录和同一时点的数据库，详见[回退](docs/releases.md#回退)。
 
 ## 数据与结果边界
@@ -993,7 +1036,9 @@ CLI 是命令行接口，参数和输出由程序定义。MCP 是宿主与工具
 
 ## 开发计划
 
-M0–M5 提供可复算的研究能力。M6 起先打通内置聊天和共享业务服务，再逐步增加业务页面。桌面端兼容从接入 DSH 时就要验证。项目不包含实盘下单。
+下表记录各阶段交付时的方案。M6、M27、M29 曾使用的研究 MCP 已由[共享研究 CLI](#共享研究-cli)替代。
+
+M0–M5 提供可复算的研究能力。M6 起先打通内置聊天和共享业务服务，再逐步增加业务页面。桌面专家预设单独验证。项目不包含实盘下单。
 
 M0 至 M24 的交付情况见下表。对话、审核和跟踪的交付记录见 [M25 至 M34 投研自动化](#m25-至-m34-投研自动化)。
 
@@ -1005,14 +1050,14 @@ M0 至 M24 的交付情况见下表。对话、审核和跟踪的交付记录见
 | M3 · 已完成 | 指定历史股票池、9 个因子、4 个指数基准、组合风险指标、样本内策略比较和样本外检验 | 相同输入复算一致，核对成员数、退市、披露与数据修订，改变样本外行情不影响名单和训练结果 |
 | M4 · 已完成 | 候选名单交接、同期财务比较、指定同业、公告事件、DCF 与 DDM 情景 | 判断可追溯至带日期的证据，列出反证、未决冲突和失效条件，后续收益不参与公司判断 |
 | M5 · 已完成 | 单次任务与 macOS 日历调度共用入口，支持按研究记录回看和比较 | 重复执行不重复写入，失败可定位，保存范围与手工执行一致，调度由用户显式启用 |
-| M6 · 已完成 | 共享业务服务、SQLite、FastAPI、MCP，验证独立 DSH 运行时和双端控制 | 关闭 Desktop 后，工作台最小聊天页面仍能发消息、接收流式回复、审批工具和停止任务。桌面端可通过控制接口操作同一 Agent，不重复执行 |
+| M6 · 已完成 | 共享业务服务、SQLite、FastAPI、MCP，验证独立 DSH 运行时 | 关闭 Desktop 后，工作台最小聊天页面仍能发消息、接收流式回复、审批工具和停止任务 |
 | M7 · 已完成 | 工作台框架、完整 AI 聊天、首页仪表盘、策略管理 | 能恢复会话、从页面带入上下文、创建策略版本，从聊天和策略页打开同一份结果 |
 | M8 · 已完成 | 策略验证与历史收益 | 复用 M2、M3，展示交易明细、组合净值、基准和样本外表现。只留存所需的衍生结果 |
 | M9 · 已完成 | 前向模拟与策略收益 | 从启用日逐日更新模拟持仓、成交和收益，与历史回测分开展示，重复执行不重复记账 |
 | M10 · 已完成 | 股票追踪 | 维护自选股、关注理由、指标、事件时间线和假设失效条件，可从个股页发起研究 |
 | M11 · 已完成 | 研究报告中心 | Agent 输出可按授权归档、追溯证据和比较版本，支持从报告继续对话 |
 | M12 · 已完成 | 可视化定时任务与执行记录 | 从工作台配置选股与后续分析，显式启停、查看失败和重试，验证不依赖桌面端在线 |
-| M13 · 已完成 | DSH 专用预设、Hook 与桌面端扩展 | 两端复用研究规则，验证权限、接手、取消和插件回滚。自定义 Loop 按需评估 |
+| M13 · 已完成 | DSH 专用预设与 Hook | 验证研究权限、调用限制与取消。自定义 Loop 按需评估 |
 | M14 · 已完成 | 工作台独立加载六项 investing 扩展，自动查询沪深 A 股，展示证据状态并复用 M2 回测 | 在[股票研究](#让聊天自主研究股票)中核对来源、缺失数据和工具调用 |
 | M15 · 已完成 | [模型与服务管理](#模型与服务) | 聊天可切换模型，管理多个提供方，分别配置主 Agent 与专业子 Agent 的型号，定时任务保存独立绑定。区分本地后端、DSH、模型、行情源与调度器的状态，支持后台启停、重启和登录自启。每轮记录模型、耗时、Token 与费用，标明估算和缺失值。 |
 | M16 · 已完成 | [投资论点与研究记忆](#投资论点与研究记忆) | 从追踪或报告提炼假设，人工确认支持与反对证据、失效条件和复核日期。保留版本，能按当时可见信息回看判断。 |
@@ -1034,7 +1079,7 @@ M0 至 M24 的交付情况见下表。对话、审核和跟踪的交付记录见
 | 阶段 | 交付范围 | 验收条件 |
 | --- | --- | --- |
 | M25 · 已完成 | 迁移工作台运行目录，随仓库分发八个 Skill | 将工作台专用状态迁至 `data/dsh-home/`。前后台、旧会话、模型绑定与任务重试均可用，迁移可回退。统一使用 `.agents/skills/`。在无原机目录和个人配置的干净克隆中，八个 Skill 可分别发现、加载并通过离线验证 |
-| M26 · 已完成 | 发现、注册和选择 Agent | 项目加载器扫描 `agents/*/preset.yml`，校验角色、提示词、工具权限与子 Agent 引用。投研助手从所有工作台页面接收对话，按问题和快捷操作调度六个专业子 Agent。分别验证 Desktop 自定义预设的显式注册与选择、工作台会话移交。详见[入口与选择方式](docs/agent-architecture.md#怎样选择投研-agent) |
+| M26 · 已完成 | 发现、注册和选择 Agent | 项目加载器扫描 `agents/*/preset.yml`，校验角色、提示词、工具权限与子 Agent 引用。投研助手从所有工作台页面接收对话，按问题和快捷操作调度六个专业子 Agent。单独验证 Desktop 六个专家预设的显式注册与选择。详见[入口与选择方式](docs/agent-architecture.md#怎样选择投研-agent) |
 | M27 · 已完成 | 常驻 DSH Runtime、连接复用与缓存统计 | 普通研究对话跨轮复用进程和 MCP 连接，隔离评审与首页解读。验证多会话隔离、取消、断线恢复及异常重启。对照首字延迟和资源占用，分别统计未缓存输入、缓存读取、缓存写入和输出，无法确定的缺失值标为未知。日常关闭热重载 |
 | M28 · 已完成 | 对话中的任务规划与权限 | 区分只读问答、生成草稿和持续跟踪。展示步骤、数据范围、调用预算和进度。只问行情时不会启动整套研究。可取消、检查中断位置，相同请求编号不会重复发起模型调用或重复保存 |
 | M29 · 已完成 | 证据查询与原件核对 | 扩展研究 MCP 的只读能力。公告索引可追到获准来源的原件、页码、可得日和更正记录。取数失败、只有标题、证据冲突均明确标记，不把正文当作指令 |

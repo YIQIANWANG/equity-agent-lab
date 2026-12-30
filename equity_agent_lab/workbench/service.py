@@ -18,7 +18,7 @@ from ..storage import staging_file
 
 ROOT = Path(__file__).resolve().parents[2]
 _PATH = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
-_FLAGS = {"EAL_DSH_ENABLED", "EAL_DESKTOP_ENABLED"}
+_FLAGS = {"EAL_DSH_ENABLED"}
 _ROUTE = {"EAL_DSH_PROVIDER", "EAL_DSH_MODEL", "EAL_DSH_HOME"}
 _ACTIONS = ("start", "stop", "restart", "status", "enable", "disable", "configure")
 _DETAIL = {
@@ -109,9 +109,14 @@ def _route(path, *, initialize=False, configure=False):
         profile = json.loads(raw)
         # A stopped, disabled service can replace a stale path after an upgrade.
         # The original record must still be canonical, and _capture checks all new paths.
-        env = _validate(profile.get("route") if isinstance(profile, dict) else None,
-                        check_paths=not configure)
-        if _encode(env) != raw:
+        route = profile.get("route") if isinstance(profile, dict) else None
+        # Validate old profiles without forwarding their retired flag to the workbench.
+        env = route
+        if isinstance(route, dict) and route.get("EAL_DESKTOP_ENABLED") in ("0", "1"):
+            env = route.copy()
+            del env["EAL_DESKTOP_ENABLED"]
+        _validate(env, check_paths=not configure)
+        if _encode(route) != raw:
             raise Conflict("无法确认后台路由文件来源，保留原文件")
         if not configure:
             return env

@@ -1,4 +1,4 @@
-"""Bind consent to one archived thesis, material digest, route and web grant."""
+"""Bind consent to one archived thesis, material digest, route and session version."""
 from __future__ import annotations
 
 from pydantic import Field, StrictBool
@@ -29,7 +29,7 @@ def latest(store, thesis):
 
 def _preview(panel, key, body, *, replay=False):
     chat = panel.chat
-    chat.check(key,"web",body.epoch)
+    chat.check(key,body.epoch)
     saved = chat.store.get("archives",body.task_id)
     if saved["session_id"] != key or not saved["saved"].get("thesis"):
         raise Conflict("请从该会话已归档的论点版本发起评审")

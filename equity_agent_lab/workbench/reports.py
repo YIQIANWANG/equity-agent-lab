@@ -13,6 +13,8 @@ from ..backtest.data import fingerprint
 from .store import Conflict
 
 Key = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+MAX_DOCUMENT_CHARS = 30000
+_PRIVATE = re.compile(r"(?i)(?:/Users/|/home/|/root/|~/|file://|[a-z]:\\Users\\)")
 _SECRET = re.compile(
     r"(?i)(?<![a-z0-9])(?:sk-|gh[pousr]_|github_pat_|xox[baprs]-|AKIA)[a-z0-9_-]{6,}"
     r"|-----BEGIN [^-]*PRIVATE KEY|bearer\s+\S+|://[^/\s]+:[^/\s]+@"
@@ -60,7 +62,7 @@ class Graph(BaseModel):
 class _Document(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, hide_input_in_errors=True)
     title: str = Field(min_length=1, max_length=160)
-    excerpt: str = Field(min_length=1, max_length=30000)
+    excerpt: str = Field(min_length=1, max_length=MAX_DOCUMENT_CHARS)
     summary: str = Field(min_length=1, max_length=2000)
     source: str = Field(min_length=1, max_length=500)
     evidence_date: str
@@ -97,7 +99,10 @@ def _public(row):
 
 
 def get_report(store, key):
-    return _public(store.get("reports", key))
+    row = _public(store.get("reports", key))
+    if row["id"] != key:
+        raise ValueError("报告编号不一致")
+    return row
 
 
 def get_active_report(store, key):
@@ -115,15 +120,24 @@ def _check_unused(store, key):
         raise Conflict("此文档已彻底删除，请重新发起研究")
 
 
+def has_private_path(value):
+    """Check original strings before JSON or repr can escape path separators."""
+    if isinstance(value, dict):
+        return any(has_private_path(k) or has_private_path(v) for k, v in value.items())
+    if isinstance(value, (list, tuple)):
+        return any(has_private_path(item) for item in value)
+    return isinstance(value, str) and bool(_PRIVATE.search(unicodedata.normalize("NFKC", value)))
+
+
 def check_research_text(*values):
     """Keep credentials, code and recognizable raw series out of saved conclusions."""
     for value in values:
         text = unicodedata.normalize("NFKC", value)
         table = re.sub(r"""[*`"']""", "", text)
-        if (not text.strip() or _SECRET.search(text) or _RAW.search(text) or _RAW.search(table)
+        if (not text.strip() or _PRIVATE.search(text) or _SECRET.search(text) or _RAW.search(text) or _RAW.search(table)
                 or len(_DATED_VALUE.findall(table)) >= 2
                 or any(unicodedata.category(c) in ("Cc", "Cf") and c not in "\n\r" for c in text)):
-            raise ValueError("仅允许结论和证据定位，请移除凭据、代码及原始数据")
+            raise ValueError("仅允许结论和证据定位，请移除私人路径、凭据、代码及原始数据")
 
 
 def create_document(store, *, request_id, title, excerpt, summary, source, evidence_date,
@@ -280,13 +294,17 @@ def _purge_plan(store, ids):
     return {"blocked": blocked, "approval": fingerprint(["purge-reports", stamps, blocked])}
 
 
+def list_reports(store):
+    rows = store.snapshot("reports", "report_status")
+    deleted = {r["id"] for r in rows["report_status"] if r["deleted"] or r.get("purged")}
+    ordered = sorted(rows["reports"], key=lambda r: (r["updated"], r["id"]), reverse=True)
+    return [dict(_public(row), deleted=row["id"] in deleted) for row in ordered]
+
+
 def register(app, store, chat):
     @app.get("/api/reports")
     def versions():
-        rows = store.snapshot("reports", "report_status")
-        deleted = {r["id"] for r in rows["report_status"] if r["deleted"]}
-        ordered = sorted(rows["reports"], key=lambda r: (r["updated"], r["id"]), reverse=True)
-        return [dict(_public(row), deleted=row["id"] in deleted) for row in ordered]
+        return list_reports(store)
 
     @app.post("/api/reports/trash/preview")
     def preview(body: TrashSelection):

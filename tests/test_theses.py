@@ -266,6 +266,17 @@ class ThesisTests(ServiceCase):
             self.assertNotIn(value, context.prompt(self.store, {"kind": "thesis", "id": old["id"]}, "复核"))
         self.assertEqual(self.items(), [revised, old])
 
+    def test_legacy_paths_in_thesis_origin_and_session_reference_are_not_sent(self):
+        row = self.save()
+        ref = {"kind": "thesis", "id": row["id"]}
+        with self.assertRaisesRegex(ValueError, "私人路径"):
+            context.prompt(self.store, dict(ref, label="~/private/旧论点"), "复核")
+        old = dict(row, origin=dict(row["origin"], label=r"C:\Users\private\legacy"))
+        with patch("equity_agent_lab.workbench.theses.get_thesis", return_value=old), self.assertRaisesRegex(
+                ValueError, "私人路径"):
+            context.prompt(self.store, ref, "复核")
+        self.assertIn(row["hypothesis"], context.prompt(self.store, ref, "复核"))
+
     def test_chat_resolves_only_the_chosen_version(self):
         first = self.save()
         session = self.api.post("/api/sessions", json={"title": "回看论点",

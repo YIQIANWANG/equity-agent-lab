@@ -1,4 +1,4 @@
-"""Read-only research. Raw provider responses never cross the MCP boundary."""
+"""Read-only research. Share bounded summaries with the HTTP and CLI entrypoints."""
 from __future__ import annotations
 
 import math
@@ -20,6 +20,7 @@ from ..market.lookup import lookup
 from ..providers import CloseSeries
 from ..strategy_inputs import online_history
 from . import disclosure_research as disclosures
+from .store import Store
 from .strategies import strategy
 
 Day = Annotated[str, Field(pattern=r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")]
@@ -246,7 +247,7 @@ def research(body: Research):
     return _response(symbol, sections)
 
 
-def backtest(store, body: Backtest):
+def backtest(root, body: Backtest):
     symbol = _symbol(body.symbol)
     first, end = market._day(body.start), market._day(body.end)
     _window(first, end, 1830)
@@ -254,7 +255,9 @@ def backtest(store, body: Backtest):
         raise ValueError("回测至少需要两个交易日")
     if _closed(end, datetime.now(SHANGHAI)) < end:
         raise ValueError("当日日线尚未完成，结束日须选最近已收盘日期")
-    spec = strategy(store, body.strategy_id)
+    # Close the database snapshot before fetching data or simulating.
+    with Store.read_only(root) as store:
+        spec = strategy(store, body.strategy_id, read_only=True)
     spec.pop("id")
     parsed = parse_strategy(spec)
 
@@ -271,17 +274,16 @@ def backtest(store, body: Backtest):
     return _response(symbol, {"backtest": _checked(simulate)})
 
 
-def register(app, store):
-    @app.post("/api/research/lookup")
-    def candidates(body: Lookup):
-        matches = lookup(body.name)
-        return {"source": "cninfo", "candidates": matches,
-                "note": "核对证券简称及代码，歧义时先确认，空结果不代表未上市"}
+def candidates(body: Lookup):
+    matches = lookup(body.name)
+    return {"source": "cninfo", "candidates": matches,
+            "note": "核对证券简称及代码，歧义时先确认，空结果不代表未上市"}
 
-    @app.post("/api/research/stock")
-    def stock(body: Research):
-        return research(body)
+
+def register(app, store):
+    app.post("/api/research/lookup")(candidates)
+    app.post("/api/research/stock")(research)
 
     @app.post("/api/research/backtest")
     def simulate(body: Backtest):
-        return backtest(store, body)
+        return backtest(store.root, body)

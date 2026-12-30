@@ -5,6 +5,7 @@ from datetime import date
 
 from ..backtest.data import fingerprint
 from .drafts import resolve_codes
+from .strategies import strategies
 from .strategy_draft import preview
 
 
@@ -86,7 +87,8 @@ def confirmed_backtest(store, message, context, evidence):
     remaining = re.sub(r"(?:A股|标的|股票)\s*[\u4e00-\u9fff]{2,8}\s*[(（]?(?=" + ticker + ")",
                        " ", remaining, flags=re.IGNORECASE)
     remaining = re.sub(ticker, "\n", remaining, flags=re.IGNORECASE)
-    catalog = {row["id"]: row["definition"] for row in store.all("strategies")}
+    # The read-only CLI can use a bundled version before the UI has seeded the database.
+    catalog = {row["id"]: row for row in strategies(store, read_only=True)}
     names = set()
     # Prefer complete names when both a substring and its extension are stored.
     for name in sorted({spec["name"] for spec in catalog.values()}, key=len, reverse=True):

@@ -1,9 +1,20 @@
 {
   "name": "equity-lab-presets",
   "version": "1.0.0",
-  "description": "Equity Agent Lab · 七个项目研究角色，适用于 DSH Desktop",
+  "description": "Equity Agent Lab · 从项目 agents/ 加载六位投研专家，使用 DSH Standard 工具",
   "private": true,
-  "files": ["cordis.patch.yml"],
-  "exports": {"./cordis.patch.yml": "./cordis.patch.yml", "./package.json": "./package.json"},
-  "dsh": {"bundle": {"patch": "./cordis.patch.yml"}}
+  "files": [
+    "cordis.patch.yml",
+    "index.mjs"
+  ],
+  "exports": {
+    ".": "./index.mjs",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
 }

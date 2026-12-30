@@ -16,7 +16,7 @@ def _signature(args, env, params, overlay):
     home = Path(env["DSH_HOME"])
     profile = home / "profiles/sdk-preset"
     files = [profile / "cordis.patch.yml", profile / "package.json", home / ".credentials.yaml",
-             root / "AGENTS.md", root / "equity_agent_lab/workbench/mcp.py",
+             root / "AGENTS.md", root / "equity_agent_lab/workbench/research_cli.py",
              *sorted((root / "integrations/dsh").glob("*.mjs")),
              *sorted((root / ".agents/skills").glob("*/SKILL.md"))]
     if "equity-gpt-credentials" in overlay:

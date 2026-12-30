@@ -62,13 +62,16 @@ class Sources(ServiceCase):
 
     def test_one_request_pins_both_steps_across_concurrent_model_change_and_replay(self):
         catalog = self.app.state.chat.catalog
+        catalog._register(models.GPT(model="gpt-extra", contextWindow=4096, maxTokens=300), "user")
+        added = next(r.id for r in catalog.routes.values() if r.source == "user")
+        catalog.defaults["investment-assistant"] = added
         started = Event()
         gate = self.api.portal.call(asyncio.Event)
         calls = []
-        body = dict(self.body, review={"symbol": "600001", "authorized": True})
+        body = dict(self.body, model_id=added, review={"symbol": "600001", "authorized": True})
 
-        async def respond(prompt, resume, emit, approve, *, route, **kwargs):
-            calls.append(route[:2])
+        async def respond(prompt, resume, emit, approve, *, gpt, **kwargs):
+            calls.append(gpt["id"])
             if "文档整理。" in prompt:
                 started.set()
                 await asyncio.wait_for(gate.wait(), timeout=5)
@@ -89,6 +92,8 @@ class Sources(ServiceCase):
                 self.assertEqual(self.api.post(self.path, json=body).status_code, 409)
                 defaults = {**catalog.defaults, "investment-assistant": self.other}
                 self.api.post("/api/models/defaults", json={"defaults": defaults, "rev": catalog.rev}).raise_for_status()
+                remove = {"id": added, "rev": catalog.rev}
+                self.assertEqual(self.api.post("/api/models/remove", json=remove).status_code, 409)
             finally:
                 self.api.portal.call(gate.set)
             doc = request.result().raise_for_status().json()
@@ -98,8 +103,9 @@ class Sources(ServiceCase):
             self.assertEqual(self.api.post(self.path, json=changed).status_code, 409)
             row = self.finish()
         self.assertEqual((row["report_id"], row["symbol"], row["model_id"], row["status"]),
-                         (doc["id"], "600001.SH", self.primary, "ready"))
-        self.assertEqual(calls, [("primary", "primary")] * 6)
+                         (doc["id"], "600001.SH", added, "ready"))
+        self.assertEqual(calls, ["gpt-extra"] * 6)
+        self.api.post("/api/models/remove", json=remove).raise_for_status()
         self.assertEqual(len(self.store.all("usage")), 6)
         self.assertNotIn("原件标记", str(self.store.snapshot("imports", "reports", "viewpoints")))
 
@@ -140,6 +146,17 @@ class Sources(ServiceCase):
             answer = dict(self.answer, edges=[dict(self.answer["edges"][0], **edge)])
             with patch("equity_agent_lab.workbench.writing.generate", return_value=json.dumps(answer)):
                 self.assertEqual(self.api.post(self.path, json=self.body).status_code, 400)
+        self.assertFalse(self.store.all("reports"))
+
+    def test_private_paths_are_blocked_before_submission_and_before_storage(self):
+        with patch("equity_agent_lab.workbench.writing.generate") as generate:
+            for field in ("title", "source", "text"):
+                for location in ("~/private/报告.pdf", "/root/投资", "～／私人材料", r"C:\Users\example"):
+                    body = {**self.body, field: "资料 " + location}
+                    self.assertEqual(self.api.post(self.path, json=body).status_code, 400)
+            generate.assert_not_called()
+            generate.return_value = json.dumps({**self.answer, "summary": "参考 ~/private/资料"})
+            self.assertEqual(self.api.post(self.path, json=self.body).status_code, 400)
         self.assertFalse(self.store.all("reports"))
 
     def test_source_echo_is_never_a_document(self):

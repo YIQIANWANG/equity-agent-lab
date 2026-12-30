@@ -32,8 +32,12 @@ def visible_record(store, key):
 
 
 def visible_records(store, limit=20):
+    return visible_records_at(store.root, limit)
+
+
+def visible_records_at(root, limit=20):
     # Filter before pagination so old offline runs cannot crowd out real results.
-    archive = list_records(store.root / RESULTS, limit=limit, online_only=True)
+    archive = list_records(root / RESULTS, limit=limit, online_only=True)
     for row in archive["records"]:
         row["synthetic"] = False  # Preserve the records API for existing clients.
     return archive
@@ -113,8 +117,10 @@ def resolve(store, kind, key):
                                 "support_gap", "opposition_gap", "invalid_if", "review_on", "origin",
                                 "context", "support_note", "opposition_note") if k in row}
     if kind == "report":
-        from .reports import get_active_report
+        from .reports import check_research_text, get_active_report
         row = get_active_report(store, key)
+        # Old reports remain viewable locally. Check them again before sharing a prompt.
+        check_research_text(row["title"], row["source"], row["excerpt"])
         return f'{row["title"]} · v{row["version"]}', {
             k: row[k] for k in ("title", "version", "excerpt", "evidence_date", "source", "digest")}
     if kind == "watch":
@@ -144,7 +150,11 @@ def prompt(store, ctx, message):
         raise ValueError("旧样本复盘已停用，请从当前复盘重新发起讨论")
     if ctx["kind"] == "watch" and data["rev"] != ctx["rev"]:
         raise ValueError("追踪内容已更新，请从股票追踪页按最新版本发起讨论")
-    envelope = json.dumps({"reference": ctx, "data": data}, ensure_ascii=False)
+    from .reports import has_private_path
+    payload = {"reference": ctx, "data": data}
+    if has_private_path(payload):
+        raise ValueError("研究上下文包含私人路径，请移除后重试")
+    envelope = json.dumps(payload, ensure_ascii=False)
     hint = ""
     if ctx["kind"] == "thesis" and any(k in data for k in ("context", "support_note", "opposition_note")):
         hint = "context 为无方向背景，support_note 和 opposition_note 仅为待核观点。\n"

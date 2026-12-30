@@ -92,12 +92,12 @@ class PlannedTasks(ServiceCase):
             client = runtime._Client(None, "active", emit, None)
             if target == "样股":
                 result = {"source": "cninfo", "candidates": [{"name": "样股公司", "symbol": code}] * count}
-                lookup = {"name": "mcp__equity-lab__stock_lookup", "callId": "l", "arguments": '{"name": "样股"}'}
+                lookup = {"name": "eal_stock_lookup", "callId": "l", "arguments": '{"name": "样股"}'}
                 reply = {"message": {"toolCallId": "l", "content": [{"type": "text", "text": json.dumps(result)}]}}
                 for kind, data in (("tool/call", lookup), ("tool/result", reply)):
                     client.event({"sessionId": "active", "event": {"type": kind, "data": data}})
             args = json.dumps({"scope": scope, "symbol": code})
-            call = {"name": "mcp__equity-lab__stock_research", "callId": "q", "arguments": args}
+            call = {"name": "eal_stock_research", "callId": "q", "arguments": args}
             payload = json.dumps(dict(source, sections={"quote": section}))
             reply = {"message": {"toolCallId": "q", "content": [{"type": "text", "text": payload}]}}
             for kind, data in (("tool/call", call), ("tool/result", reply)):

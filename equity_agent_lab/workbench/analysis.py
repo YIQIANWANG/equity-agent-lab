@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import nullcontext
 from datetime import datetime
 from typing import Literal
 
@@ -68,8 +69,11 @@ async def analyze(chat, body, *, model_id=None, permitted=None):
     elif body.model_id is not None or body.model_rev is not None:
         raise ValueError("只有单次授权的个股分析可以指定模型")
     kinds = ("fundamental", "technical") if body.kind == "both" else (body.kind,)
-    results = await asyncio.gather(*(asyncio.to_thread(watch.snapshot, code, k) for k in kinds),
-                                   return_exceptions=True)
+    # The route is already authorized while the snapshot workers run. No other
+    # request can interleave before writing.generate takes over on this event loop.
+    with chat.catalog.hold_writer(model_id) if body.authorized else nullcontext():
+        results = await asyncio.gather(*(asyncio.to_thread(watch.snapshot, code, k) for k in kinds),
+                                       return_exceptions=True)
     sections, brief, sources, missing = [], [], [], []
     for kind, result in zip(kinds, results):
         if isinstance(result, Exception):

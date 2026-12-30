@@ -214,16 +214,13 @@ class JobModels(unittest.TestCase):
     def test_retry_deleted_session_does_not_revive_it(self):
         self._retry_hidden_session("delete")
 
-    def test_retry_does_not_replace_an_active_or_desktop_session(self):
+    def test_retry_does_not_replace_an_active_session(self):
         task = self.create(model_id=self.other)
         self.fail_once = True
         failed = self.finish(self.post("jobs/" + task["id"] + "/run", request_id="first", rev=task["rev"])["id"])
         retry = "jobs/runs/" + failed["id"] + "/retry"
         sid = failed["session_id"]
         chat = self.app.state.chat
-        self.api.portal.call(chat.transfer, sid, "desktop", 1)
-        self.post(retry, 409, rev=failed["rev"])
-        self.api.portal.call(chat.transfer, sid, "web", 2)
         stream = self.api.portal.call(chat.session, sid)
         stream.active = "user-turn"
         try:

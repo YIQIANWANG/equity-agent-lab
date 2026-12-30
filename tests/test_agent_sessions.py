@@ -1,13 +1,17 @@
 import json
+import shutil
+import subprocess
+import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from lab_case import ServiceCase
 
-from equity_agent_lab.workbench import agents, desktop_bundle
+from equity_agent_lab.workbench import agents
 
 
 class AgentSessions(ServiceCase):
-    def test_catalog_binding_and_handoff(self):
+    def test_catalog_binding(self):
         catalog = self.api.get("/api/agents").json()
         ids = {x["id"] for x in catalog["items"]}
         self.assertEqual(len(ids), 7)
@@ -19,11 +23,6 @@ class AgentSessions(ServiceCase):
                 body["agent_id"] = key
             created = self.api.post("/api/sessions", json=body).json()
             self.assertEqual(created["agent_id"], key or catalog["default"])
-            chat = self.app.state.chat
-            moved = chat.transfer(created["id"], "desktop", created["epoch"])
-            self.assertEqual(moved["agent_id"], created["agent_id"])
-            self.assertEqual(chat.transfer(created["id"], "web", moved["epoch"])["agent_id"],
-                             created["agent_id"])
         self.assertEqual(self.api.post("/api/sessions", json={"title": "异常","agent_id": "invalid"}).status_code, 400)
         self.assertEqual(self.api.post("/api/sessions", json={"title": "异常","agent_id": "../path"}).status_code, 422)
 
@@ -43,15 +42,22 @@ class AgentSessions(ServiceCase):
             self.api.get(path+"/events")
             self.assertEqual(captured, ["financial-analysis"])
 
-    def test_desktop_bundle_synchronized_and_opt_in(self):
-        target = desktop_bundle.TARGET
-        package = json.loads((target/"package.json").read_text())
-        bundled = (target/package["dsh"]["bundle"]["patch"]).read_text()
-        self.assertEqual(bundled, desktop_bundle.render())
-        rows, = json.loads(bundled)
-        self.assertEqual(set(rows), {"insert"})
-        self.assertEqual({r["config"]["id"] for r in rows["insert"]},
-                         {"eal-"+key for key in agents.catalog()})
-        for row in rows["insert"]:
-            self.assertEqual(row["name"], "@deepseek-ai/dsh-agent-preset")
-        self.assertNotIn(str(desktop_bundle.ROOT), bundled)
+    @unittest.skipUnless(shutil.which("node"), "需要 Node 测试原生 Desktop 插件")
+    def test_desktop_plugin_uses_current_roles(self):
+        root = Path(__file__).resolve().parents[1]
+        module = "./integrations/dsh/equity-presets/index.mjs"
+        source = f"""
+            import {{ definitions }} from '{module}';
+            console.log(JSON.stringify(definitions([{{id:"persona"}}])));
+        """
+        rows = json.loads(subprocess.check_output(
+            ["node", "--input-type=module", "-e", source], cwd=root))
+        catalog = agents.catalog()
+        specialists = catalog[agents.DEFAULT_AGENT]["children"]
+        self.assertEqual([r["id"] for r in rows], ["eal-" + key for key in specialists])
+        for key, row in zip(specialists, rows):
+            self.assertEqual(row["name"], catalog[key]["label"])
+            self.assertIn(catalog[key]["prompt"], row["plugins"][0]["config"]["prefix"])
+        self.assertNotIn(str(root), json.dumps(rows))
+        subprocess.run(["node", "--test", "tests/test_desktop_presets.mjs"], cwd=root,
+                       check=True, stdout=subprocess.DEVNULL)

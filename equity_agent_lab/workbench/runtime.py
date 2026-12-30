@@ -19,16 +19,16 @@ from .external import ProviderFailure, private_result
 from .preset import SKILLS
 
 _NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.:-]{0,127}")
-# Never infer a safe action from an approval reason, suffix or different server.
+# Never infer a safe action from an approval reason, suffix or different tool.
 ROOT = Path(__file__).resolve().parents[2]
 _READ_ONLY = {
-    "mcp__equity-lab__records": "查看本地研究记录列表（只读）",
-    "mcp__equity-lab__strategies": "查看本地策略版本列表与规则（只读）",
+    "eal_records": "查看本地研究记录列表（只读）",
+    "eal_strategies": "查看本地策略版本列表与规则（只读）",
 }
 _RESEARCH = {
-    "mcp__equity-lab__stock_lookup": "核对证券简称和代码",
-    "mcp__equity-lab__stock_research": "查询公开数据",
-    "mcp__equity-lab__stock_backtest": "验证历史策略",
+    "eal_stock_lookup": "核对证券简称和代码",
+    "eal_stock_research": "查询公开数据",
+    "eal_stock_backtest": "验证历史策略",
 }
 _SECTIONS = {"quote": "行情快照", "history": "日线走势", "financials": "财务摘要",
              "announcements": "公告索引", "news": "新闻线索", "valuation": "静态市盈率",
@@ -382,9 +382,9 @@ class _Client:
                         return
                     if name in _RESEARCH:
                         fields = {
-                            "mcp__equity-lab__stock_lookup": ("name",),
-                            "mcp__equity-lab__stock_research": ("symbol", "scope"),
-                            "mcp__equity-lab__stock_backtest": ("symbol", "strategy_id", "start", "end"),
+                            "eal_stock_lookup": ("name",),
+                            "eal_stock_research": ("symbol", "scope"),
+                            "eal_stock_backtest": ("symbol", "strategy_id", "start", "end"),
                         }[name]
                         self.calls[key] = (name, {k: args[k] for k in fields if isinstance(args.get(k), str)})
             self.emit("tool", label)
@@ -397,12 +397,12 @@ class _Client:
                     self.emit("tool", "工具执行失败，请核对输入和服务状态")
                 elif name == "skill":
                     self.emit("tool", "已加载 · " + identifier)
-                elif name == "mcp__equity-lab__stock_lookup":
+                elif name == "eal_stock_lookup":
                     code = _lookup(message, identifier.get("name"))
                     if code:
                         self.aliases[code] = identifier["name"]
                 else:
-                    request = identifier if name == "mcp__equity-lab__stock_backtest" else None
+                    request = identifier if name == "eal_stock_backtest" else None
                     receipt = _receipt(message, identifier.get("symbol"), backtest=request, scope=identifier.get("scope"))
                     if receipt:
                         if "quote_names" in receipt and receipt["symbol"] in self.aliases:
@@ -514,7 +514,7 @@ async def _transport(operation):
 
 
 async def _reap(process, monitor):
-    # The SDK is launched in a new process group. An MCP child can retain the
+    # The SDK is launched in a new process group. A CLI child can retain the
     # pipes even after its parent has exited, so checking returncode is unsafe.
     if monitor:
         monitor.cancel()

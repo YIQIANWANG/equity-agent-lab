@@ -1,6 +1,7 @@
 """Local JSON records with atomic compare-and-swap across service workers."""
 import json
 import sqlite3
+import stat
 from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 from itertools import islice
@@ -58,14 +59,26 @@ def _sample_collision(conn, kind, key, new):
             and all(new.get(k) and old.get(k) == new[k] for k in ("entry_id", "target_id")))
 
 
+def _database(root):
+    path = root / "data/lab.sqlite3"
+    if path.parent.is_symlink():
+        raise ValueError("不允许链接数据库")
+    # SQLite can open these files implicitly, including for recovery and read-only access.
+    for suffix in ("", "-journal", "-wal", "-shm"):
+        try:
+            info = path.with_name(path.name + suffix).lstat()
+        except FileNotFoundError:
+            continue
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise ValueError("数据库及其辅助文件须为普通文件，不允许软链接或硬链接")
+    return path
+
+
 class Store:
     def __init__(self, root):
         self.root = Path(root)
-        directory = self.root / "data"
-        directory.mkdir(mode=0o700, exist_ok=True)
-        self.path = directory / "lab.sqlite3"
-        if directory.is_symlink() or self.path.is_symlink():
-            raise ValueError("不允许链接数据库")
+        self.path = _database(self.root)
+        self.path.parent.mkdir(mode=0o700, exist_ok=True)
         with closing(sqlite3.connect(self.path)) as conn, conn:
             conn.execute("""CREATE TABLE IF NOT EXISTS records(
                 kind TEXT, id TEXT, rev INTEGER, updated TEXT, body TEXT,
@@ -73,12 +86,26 @@ class Store:
 
     _tx = None
 
+    @classmethod
+    @contextmanager
+    def read_only(cls, root):
+        """One consistent snapshot, without creating a directory, database or schema."""
+        path = _database(Path(root))
+        if not path.exists():
+            yield None
+            return
+        with closing(sqlite3.connect(path.absolute().as_uri() + "?mode=ro", uri=True)) as conn, conn:
+            conn.execute("BEGIN")
+            view = object.__new__(cls)
+            view.root, view.path, view._tx = Path(root), path, conn
+            yield view
+
     @contextmanager
     def connection(self):
         if self._tx is not None:
             yield self._tx
         else:
-            with closing(sqlite3.connect(self.path)) as conn, conn:
+            with closing(sqlite3.connect(_database(self.root))) as conn, conn:
                 yield conn
 
     @contextmanager

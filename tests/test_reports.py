@@ -45,6 +45,17 @@ class ReportTests(ServiceCase):
     def post(self, **changes):
         return self.api.post("/api/reports", json={**self.payload, **changes})
 
+    def test_legacy_document_path_can_be_viewed_but_not_sent_to_the_model(self):
+        from equity_agent_lab.workbench import context
+        for field in ("source", "excerpt", "title"):
+            values = {"source": "公告", "title": "文档", "excerpt": "观点", field: "~/private/材料"}
+            with patch("equity_agent_lab.workbench.reports.check_research_text"):
+                doc = create_document(self.store, request_id=field, summary="简评",
+                                      evidence_date="2025-01-17", **values)
+            self.assertEqual(get_active_report(self.store, doc["id"])[field], values[field])
+            with self.assertRaisesRegex(ValueError, "私人路径"):
+                context.prompt(self.store, {"kind": "report", "id": doc["id"]}, "总结")
+
     def test_only_selected_text_and_context_survive_an_idempotent_archive(self):
         self.answer("前言结论\n继续观察后记")
         archived = self.post().json()

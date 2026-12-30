@@ -58,6 +58,8 @@ def edge_path(edge, boxes):
                 return f"M{right} {y} H{x1 - 1}"
     else:
         start, bend, end = edge["via"]
+        if top < start < bottom and 0 < bend < min(left, x1) and y1 < end < y2:
+            return f"M{left - 1} {start} H{bend} V{end} H{x1 - 1}"
         if top < start < bottom and right < bend < x1 and y1 < end < y2:
             return f"M{right + 1} {start} H{bend} V{end} H{x1 - 1}"
     raise ValueError(f"连线与节点不相交或方向错误：{edge['name']}")

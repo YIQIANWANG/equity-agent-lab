@@ -44,7 +44,7 @@ export type Session = {
   id: string; title: string; seq: number; active: string | null; context?: SessionContext | null
   agent_models?: Record<string, string>
   model_id?: string | null; role?: ModelRole; agent_id: string | null; auto_dispatch?: boolean
-  owner: 'web' | 'desktop'; epoch: number; sent: boolean; archived: boolean
+  epoch: number; sent: boolean; archived: boolean
 }
 export type Original = {
   title: string; date: string; url: string; pages: number[]

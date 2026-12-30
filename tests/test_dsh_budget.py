@@ -1,9 +1,12 @@
 """Offline checks of the actual workbench policy, without a model or user profile."""
+import json
 import os
 import shutil
 import subprocess
 import unittest
 from pathlib import Path
+
+from equity_agent_lab.workbench import research_cli
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -13,9 +16,10 @@ class TurnBudgetTests(unittest.TestCase):
     def test_budget_counts_dispatches_retries_and_parallel_batches_per_turn(self):
         script = """
 import assert from "node:assert/strict";
-import { apply } from "./integrations/dsh/research-policy.mjs";
+import { apply as configure } from "./integrations/dsh/research-policy.mjs";
+const apply = (ctx, options) => configure(ctx, {cli: {root:process.cwd(),commands:COMMANDS}, ...options});
 const hooks = new Map();
-const ctx = {on: (key, handler) => hooks.set(key, handler)};
+const ctx = {tools:{register:()=>{}}, on: (key, handler) => hooks.set(key, handler)};
 apply(ctx, {tools:["records"], skills:["stock-analysis"]});
 const event = type => hooks.get("session/event")({}, {type});
 let models = 0, tools = 0;
@@ -34,7 +38,7 @@ event("turn/end");
 start();
 assert.equal(stream(), 13);
 const calls = Array.from({length: 30}, (_, i) =>
-  dispatch(i % 2 ? "skill" : "mcp__equity-lab__records"));
+  dispatch(i % 2 ? "skill" : "eal_records"));
 const results = await Promise.allSettled(calls);
 assert.equal(tools, 24);
 for (const x of results.slice(24)) assert.match(x.reason.message, /EAL_TOOL_BUDGET/);
@@ -62,6 +66,7 @@ for (const config of [{probe:true}, {reviewSha256:"b".repeat(64)}]) {
   assert.equal((await hooks.get("tools/pre-execute")({})).kind, "deny");
 }
 """
+        script = "const COMMANDS=" + json.dumps(research_cli.TOOLS) + ";\n" + script
         test = subprocess.run([shutil.which("node"), "--input-type=module", "-"], cwd=ROOT,
                               input=script, env={"PATH": os.defpath}, text=True,
                               capture_output=True, check=False, timeout=10)

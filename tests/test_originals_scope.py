@@ -3,7 +3,7 @@ from unittest.mock import patch
 
 from lab_case import ServiceCase
 
-from equity_agent_lab.workbench import mcp, runtime
+from equity_agent_lab.workbench import research_cli, runtime
 
 
 class OriginalsScope(ServiceCase):
@@ -12,7 +12,7 @@ class OriginalsScope(ServiceCase):
         item = {"title": "示例公司公告","date": "2025-01-02","url": url,"pages": [1,2],
                 "sha256": "a"*64,"state": "verified","correction": False}
         params={"symbol": "600519.SH","scope": "originals","start": "2025-01-01","end": "2025-01-03"}
-        self.assertIn("originals",mcp._schema(mcp.TOOLS["stock_research"])["properties"]["scope"]["enum"])
+        self.assertIn("originals",research_cli.TOOLS["stock_research"]["inputSchema"]["properties"]["scope"]["enum"])
         with patch("equity_agent_lab.workbench.originals.check", return_value={
                 "status": "ok","warnings": [],"items": [item]}) as check:
             r=self.api.post("/api/research/stock",json=params)

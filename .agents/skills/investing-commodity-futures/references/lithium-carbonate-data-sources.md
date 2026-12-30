@@ -50,7 +50,7 @@ curl -s --compressed "https://search-api-web.eastmoney.com/search/jsonp?cb=cb&pa
 ```
 - **sort 用 "default"（相关度）**：精准命中品种新闻；sort="time" 返回全站最新噪音（紫金矿业分红刷屏）。多词查询匹配松，单关键词+相关度更好
 - 命中文章正文可 curl 直抓（finance.eastmoney.com/a/xxx.html），正文在「来源：」之后
-- **Tavily web_search 432 限流时的备胎**：`mcp__vibe_trading__web_search`（DuckDuckGo/Google/Bing/Brave 多后端），实测稳定可用；web_extract 也走 Tavily 同样限流
+- 若 Tavily 返回 432，查询与原文提取均可能受限。仅在宿主已授权的范围内使用其他来源，缺证据时标明限制。
 - Bing/百度/搜狗 curl 直连均被拦；360 搜索（so.com）可出摘要但链接是 JS 重定向；子代理可用「百度移动端 m.baidu.com」拿到标题列表
 
 ## 周期快照（2026-08-22 基准，17 节报告用）

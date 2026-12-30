@@ -56,7 +56,8 @@ async def generate(chat, *, role, key, prompt, authorized, model_id=None) -> str
         await asyncio.wait_for(run(prompt, None, emit, deny), timeout=_TIMEOUT)
 
     try:
-        await private_result(invoke())
+        with chat.catalog.hold_writer(route.id):
+            await private_result(invoke())
         result = "".join(parts).strip()
         if not result:
             raise ValueError

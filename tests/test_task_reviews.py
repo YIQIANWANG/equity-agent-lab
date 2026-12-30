@@ -184,7 +184,7 @@ class TaskReviews(ServiceCase):
         self.assertFalse(self.calls)
         self.assertFalse(self.store.all("reviews"))
 
-    def test_model_approval_and_session_authority_bound_to_preview(self):
+    def test_model_approval_and_session_version_bound_to_preview(self):
         self.archive()
         plan, body = self.prepare()
         path = self.path + "/review/start"
@@ -197,9 +197,9 @@ class TaskReviews(ServiceCase):
         self.start(dict(body, model_id=self.other), 409)
         other = self.post("/api/sessions", {"title": "另一会话"})["id"]
         self.post("/api/sessions/" + other + "/review/start", body, (400, 409))
-        self.chat.transfer(self.key, "desktop", 1)
+        self.chat.change_status(self.key, "archive", 1)
         self.start(body, 409)
-        self.chat.transfer(self.key, "web", 2)
+        self.chat.change_status(self.key, "restore", 2)
         self.start(dict(body, epoch=3), 409)
         self.assertFalse(self.calls)
         self.assertFalse(self.store.all("reviews"))

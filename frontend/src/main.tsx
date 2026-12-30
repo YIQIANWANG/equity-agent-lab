@@ -1,7 +1,7 @@
 import { createRoot } from 'react-dom/client'
 import { Component, lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
 import {
-  Archive, ArchiveRestore, History, Trash2, ArrowLeftRight, ChevronRight, CircleAlert, MessageSquare, PanelLeft, Plus, RotateCw, X,
+  Archive, ArchiveRestore, History, Trash2, ChevronRight, CircleAlert, MessageSquare, PanelLeft, Plus, RotateCw, X,
 } from 'lucide-react'
 import { Navigation, pages } from './Navigation'
 import { CalendarView } from './CalendarView'
@@ -132,7 +132,7 @@ function App() {
         {!visibleSessions.length && <p>{archived ? '暂无归档会话。' : '发送第一条消息后，会话将显示在这里。'}</p>}
         {visibleSessions.map(item => {
           const title = item.context?.label ?? item.title
-          const locked = busy || !!item.active || item.owner !== 'web'
+          const locked = busy || !!item.active
           return <div className="session-row" key={item.id}>
             <button className="session" disabled={busy || archived} title={title}
               aria-current={inChat && item.id === session?.id} onClick={() => choose(item.id)}>
@@ -172,7 +172,7 @@ function App() {
         <div className="history-list">
           {chat.sessions.filter(item => [item.title, item.context?.label].some(value =>
             value?.toLowerCase().includes(query.trim().toLowerCase()))).map(item =>
-            <button key={item.id} disabled={busy || (item.archived && (!!item.active || item.owner !== 'web'))}
+            <button key={item.id} disabled={busy || (item.archived && !!item.active)}
               onClick={() => {
                 if (item.archived) void chat.changeStatus(item.id, 'restore')
                 else { historyDialog.current?.close(); choose(item.id) }
@@ -185,11 +185,6 @@ function App() {
         </div>
         <p>服务重启后仍可查找会话和已保存的材料。聊天正文仅在本次服务运行期间可见。</p>
       </dialog>}
-      {inChat && session && chat.desktop && <div className="column handoff">
-        <span role="status">{chat.observing ? '桌面端控制 · 工作台只读' : '工作台控制'}</span>
-        <button className={chat.observing ? 'primary' : 'quiet'} disabled={busy || connection !== 'ready'}
-          onClick={chat.handoff}><ArrowLeftRight />{chat.observing ? '工作台接手' : '交给桌面端'}</button>
-      </div>}
       {!inChat && (connection === 'offline' || chat.error) && <div role="alert" className="problem">
         <CircleAlert /><span>{chat.error || '本地服务连接中断，请重新连接。'}</span>
         {connection === 'offline' ? <button onClick={chat.connect}><RotateCw />重新连接</button>

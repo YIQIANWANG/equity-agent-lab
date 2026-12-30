@@ -118,7 +118,7 @@ class Followup(ServiceCase):
         self.assertEqual(len(self.store.all("followups")), 3)
         self.confirm(dict(job, at="17:30"), 409)
 
-    def test_date_close_boundary_due_and_handoff_invalidate_approval(self):
+    def test_date_close_boundary_due_and_session_changes_invalidate_approval(self):
         self.archive()
         item = self.preview("watch")
         self.assertEqual((item["symbol"], item["review_on"], item["due"]), ("600001.SH", "2025-02-04", False))
@@ -134,9 +134,9 @@ class Followup(ServiceCase):
         now = self.authorize("watch")
         other = self.post("/api/sessions", {"title": "另一会话"})["id"]
         self.post(f"/api/sessions/{other}/followup/confirm", now, 409)
-        self.chat.transfer(self.key, "desktop", 1)
+        self.chat.change_status(self.key, "archive", 1)
         self.confirm(now, 409)
-        self.chat.transfer(self.key, "web", 2)
+        self.chat.change_status(self.key, "restore", 2)
         self.confirm(dict(now, epoch=3), 409)
         self.assertFalse(self.store.all("watch"))
 

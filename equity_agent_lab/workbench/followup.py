@@ -50,14 +50,14 @@ def _job(thesis, symbol, at):
 def _apply(chat, key, body, *, confirm):
     if confirm and not body.authorized:
         raise ValueError("请单独确认本次跟踪操作")
-    chat.check(key, "web", body.epoch)
+    chat.check(key, body.epoch)
     action = body.action
     ref = fingerprint(["followup", key, body.task_id, action])
     request = fingerprint(body.model_dump(exclude={"authorized", "approval"}))
     with chat.store.atomic(dry_run=not confirm) as tx:
         session = tx.get("sessions", key)
-        if session.get("owner", "web") != "web" or session.get("epoch", 1) != body.epoch:
-            raise Conflict("会话控制权已变化，请重新预览")
+        if session.get("epoch", 1) != body.epoch:
+            raise Conflict("会话状态已变化，请重新预览")
         archive = tx.get("archives", body.task_id)
         saved = archive["saved"]
         if archive["session_id"] != key or not saved.get("thesis") or not archive.get("symbol"):

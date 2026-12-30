@@ -72,8 +72,8 @@ function TaskCard({ plan, task, children }: { plan: Plan; task?: Task; children?
 export function ResearchTask({ chat, archiveRevision, onSaved }: {
   chat: ReturnType<typeof useChat>; archiveRevision?: number; onSaved?: () => void
 }) {
-  const { token, session, active, observing, connection, preferredAgent } = chat
-  const message = active || observing ? '' : chat.draft.trim()
+  const { token, session, active, connection, preferredAgent } = chat
+  const message = active ? '' : chat.draft.trim()
   const sessionId = session?.id
   const latest = chat.rows.at(-1)
   const key = message ? 'preview:' + (preferredAgent ?? '') + ':' + message : 'task:' + (active || latest?.turn || '')
@@ -103,7 +103,7 @@ export function ResearchTask({ chat, archiveRevision, onSaved }: {
 
   if (!ready) return null
   if (!message && latest?.progress_error) {
-    return <p className="task-retry" role="alert">本轮进度未能保存，任务记录可能不完整。</p>
+    return <p className="task-retry" role="alert">本轮证据核验或进度保存未完成，请核对任务记录。</p>
   }
   if (!view || view.key !== key) return null
   if (view.failed) return <button type="button" className="task-retry" onClick={() => refresh(n => n + 1)}>
@@ -117,6 +117,6 @@ export function ResearchTask({ chat, archiveRevision, onSaved }: {
     : chat.agent ? [chat.agent] : []
   return <TaskCard key={view.task?.id ?? key} plan={{ ...plan, dispatch }} task={view.task}>
     {session && view.task && <DraftActions task={view.task} token={token} session={session}
-      readOnly={observing || !!active} onSaved={onSaved ?? (() => refresh(n => n + 1))} />}
+      readOnly={!!active} onSaved={onSaved ?? (() => refresh(n => n + 1))} />}
   </TaskCard>
 }

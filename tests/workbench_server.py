@@ -87,7 +87,7 @@ async def fixture_run(message, resume, emit, approve):
     if message.startswith("数据核对"):
         emit("delta", f"\n[早于证据]({report})")
         for tool in ("strategies", "records"):
-            emit("tool", "mcp__equity-lab__" + tool)
+            emit("tool", "eal_" + tool)
         emit("tool", "已加载 · investing-market-data")
         news = "https://finance.eastmoney.com/a/fixture.html"
         unsafe = ["https://www.cninfo.com.cn.invalid/report", "http://www.cninfo.com.cn/report",
@@ -178,7 +178,7 @@ if __name__ == "__main__":
             {"id": "gpt-fixture", "contextWindow": 8192, "maxTokens": 512}))
         (models / "models.json").write_text(json.dumps([
             {"provider": "lab", "model": "offline", "input_rate": 1, "output_rate": 2}]))
-        app = create_app(root, fixture_run, bridge=True)
+        app = create_app(root, fixture_run)
         store = app.state.store
         validation.experiment(store, validation.Experiment(**portfolio(), save=True,
                               strategies=[s["id"] for s in strategies(store)]))

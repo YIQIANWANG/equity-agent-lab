@@ -52,7 +52,7 @@ def _quote_subject(message, name=""):
 
 
 def _snapshot(message):
-    # Only a standalone quote request may bypass semantic routing and restrict MCP.
+    # Only a standalone quote request may bypass semantic routing and restrict CLI.
     # In particular, “这只股票” is not a restriction and a historical quote needs bars.
     request = _quote_request(message)
     if not re.search(r"(?:报价|行情|快照|现价|最新价|股价|多少钱)\s*"

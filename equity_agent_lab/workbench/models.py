@@ -9,6 +9,8 @@ import os
 import re
 import shutil
 import time
+from collections import Counter
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from decimal import Decimal
 from functools import partial
@@ -131,6 +133,7 @@ class Catalog:
         self.pin = self.market = None
         self.checked = {}
         self.testing = set()
+        self.writers = Counter()
         flag = os.environ.get("EAL_DSH_ENABLED") if local else None
         self.disabled = flag not in (None, "1")
         self.home = project_home(store.root)
@@ -221,6 +224,17 @@ class Catalog:
         if route is None:
             raise Conflict("模型未配置、已停用或已移除，请检查「模型与服务」并新建会话")
         return route
+
+    @contextmanager
+    def hold_writer(self, model_id):
+        """Allow concurrent notes on one route, protecting it until the last call finishes."""
+        self.writers[model_id] += 1
+        try:
+            yield
+        finally:
+            self.writers[model_id] -= 1
+            if not self.writers[model_id]:
+                del self.writers[model_id]
 
     def save(self, rev, routes, defaults):
         if self.rev != rev:
@@ -399,6 +413,8 @@ def register(app, chat, scheduler):
         route = catalog.resolve(body.id)
         if route.source != "user":
             raise ValueError("请在本机配置中维护该模型")
+        if body.id in catalog.writers:
+            raise Conflict("该模型正在整理研究文档或生成简评，请等待完成")
         if any(r["model_id"] == body.id and r["status"] == "running" for r in catalog.store.all("viewpoints")):
             raise Conflict("该模型正在分析研究文档")
         if (any(r.get("model_id") == body.id and r["enabled"] for r in catalog.store.all("routines"))

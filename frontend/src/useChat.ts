@@ -5,7 +5,7 @@ const terminal = new Set(['done', 'cancelled', 'error'])
 type Connection = 'loading' | 'ready' | 'reconnecting' | 'offline'
 
 function visible(item: Session) {
-  return item.sent || item.active || item.seq > 0 || item.owner === 'desktop'
+  return item.sent || item.active || item.seq > 0
 }
 
 function append(rows: ChatEvent[], event: ChatEvent) {
@@ -24,7 +24,6 @@ function title() {
 
 export function useChat() {
   const [token, setToken] = useState('')
-  const [desktop, setDesktop] = useState(false)
   const [catalog, setCatalog] = useState<ModelCatalog>()
   const [agents, setAgents] = useState<AgentCatalog>()
   const [override, setOverride] = useState('')
@@ -62,7 +61,6 @@ export function useChat() {
   const selected = session ? session.model_id : override || (catalog && agentModel(catalog))
   const model = catalog?.models.find(m => m.id === selected)
   const active = session?.active
-  const observing = !!current && session?.owner !== 'web'
 
   function resetStream() {
     controller.current?.abort()
@@ -95,7 +93,7 @@ export function useChat() {
   }
 
   function switchModel(id: string) {
-    if (busy || observing || active || connection !== 'ready' || !id || id === model?.id) return
+    if (busy || active || connection !== 'ready' || !id || id === model?.id) return
     if (session) {
       if (!window.confirm('切换将新建会话，保留输入草稿，不发送原会话历史或关联资料。继续吗？')) return
       select('')
@@ -119,13 +117,12 @@ export function useChat() {
     setConnection('loading')
     setError('')
     try {
-      const auth = await api<{token: string; desktop: boolean; model?: string}>('bootstrap', '')
+      const auth = await api<{token: string; model?: string}>('bootstrap', '')
       const [list, options, presets] = await Promise.all([
         api<Session[]>('sessions', auth.token), api<ModelCatalog>('models', auth.token),
         api<AgentCatalog>('agents', auth.token).catch(() => undefined),
       ])
       setToken(auth.token)
-      setDesktop(auth.desktop)
       setCatalog(options)
       setAgents(presets)
       setSessions(list)
@@ -150,7 +147,7 @@ export function useChat() {
     } catch { /* The session list still works without browser storage. */ }
   }, [current, token])
 
-  // Desktop clients may append events after the previous stream has ended.
+  // Another tab or a scheduled task can add events after a stream has ended.
   useEffect(() => {
     if (!token || busy) return
     let stopped = false
@@ -162,7 +159,7 @@ export function useChat() {
         const list = await api<Session[]>('sessions', token)
         if (stopped) return
         const latest = list.find(s => s.id === current)
-        // A live event may outrun the poll. Keep its turn state but still apply a new owner.
+        // A live event may outrun the poll. Keep its turn state.
         const behind = latest && latest.seq < cursor.current
         setSessions(prev => {
           const prior = prev.find(s => s.id === current)
@@ -255,7 +252,7 @@ export function useChat() {
 
   function send() {
     const message = draft.trim()
-    if (!model || !message || (!agent && !legacyAgent) || active || observing || connection !== 'ready') return
+    if (!model || !message || (!agent && !legacyAgent) || active || connection !== 'ready') return
     return act(async () => {
       let id = current
       let epoch = session?.epoch
@@ -313,7 +310,7 @@ export function useChat() {
 
   function changeStatus(id: string, action: 'archive' | 'restore' | 'delete') {
     const target = sessions.find(s => s.id === id)
-    if (!target || target.active || target.owner !== 'web' || connection !== 'ready') return
+    if (!target || target.active || connection !== 'ready') return
     return act(async () => {
       const updated = await api<Session>(sessionPath(id) + '/status', token, { action, epoch: target.epoch })
       if (id === current) select('')
@@ -324,20 +321,8 @@ export function useChat() {
     })
   }
 
-  function handoff() {
-    if (!desktop || !session || connection !== 'ready') return
-    return act(async () => {
-      const next = await api<Session>(sessionPath(session.id) + '/handoff', token, {
-        owner: observing ? 'web' : 'desktop', epoch: session.epoch,
-      })
-      // Keep the live stream and its cursor, including events received during handoff.
-      setSessions(list => list.map(s => s.id === next.id && next.epoch >= s.epoch
-        ? { ...s, owner: next.owner, epoch: next.epoch } : s))
-    })
-  }
-
   function control(approval?: { approval_id: string; allow: boolean }) {
-    if (!active || !session || observing) return
+    if (!active || !session) return
     return act(async () => {
       await api(sessionPath(current) + (approval ? '/approval' : '/cancel'), token,
         { turn: active, epoch: session.epoch, ...approval })
@@ -348,5 +333,5 @@ export function useChat() {
     rows, draft, setDraft, select, send, control, connect, changeStatus,
     agents, agent, legacyAgent, autoDispatch, preferredAgent, chooseStarter,
     catalog, model, switchModel, refreshModels,
-    desktop, observing, handoff, active, busy, connection, error, dismissError: () => setError('') }
+    active, busy, connection, error, dismissError: () => setError('') }
 }

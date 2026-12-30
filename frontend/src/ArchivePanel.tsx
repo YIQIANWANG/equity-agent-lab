@@ -11,7 +11,7 @@ const TaskReview = lazy(() => import('./TaskReview').then(m => ({ default: m.Tas
 export type ArchiveReceipt = { task_id: string; saved: Record<string, string>; review_id?: string | null }
 type Preview = { approval: string; summary: string[] }
 type Access = {
-  token: string; task: Task; session: Pick<Session, 'id' | 'epoch' | 'owner'>
+  token: string; task: Task; session: Pick<Session, 'id' | 'epoch'>
   readOnly?: boolean; onSaved?: (receipt: ArchiveReceipt) => void
 }
 const kinds = {
@@ -38,12 +38,12 @@ export function DraftActions(props: Access) {
   const receipt = task.archive ?? (saved?.task_id === task.id ? saved : undefined)
   if (receipt) return <div className="archive-actions">
     <ArchiveLinks receipt={receipt} />
-    {receipt.saved.thesis && !receipt.review_id && token && session.owner === 'web' && !readOnly &&
+    {receipt.saved.thesis && !receipt.review_id && token && !readOnly &&
       <Suspense fallback={<span role="status">正在加载评审…</span>}>
         <TaskReview key={task.id + ':' + session.epoch} token={token} sessionId={session.id}
           taskId={task.id} thesisId={receipt.saved.thesis} epoch={session.epoch} />
       </Suspense>}
-    {receipt.saved.thesis && token && session.owner === 'web' && !readOnly &&
+    {receipt.saved.thesis && token && !readOnly &&
       <TaskFollowup key={'followup:' + task.id + ':' + session.epoch} token={token}
         sessionId={session.id} taskId={task.id} epoch={session.epoch} symbol={task.symbol} />}
   </div>
@@ -67,8 +67,8 @@ export function DraftActions(props: Access) {
     onSaved?.(result)
   }
 
-  const panel = !token || readOnly || session.owner !== 'web'
-    ? <p className="draft-hint">当前仅可审阅。请在工作台接手并等待任务结束后归档。</p>
+  const panel = !token || readOnly
+    ? <p className="draft-hint">当前仅可审阅。请在服务连接正常且任务结束后归档。</p>
     : strategy && !strategy.definition ? null
     : <ArchivePanel key={draft.digest + ':' + session.epoch} {...props} digest={draft.digest}
         saving={saving} setSaving={setSaving} close={close} onSaved={complete} />

@@ -87,7 +87,7 @@ def _summary(tx, saved):
 def _apply(chat, key, body, confirm):
     if confirm and not body.authorized:
         raise ValueError("请勾选授权后再保存")
-    chat.check(key,"web",body.epoch)
+    chat.check(key,body.epoch)
     if chat.session(key).active:
         raise Conflict("请等当前会话完成")
     fields = body.model_dump(exclude={"authorized","approval"})

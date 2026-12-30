@@ -97,21 +97,16 @@ class SessionManagement(ServiceCase):
         self.assertTrue(any("strategy" in item for item in items))
         self.assertEqual(len(self.store.session_turns(first[1:])), 2)
 
-    def test_desktop_and_live_turn_exclude_archive_or_delete(self):
+    def test_live_turn_excludes_archive_or_delete(self):
         async def busy(*args):
             await asyncio.sleep(60)
         chat = self.app.state.chat
         chat.run = busy
         sid = self.post(title="分析")["id"]
         path = "/" + sid
-        chat.transfer(sid, "desktop", 1)
-        self.post(path+"/status", 409, action="delete", epoch=2)
-        chat.transfer(sid, "web", 2)
-        self.post(path+"/turns", request_id="run", message="运行", epoch=3)
+        self.post(path+"/turns", request_id="run", message="运行")
         for action in ("archive", "delete"):
-            self.post(path+"/status", 409, action=action, epoch=3)
-        self.post(path+"/cancel", turn="run", epoch=3)
+            self.post(path+"/status", 409, action=action)
+        self.post(path+"/cancel", turn="run")
         self.api.get("/api/sessions" + path + "/events").raise_for_status()
-        self.post(path+"/status", action="archive", epoch=3)
-        with self.assertRaises(ValueError):
-            chat.transfer(sid, "desktop", 4)
+        self.post(path+"/status", action="archive")

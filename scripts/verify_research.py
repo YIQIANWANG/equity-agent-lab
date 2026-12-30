@@ -1,4 +1,4 @@
-"""Opt-in integration: public equity data, real DSH/MCP, local deterministic model, isolated DB."""
+"""Opt-in integration: public equity data, real DSH/CLI, local deterministic model, isolated DB."""
 import argparse
 import json
 import os
@@ -25,33 +25,12 @@ def configure(root):
     (root / ".venv").symlink_to(ROOT / ".venv",target_is_directory=True)
     (root / "data").mkdir()
     (root / "data/models.json").write_text(json.dumps([{"provider": "eal-offline-fixture","model": "research"}]))
-    # Use the normal stdio server and argument validation. Route only read-only
-    # stock calls to this temporary checkout; never contact a running workbench.
-    bridge = root / "equity_agent_lab/workbench"
-    bridge.mkdir(parents=True)
-    for package in (bridge.parent,bridge):
-        (package / "__init__.py").touch()
-    (bridge / "mcp.py").write_text(f"""
-import json, sys
-from pathlib import Path
-sys.path.insert(0,{str(ROOT)!r})
-for key in list(sys.modules):
-    if key.startswith('equity_agent_lab'):
-        del sys.modules[key]
-from equity_agent_lab.workbench import mcp
-from equity_agent_lab.workbench.stock_research import Research, research
-def read(spec,args):
-    if spec != mcp.TOOLS['stock_research'] or args['symbol'] != '600519.SH':
-        raise ValueError
-    return research(Research(**args))
-mcp.call = read
-for line in sys.stdin:
-    reply=mcp.dispatch(json.loads(line))
-    if reply:print(json.dumps(reply),flush=True)
-""")
+    # Use the production CLI without a running web server, an editable install or a personal database.
+    shutil.copytree(ROOT / "equity_agent_lab", root / "equity_agent_lab",
+                    ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
     requests = [["skill",{"name": "stock-analysis"}],["skill",{"name": "investing-market-data"}],
-                ["mcp__equity-lab__stock_research",{"scope": "brief","symbol": SYMBOL}],
-                ["mcp__equity-lab__stock_research",{"scope": "originals","symbol": SYMBOL,
+                ["eal_stock_research",{"scope": "brief","symbol": SYMBOL}],
+                ["eal_stock_research",{"scope": "originals","symbol": SYMBOL,
                                                        "start": "2025-04-01","end": "2025-04-28"}]]
     adapter = root / "fixture.mjs"
     adapter.write_text("const ROLES={}, REQUESTS="+json.dumps(requests)+";\n"+
@@ -75,7 +54,7 @@ def verify(root):
     env={"HOME": str(root),"PATH": PATH,"TMPDIR": str(root)}
     with patch.dict(os.environ,env,clear=True),patch.object(runtime,"ROOT",root),\
             patch.object(runtime,"_launch",launch):
-        app=create_app(root,bridge=False)
+        app=create_app(root)
         chat=app.state.chat
         model=next(iter(chat.catalog.routes))
         with TestClient(app,base_url="http://127.0.0.1") as api:

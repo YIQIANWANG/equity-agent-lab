@@ -196,7 +196,7 @@ class ResearchTest(ServiceCase):
 
         report("tool/call", {"name": "skill", "callId": "a", "arguments": '{"name":"investing-market-data"}'})
         report("tool/result", {"message": {"toolCallId": "a", "content": [{"text": "private"}]}})
-        report("tool/call", {"name": "mcp__equity-lab__stock_research", "callId": "b",
+        report("tool/call", {"name": "eal_stock_research", "callId": "b",
                              "arguments": '{"symbol":"600001","scope":"quote"}'})
         payload = json.dumps({"symbol": "600001.SH", "sections": {"quote": {"status": "partial",
                              "private": "sensitive"}, "other": {"status": "private"}}})

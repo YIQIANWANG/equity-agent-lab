@@ -6,7 +6,6 @@ import unittest
 from pathlib import Path
 
 try:
-    import httpx2
     from fastapi.testclient import TestClient
 except (ModuleNotFoundError, RuntimeError) as exc:
     raise unittest.SkipTest("安装项目 workbench,test 可选依赖后测试") from exc
@@ -14,7 +13,7 @@ except (ModuleNotFoundError, RuntimeError) as exc:
 from validation_fixture import portfolio, validation_fixture
 
 from equity_agent_lab.workbench.app import create_app
-from equity_agent_lab.workbench.mcp import dispatch
+from equity_agent_lab.workbench.research_cli import TOOLS
 
 
 async def fake(message, resume, emit, approve):
@@ -47,7 +46,7 @@ class Workbench(unittest.TestCase):
                 with TestClient(create_app(root), base_url="http://127.0.0.1") as client:
                     auth = client.get("/api/bootstrap").json()
                     self.assertEqual(auth["model"], None if disabled else "gpt-example")
-                    self.assertEqual(set(auth), {"model", "token", "desktop"})
+                    self.assertEqual(set(auth), {"model", "token"})
 
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
@@ -101,58 +100,43 @@ class Workbench(unittest.TestCase):
             self.assertEqual(self.api.get("/api/bootstrap", headers=header).status_code, 403)
         self.api.headers.clear()
         self.assertEqual(self.api.get(self.path + "/events").status_code, 403)
+        for route in ("lookup", "stock", "backtest"):
+            self.assertEqual(self.api.post("/api/research/" + route, json={}).status_code, 403)
 
     def test_demo_routes_and_tools_removed(self):
         for path in ("replay", "validation/sample"):
             self.assertIn(self.api.post("/api/" + path).status_code, (404, 405))
         for path in ("validation", "minute-validation"):
             self.assertEqual(self.api.post("/api/" + path, json={"source": "sample"}).status_code, 422)
-        msg = {"id": 1, "method": "tools/list"}
-        self.assertEqual({tool["name"] for tool in dispatch(msg)["result"]["tools"]},
+        self.assertEqual(set(TOOLS),
                          {"stock_lookup", "stock_research", "stock_backtest", "strategies", "records"})
-        self.assertNotIn("stop", str(dispatch(msg)))
-        self.assertIn("stop", str(dispatch(msg, True)))
+        self.assertNotIn("stop", TOOLS)
         self.assertFalse((self.root / "data/results").exists())
 
-    def test_desktop_uses_same_turn(self):
-        import socket
-        import threading
-        from unittest.mock import patch
+    def test_removed_desktop_control_endpoints(self):
+        self.assertFalse((self.root / "data/desktop.token").exists())
+        self.assertEqual(self.api.get("/api/desktop/sessions").status_code, 404)
+        self.assertIn(self.api.post(self.path + "/handoff", json={}).status_code, (404, 405))
+        for action in ("status", "turns", "cancel", "release"):
+            path = f"/api/desktop/sessions/old/{action}"
+            self.assertIn(self.api.post(path, json={}).status_code, (404, 405))
+        token = self.api.headers.pop("X-Lab-Token")
+        self.assertEqual(self.api.get("/api/sessions", headers={"X-Lab-Desktop": token}).status_code, 403)
 
-        import uvicorn
-
-        from equity_agent_lab.workbench import mcp
-        with tempfile.TemporaryDirectory() as root, socket.socket() as sock:
-            sock.bind(("127.0.0.1", 0))
-            url = "http://127.0.0.1:" + str(sock.getsockname()[1])
-            server = uvicorn.Server(uvicorn.Config(create_app(root, fake, bridge=True), log_level="error"))
-            thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
-            thread.start()
-            try:
-                for _ in range(300):
-                    if server.started:
-                        break
-                    time.sleep(.01)
-                self.assertTrue(server.started)
-                with patch.object(mcp, "BASE", url + "/api"), patch.object(mcp, "ROOT", Path(root)), \
-                        httpx2.Client(base_url=url, trust_env=False) as web:
-                    web.headers["X-Lab-Token"] = web.get("/api/bootstrap").json()["token"]
-                    sid = web.post("/api/sessions", json={"title": "联调"}).json()["id"]
-                    data = {"request_id": "desktop", "message": "暂停"}
-                    path = "/api/sessions/" + sid
-                    web.post(path + "/turns", json=data).raise_for_status()
-                    self.assertEqual(mcp.call(mcp.DESKTOP["sessions"], {}), [])
-                    web.post(path + "/handoff", json={"owner": "desktop", "epoch": 1}).raise_for_status()
-                    self.assertEqual(mcp.call(mcp.DESKTOP["send"], dict(data, session=sid, epoch=2)), {"id": "desktop"})
-                    mcp.call(mcp.DESKTOP["stop"], {"session": sid, "turn": "desktop", "epoch":2})
-                    events = [json.loads(line)["type"] for line in web.get(path + "/events").iter_lines()]
-                    self.assertEqual(events.count("user"), 1)
-                    self.assertEqual(events[-1], "cancelled")
-                    self.assertEqual(mcp.call(mcp.TOOLS["records"], {})["records"], [])
-            finally:
-                server.should_exit = True
-                thread.join(5)
-
+    def test_legacy_session_can_continue_in_workbench(self):
+        store = self.app.state.store
+        sid = self.path.split("/")[-1]
+        prior = store.get("sessions", sid)
+        store.put("sessions", sid, dict(prior, owner="desktop", epoch=4, resume="synthetic"), prior["rev"])
+        session, = self.api.get("/api/sessions").json()
+        self.assertNotIn("owner", session)
+        self.assertEqual(session["epoch"], 4)
+        body = {"request_id": "next", "message": "继续"}
+        self.assertEqual(self.api.post(self.path + "/turns", json=dict(body, epoch=3)).status_code, 409)
+        self.api.post(self.path + "/turns", json=dict(body, epoch=session["epoch"])).raise_for_status()
+        events = self.events()
+        self.assertEqual(events[1]["text"], "继续")
+        self.assertEqual(events[-1]["type"], "done")
 
     def test_context_version_replay_and_restart(self):
         from equity_agent_lab.periodic import read_record, run_job

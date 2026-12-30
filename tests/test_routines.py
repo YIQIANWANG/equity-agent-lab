@@ -108,7 +108,8 @@ class RoutineTests(unittest.IsolatedAsyncioTestCase):
         marker = "private-quote-marker"
         job = self.toggle(self.create())
         self.quote.side_effect = QuoteFailure(marker)
-        with self.assertNoLogs(level="WARNING"):
+        # Keep all warnings visible, without treating asyncio's 100 ms debug timer as a provider log.
+        with patch.object(asyncio.get_running_loop(), "slow_callback_duration", 1.0), self.assertNoLogs(level="WARNING"):
             await self.tick(10, 31)
         row, = self.store.all("routine_runs")
         self.assertEqual(row["status"], "failed")

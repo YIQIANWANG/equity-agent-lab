@@ -1,5 +1,6 @@
-// DSH 0.3.0-rc.2 ToolRuntime hook. Admit only read-only operations with known arguments.
+// DSH ToolRuntime hook. Admit only read-only operations with known arguments.
 import { createHash } from "node:crypto";
+import { registerCli } from "./research-cli.mjs";
 
 export const name = "equity-research-policy";
 export const inject = ["tools", "skills"];
@@ -10,12 +11,12 @@ const projectSkills = new Set([
   "investing-valuation", "investing-options", "investing-commodity-futures",
 ]);
 const queries = new Set([
-  "mcp__equity-lab__records",
-  "mcp__equity-lab__strategies",
+  "eal_records",
+  "eal_strategies",
 ]);
 const denied = { kind: "deny", reason: "该操作不在工作台研究权限内。" };
 const inventory = new Set([...queries, "skill",
-  "mcp__equity-lab__stock_lookup", "mcp__equity-lab__stock_research", "mcp__equity-lab__stock_backtest"]);
+  "eal_stock_lookup", "eal_stock_research", "eal_stock_backtest"]);
 const scopes = new Set(["brief", "overview", "quote", "history", "financials", "announcements", "originals", "news", "valuation"]);
 
 function exact(items, allowed) {
@@ -36,22 +37,25 @@ function symbol(value) {
 
 function readOnly(name, args, skills) {
   if (!args || typeof args !== "object" || Array.isArray(args)) return false;
+  if (Object.values(args).some(v => typeof v !== "string" || /[\r\n]/.test(v))) return false;
   const keys = Object.keys(args);
   if (queries.has(name)) return keys.length === 0;
   if (name === "skill") return keys.length === 1 && skills.has(args.name);
-  if (name === "mcp__equity-lab__stock_lookup") {
+  if (name === "eal_stock_lookup") {
     return keys.length === 1 && typeof args.name === "string" && (symbol(args.name)
       || /^(?=.*[\u4e00-\u9fff])[\u4e00-\u9fffA-Za-z0-9*ＡＢ－-]{2,16}$/.test(args.name));
   }
   const strategy = typeof args.strategy_id === "string" && /^[a-f0-9]{64}$/.test(args.strategy_id);
   if (!symbol(args.symbol)) return false;
-  if (name === "mcp__equity-lab__stock_research") {
+  if (name === "eal_stock_research") {
     if (args.scope === "brief") return keys.length === 2;
+    if (args.start !== undefined && !["overview","history","announcements","originals","news"].includes(args.scope)) return false;
+    if (args.period !== undefined && args.scope !== "financials") return false;
     return scopes.has(args.scope) && keys.every(k => k === "scope" || k === "symbol"
       || (["start", "end", "period"].includes(k) && date(args[k])))
       && (!args.start || !args.end || args.start <= args.end);
   }
-  return name === "mcp__equity-lab__stock_backtest" && keys.length === 4
+  return name === "eal_stock_backtest" && keys.length === 4
     && strategy && date(args.start) && date(args.end) && args.start < args.end;
 }
 
@@ -106,7 +110,7 @@ function limitTurn(ctx, modelLimit = 12, toolLimit = 24) {
   }, true);
 }
 
-export function apply(ctx, {skills: names, tools, quoteOnly = false, previewOnly = false, probe = false, reviewSha256, modelLimit, toolLimit} = {}) {
+export function apply(ctx, {skills: names, tools, cli, quoteOnly = false, previewOnly = false, probe = false, reviewSha256, modelLimit, toolLimit} = {}) {
   if (reviewSha256 !== undefined
       && (probe || typeof reviewSha256 !== "string" || !/^[0-9a-f]{64}$/.test(reviewSha256))) {
     throw new Error("投研评审模式或请求指纹无效。");
@@ -117,13 +121,13 @@ export function apply(ctx, {skills: names, tools, quoteOnly = false, previewOnly
     throw new Error("工作台项目 Skill 清单无效。");
   }
   if (!Array.isArray(tools) || !tools.length || new Set(tools).size !== tools.length
-      || !tools.every(name => typeof name === "string" && inventory.has("mcp__equity-lab__" + name))) {
+      || !tools.every(name => typeof name === "string" && inventory.has("eal_" + name))) {
     throw new Error("工作台角色工具清单无效。");
   }
   if (typeof quoteOnly !== "boolean" || typeof previewOnly !== "boolean" || (quoteOnly && previewOnly)) throw new Error("行情查询范围无效。");
   limitTurn(ctx, modelLimit, toolLimit);
   const skills = new Set(names);
-  const allowed = new Set(["skill", ...tools.map(name => "mcp__equity-lab__" + name)]);
+  const allowed = new Set(["skill", ...tools.map(name => "eal_" + name)]);
   const deny = [...inventory].filter(name => !allowed.has(name));
   // Session restoration uses the saved preset. Check what the agent actually
   // sees, not only what this launch requested, before a turn can start.
@@ -137,12 +141,14 @@ export function apply(ctx, {skills: names, tools, quoteOnly = false, previewOnly
       if (!exact(ctx.tools.getAll(agent), allowed)) throw new Error("角色工具限制未生效。");
     }
   });
-  ctx.on("tools/pre-execute", async ({ name, arguments: args }, next) => {
-    if (!allowed.has(name) || !readOnly(name, args, skills)) return denied;
-    if (previewOnly && (name !== "skill" || args?.name !== "strategy-research")) return denied;
-    if (quoteOnly && name !== "mcp__equity-lab__stock_lookup"
-        && !(name === "mcp__equity-lab__stock_research" && args.scope === "quote")) return denied;
-    return next();
-  }, true);
+  function permits(name, args) {
+    if (!allowed.has(name) || !readOnly(name, args, skills)) return false;
+    if (previewOnly) return name === "skill" && args.name === "strategy-research";
+    if (quoteOnly) return name === "eal_stock_lookup" || (name === "eal_stock_research" && args.scope === "quote");
+    return true;
+  }
+  ctx.on("tools/pre-execute", async ({name, arguments: args}, next) =>
+    permits(name, args) ? next() : denied, true);
+  registerCli(ctx, cli, permits);
   process.stderr.write("EAL_POLICY_READY_V1\n");
 }

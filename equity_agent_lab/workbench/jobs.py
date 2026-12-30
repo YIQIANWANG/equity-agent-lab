@@ -125,8 +125,8 @@ class Scheduler(RunScheduler):
         if sid:
             session = self.store.get("sessions", sid)
             stream = self.chat.streams.get(sid)
-            if session.get("owner", "web") != "web" or (stream and (stream.active or stream.pending)):
-                raise Conflict("原会话正在使用中，请先结束对话或交还工作台控制权")
+            if stream and (stream.active or stream.pending):
+                raise Conflict("原会话正在使用中，请先结束对话")
             # Only an explicit retry can replace a hidden session. Keep the run's
             # original screening result and model even if the job has been rebound.
             if session.get("archived") or session.get("deleted"):

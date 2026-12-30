@@ -5,8 +5,10 @@ import os
 import runpy
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from pathlib import Path
+from threading import Event
 from unittest.mock import patch
 
 from lab_case import TestClient, create_app
@@ -101,6 +103,55 @@ class Models(unittest.TestCase):
         self.post("models/defaults", rev=2, defaults=defaults)
         self.post("models/remove", 409, rev=3, id=added)
         stream.active = None
+        self.post("models/remove", rev=3, id=added)
+
+    def test_failed_import_keeps_same_model_reserved_for_parallel_stock_snapshot_and_commentary(self):
+        self.post("models/add", rev=0, model="gpt-extra", contextWindow=4096, maxTokens=300)
+        catalog = self.app.state.chat.catalog
+        added = next(r.id for r in catalog.routes.values() if r.source == "user")
+        defaults = self.catalog["defaults"]
+        self.post("models/defaults", rev=1, defaults={**defaults, "investment-assistant": added})
+        snapshot, comment, organize = Event(), Event(), Event()
+        release = Event()
+        wait_comment = self.api.portal.call(asyncio.Event)
+        wait_import = self.api.portal.call(asyncio.Event)
+
+        def fetch(*args):
+            snapshot.set()
+            self.assertTrue(release.wait(5))
+            return {"as_of": "2025-01-17", "source": "synthetic", "warnings": [],
+                    "values": [{"label": "MA20", "value": "3 元"}]}
+
+        async def respond(prompt, resume, emit, approve, **kwargs):
+            if "个股简评。" in prompt:
+                comment.set()
+                await asyncio.wait_for(wait_comment.wait(), 5)
+                emit("delta", "仍需复核。")
+            else:
+                organize.set()
+                await asyncio.wait_for(wait_import.wait(), 5)
+                raise ValueError("模拟失败")
+
+        body = {"model_id": added, "model_rev": 2, "authorized": True, "request_id": "test"}
+        with patch("equity_agent_lab.workbench.watch.snapshot", fetch), \
+                patch.object(runtime, "run", respond), ThreadPoolExecutor(2) as pool:
+            stock = pool.submit(self.api.post, "/api/analysis", json=dict(body, symbol="600001", kind="technical"))
+            source = pool.submit(self.api.post, "/api/sources/organize",
+                                 json=dict(body, title="研究", text="原文", source="测试"))
+            try:
+                self.assertTrue(snapshot.wait(2) and organize.wait(2))
+                self.post("models/defaults", rev=2, defaults=defaults)
+                self.api.portal.call(wait_import.set)
+                self.assertEqual(source.result(timeout=3).status_code, 400)
+                self.post("models/remove", 409, rev=3, id=added)
+                release.set()
+                self.assertTrue(comment.wait(2))
+                self.post("models/remove", 409, rev=3, id=added)
+            finally:
+                release.set()
+                self.api.portal.call(wait_import.set)
+                self.api.portal.call(wait_comment.set)
+            stock.result().raise_for_status()
         self.post("models/remove", rev=3, id=added)
 
     def test_assistant_default_pins_resume_and_charges_each_request_once(self):

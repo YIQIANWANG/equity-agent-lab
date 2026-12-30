@@ -1,4 +1,4 @@
-"""Single event-loop owner for live DSH turns, shared by the UI and desktop."""
+"""Single event loop for live workbench DSH turns."""
 import asyncio
 import hashlib
 import secrets
@@ -81,7 +81,7 @@ class Chat:
                 "agent_id": agents.DEFAULT_AGENT if row.get("auto_dispatch") else row.get("agent_id"),
                 "model_id": row.get("model_id"), "agent_models": row.get("agent_models", {}),
                 "role": row.get("role", "chat"),
-                "owner": row.get("owner", "web"), "epoch": row.get("epoch", 1),
+                "epoch": row.get("epoch", 1),
                 "sent": bool(sent or row.get("resume") or (stream and (stream.active or stream.events))),
                 "archived": row.get("archived", False), "active": stream.active if stream else None,
                 "seq": len(stream.events) if stream else 0}
@@ -146,16 +146,16 @@ class Chat:
                 body["create_digest"] = digest
             return self.describe(store.put("sessions", session_id, body), False)
 
-    def check(self, key, owner, epoch, *, allow_archived=False):
+    def check(self, key, epoch, *, allow_archived=False):
         row = self.require_session(key)
         if row.get("archived") and not allow_archived:
             raise Conflict("会话已归档")
-        if owner != row.get("owner", "web") or epoch != row.get("epoch", 1):
-            raise Conflict("控制权已变化，请刷新会话")
+        if epoch != row.get("epoch", 1):
+            raise Conflict("会话状态已变化，请刷新会话")
         return row
 
     def change_status(self, key, action, epoch):
-        row = self.check(key, "web", epoch, allow_archived=True)
+        row = self.check(key, epoch, allow_archived=True)
         stream = self.streams.get(key)
         if stream and (stream.active or stream.pending):
             raise Conflict("请先结束当前对话轮次")
@@ -173,13 +173,8 @@ class Chat:
                     self.experiments.pop(task_id, None)
         return self.describe(updated)
 
-    def transfer(self, key, owner, epoch):
-        row = self.check(key, "desktop" if owner == "web" else "web", epoch)
-        updated = self.store.put("sessions", key, dict(row, owner=owner, epoch=epoch+1), row["rev"])
-        return self.describe(updated)
-
-    def send(self, key, request, message, *, owner="web", epoch=1, preferred=None):
-        row = self.check(key, owner, epoch)
+    def send(self, key, request, message, *, epoch=1, preferred=None):
+        row = self.check(key, epoch)
         stream = self.session(key)
         token = key + "/" + request
         automatic = row.get("auto_dispatch", False)
@@ -287,30 +282,38 @@ class Chat:
             if status == "error" and isinstance(task.exception(), dispatch.MissingModel):
                 notice = str(task.exception())
             extra = {}
-            if automatic and status == "done":
-                extra["agent_id"] = task_state.data["dispatch"][0]["id"]
+            # A failed projection must not strand the session or drop the independent usage receipt.
             try:
-                if (status == "done" and task_state.data["kind"] == "strategy"
-                        and task_state.data["id"] not in self.experiments):
-                    # A saved version can run via MCP. A quote or a model claim is not a backtest.
-                    task_state.evidence = experiments.confirmed_backtest(
-                        self.store, message, row.get("context"), evidence)
-                    task_state.data["backtested"] = task_state.evidence
-                if status == "done" and task_state.data["kind"] == "company":
-                    draft = drafts.compose(task_state.data, "".join(final_text), evidence)
-                    task_state.evidence = bool(draft)
-                    if draft:
-                        self.drafts[task_state.data["id"]] = draft
-                task_state.update(status=status)
-            except (ValueError, sqlite3.Error):
-                extra["progress_error"] = True
-            try:
-                if route and (not team or team.calls):
-                    usage["first_text_ms"] = first_text
-                    extra["usage"] = record(self.catalog, route, row.get("role", "chat"), started,
-                                            status, usage, token, calls=team.calls if team else None)
-            except (ValueError, sqlite3.Error):
-                extra["usage_error"] = True
+                try:
+                    if automatic and status == "done":
+                        extra["agent_id"] = task_state.data["dispatch"][0]["id"]
+                    if (status == "done" and task_state.data["kind"] == "strategy"
+                            and task_state.data["id"] not in self.experiments):
+                        # Only a verified CLI receipt can confirm a saved-version backtest.
+                        task_state.evidence = experiments.confirmed_backtest(
+                            self.store, message, row.get("context"), evidence)
+                        task_state.data["backtested"] = task_state.evidence
+                    if status == "done" and task_state.data["kind"] == "company":
+                        draft = drafts.compose(task_state.data, "".join(final_text), evidence)
+                        task_state.evidence = bool(draft)
+                        if draft:
+                            self.drafts[task_state.data["id"]] = draft
+                except (OSError, ValueError, LookupError, TypeError, ArithmeticError, sqlite3.Error):
+                    task_state.evidence = False
+                    if task_state.data["kind"] == "strategy":
+                        task_state.data["backtested"] = False
+                    extra["progress_error"] = True
+                try:
+                    task_state.update(status=status)
+                except (ValueError, sqlite3.Error):
+                    extra["progress_error"] = True
+                try:
+                    if route and (not team or team.calls):
+                        usage["first_text_ms"] = first_text
+                        extra["usage"] = record(self.catalog, route, row.get("role", "chat"), started,
+                                                status, usage, token, calls=team.calls if team else None)
+                except (ValueError, sqlite3.Error):
+                    extra["usage_error"] = True
             finally:
                 stream.emit(status, notice, **extra)
                 stream.active = stream.task = None
@@ -319,10 +322,8 @@ class Chat:
         stream.task.add_done_callback(finished)
         return {"id": request}
 
-    def control(self, key, turn, approval_id=None, allow=False, *, owner="web", epoch=1):
-        self.check(key, owner, epoch)
-        if approval_id is not None and owner != "web":
-            raise Conflict("只能由工作台用户审批")
+    def control(self, key, turn, approval_id=None, allow=False, *, epoch=1):
+        self.check(key, epoch)
         stream = self.session(key)
         if stream.active != turn:
             raise Conflict("任务已结束或已切换")

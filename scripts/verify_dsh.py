@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from equity_agent_lab.backtest.strategy import strategy_key
 from equity_agent_lab.workbench import agents, preset, runtime
 from equity_agent_lab.workbench.runtime_pool import RuntimePool
 
@@ -62,7 +63,7 @@ export function apply(ctx) {
         }
       }
       if ((id === "research" && calls === 1) || (id === "timing" && calls % 2)) {
-        const list = id === "timing" ? [["mcp__equity-lab__records", {}]] : REQUESTS;
+        const list = id === "timing" ? [["eal_records", {}]] : REQUESTS;
         for (const [index, [name, args]] of list.entries()) {
           const callId = "verify-" + calls + "-" + index, raw = JSON.stringify(args);
           yield {type:"block-start", index, blockType:"tool-call"};
@@ -121,44 +122,35 @@ function dispatch(model, request) {
 """
 
 
+WINDOW = {"symbol": "600001.SH", "start": "2025-01-06", "end": "2025-01-17"}
 CASES = {
     "records": {}, "strategies": {},
-    "stock_lookup": {"name": "贵州茅台"},
-    "stock_research": {"symbol": "600519.SH", "scope": "overview"},
-    "stock_backtest": {"symbol": "000001.SZ", "strategy_id": "b" * 64,
-                       "start": "2025-01-06", "end": "2025-01-17"},
+    "stock_lookup": {"name": "甲科技"},
+    "stock_research": {**WINDOW, "scope": "history"},
+    "stock_backtest": {**WINDOW, "strategy_id": strategy_key("three-down", 1)},
 }
 
-# Installed only inside the scratch checkout, at the same module path used
-# by the normal MCP client. Never import the HTTP bridge or touch its server.
-MCP = """
-import json, os, sys
+
+def prepare_cli(root):
+    # Run the same one-shot entrypoint against an isolated checkout. Only upstream data is fake.
+    shutil.copytree(ROOT / "equity_agent_lab", root / "equity_agent_lab",
+                    ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    shutil.copytree(ROOT / "examples/strategies", root / "examples/strategies")
+    shutil.copy(ROOT / "tests/fixtures/backtest.json", root / "bars.json")
+    with (root / "equity_agent_lab/workbench/__init__.py").open("a") as init:
+        init.write("""
+import json, os
 from pathlib import Path
-for line in sys.stdin:
-    msg = json.loads(line)
-    if "id" not in msg:
-        continue
-    method, params = msg["method"], msg.get("params", {})
-    if method == "initialize":
-        result = dict(protocolVersion=params["protocolVersion"], capabilities={"tools": {}},
-                      serverInfo={"name": "offline", "version": "1"})
-    elif method == "tools/list":
-        result = {"tools": [dict(name=name, description="offline", inputSchema={
-            "type": "object", "properties": {k: {"type": "string"} for k in args},
-            "required": list(args), "additionalProperties": False}) for name, args in CASES.items()]}
-    elif method == "tools/call":
-        name = params["name"]
-        with (Path.cwd() / "mcp-pids").open("a") as pids:
-            print(os.getpid(), file=pids)
-        if params.get("arguments", {}) != CASES[name]:
-            raise SystemExit(1)
-        result = {"content": [{"type": "text", "text": "offline-ok:" + name}]}
-    elif method == "ping":
-        result = {}
-    else:
-        raise SystemExit(1)
-    print(json.dumps(dict(jsonrpc="2.0", id=msg["id"], result=result)), flush=True)
-"""
+from unittest.mock import Mock
+from equity_agent_lab import market
+from equity_agent_lab.market import lookup
+with Path("cli-pids").open("a") as pids:
+    print(os.getpid(), file=pids)
+bars = json.loads(Path("bars.json").read_text())
+bars.update(source="tencent", start="2025-01-06", end="2025-01-17")
+market.get_history = Mock(return_value=bars)
+lookup.fetch_json = Mock(return_value=[{"code": "600001", "zwjc": "甲科技", "category": "A股"}])
+""")
 
 
 async def turn(resume=None, *, requests=(), probe=False, review=False, agent_id=None, pool=None, timings=None):
@@ -192,7 +184,9 @@ async def turn(resume=None, *, requests=(), probe=False, review=False, agent_id=
                 file = runtime.ROOT / ".agents/skills" / args["name"] / "SKILL.md"
                 marker = file.read_text(encoding="utf-8").partition("\n---\n")[2].strip()
             else:
-                marker = "offline-ok:" + name.split("__")[-1]
+                marker = {"eal_records": '"records":[]', "eal_strategies": strategy_key("three-down", 1),
+                          "eal_stock_lookup": '"name":"甲科技"', "eal_stock_research": '"ma5":10.44',
+                          "eal_stock_backtest": '"return_pct":3.7972'}[name]
             if (marker and not message.get("isError") and not data.get("error")
                     and any(marker in block.get("text", "") for block in message["content"])):
                 results.add(call)
@@ -226,25 +220,29 @@ async def turn(resume=None, *, requests=(), probe=False, review=False, agent_id=
             or [text for kind, text in events if kind == "delta"] != reply
             or decisions or expected != calls or results != set(expected)):
         raise RuntimeError("DSH 会话、分块或只读工具调用不符合预期")
+    if "eal_stock_backtest" in {name for name, _ in requests}:
+        receipts = [item for kind, item in events if kind == "evidence"]
+        if not any(r.get("backtest", {}).get("strategy_id") == strategy_key("three-down", 1) for r in receipts):
+            raise RuntimeError("CLI 真实回测引擎的证据回执未传递到会话")
     return sessions[0]
 
 
 async def compare_hosts(root):
-    """Each of the four timed turns calls a real stdio MCP fixture exactly once."""
-    pids = root / "mcp-pids"
+    """Each turn starts a fresh CLI even when DSH itself stays alive."""
+    pids = root / "cli-pids"
     for title, expected, pool in (("逐轮启动", 2, None), ("常驻复用", 1, RuntimePool())):
         pids.write_text("")
         times = []
         try:
             sid = None
             for _ in range(2):
-                sid = await turn(sid, requests=[("mcp__equity-lab__records", {})], pool=pool, timings=times)
-            mcp = pids.read_text().splitlines()
-            if (len(mcp) != 2 or len(times) != 2 or len(set(mcp)) != expected
+                sid = await turn(sid, requests=[("eal_records", {})], pool=pool, timings=times)
+            cli = pids.read_text().splitlines()
+            if (len(cli) != 2 or len(times) != 2 or len(set(cli)) != 2
                     or len({pid for pid, _ in times}) != expected):
-                raise RuntimeError("DSH 或 MCP 进程复用不符合预期")
+                raise RuntimeError("DSH 或 CLI 进程生命周期不符合预期")
             print(f"{title}，首段可见文本耗时 {times[0][1]}/{times[1][1]} ms，"
-                  f"DSH 与 MCP 各启动 {expected} 个进程。")
+                  f"DSH 启动 {expected} 个进程，CLI 独立执行两次。")
         finally:
             if pool:
                 await pool.close()
@@ -386,17 +384,13 @@ async def verify(root, binary):
         link = root / name
         link.parent.mkdir(parents=True, exist_ok=True)
         link.symlink_to(ROOT / name, target_is_directory=True)
-    bridge = root / "equity_agent_lab/workbench"
-    bridge.mkdir(parents=True)
-    (bridge.parent / "__init__.py").touch()
-    (bridge / "__init__.py").touch()
-    (bridge / "mcp.py").write_text(f"CASES = {CASES!r}\n" + MCP, encoding="utf-8")
+    prepare_cli(root)
     requests = [("skill", {"name": name}) for name in preset.SKILLS]
-    requests.extend(("mcp__equity-lab__" + key, args) for key, args in CASES.items())
+    requests.extend(("eal_" + key, args) for key, args in CASES.items())
     home = root / ".equity-lab-dsh"
     home.mkdir(mode=0o700)
     plugin = root / "fixture.mjs"
-    roles = {name: {"tools": sorted(["skill"] + ["mcp__equity-lab__" + t for t in role["tools"]]),
+    roles = {name: {"tools": sorted(["skill"] + ["eal_" + t for t in role["tools"]]),
                     "prompt": "当前角色为" + role["label"]}
              for name, role in agents.catalog(root).items()}
     plugin.write_text("const REQUESTS = " + json.dumps(requests) + ";\nconst ROLES = "
@@ -447,7 +441,7 @@ async def verify(root, binary):
         if len({session, first, second}) != 3:
             raise RuntimeError("投研评审复用了其他会话")
         print("两次投研评审分别使用新会话，仅发送指定评审内容，未包含其他上下文、工具或 Skill。")
-        print(f"已执行 {len(preset.SKILLS)} 项 Skill 和 {len(CASES)} 个只读 MCP 替身，无需审批。")
+        print(f"已执行 {len(preset.SKILLS)} 项 Skill 和 {len(CASES)} 个只读 CLI 命令，已核验回测回执。")
 
 
 def main():

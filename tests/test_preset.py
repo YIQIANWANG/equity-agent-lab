@@ -4,12 +4,13 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from equity_agent_lab.workbench import agents, runtime
+from equity_agent_lab.workbench import agents, research_cli, runtime
 from equity_agent_lab.workbench.preset import SKILLS, build_patch, desktop_gpt
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -88,7 +89,7 @@ class PresetTests(unittest.TestCase):
             self.assertNotIn("baseURL", providers["openai"])
             self.assertNotIn("desktop-gpt.mjs", build_patch(ROOT))
 
-    def test_only_project_skills_and_non_desktop_stdio_are_composed(self):
+    def test_only_project_skills_and_read_only_cli_are_composed(self):
         with patch.dict(os.environ, {"EAL_DSH_PATCH": "/untrusted", "API_KEY": "not-a-real-key"}):
             rendered = build_patch(ROOT)
         self.assertEqual(rendered, build_patch(ROOT))
@@ -110,15 +111,17 @@ class PresetTests(unittest.TestCase):
         self.assertEqual(set(plugins), {"persona", "skill-filesystem", "tool-skill", "time-context"})
         roots = [str(ROOT / ".agents/skills")]
         self.assertEqual(inserted["equity-research-policy"]["config"],
-                         {"skills": list(SKILLS), "tools": list(agents.TOOLS)})
+                         {"skills": list(SKILLS), "tools": list(agents.TOOLS),
+                          "cli": {"root": str(ROOT), "commands": research_cli.TOOLS}})
         self.assertEqual(plugins["skill-filesystem"]["config"], {
             "includeDefaultRoots": False, "customSkillDirs": roots, "watch": False})
         for skill in ("stock-analysis", "strategy-research", "investing-industry-research",
                       "investing-company-research", "prior_plans"):
             self.assertIn(skill, plugins["persona"]["config"]["prefix"])
-        self.assertEqual(inserted["mcp-server-equity-lab"]["config"], {
-            "serverName": "equity-lab", "transport": "stdio", "command": str(ROOT / ".venv/bin/python"),
-            "cwd": str(ROOT), "args": ["-B", "-m", "equity_agent_lab.workbench.mcp"]})
+        for key in ("mcp-manager", "mcp-resources"):
+            self.assertTrue(host[key]["disabled"])
+        for forbidden in ("mcp-server", "workbench.mcp", "127.0.0.1", "mcp__"):
+            self.assertNotIn(forbidden, rendered)
 
     def test_fresh_checkout_never_reads_legacy_skill_links(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -163,7 +166,8 @@ class PresetTests(unittest.TestCase):
         script = """
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { apply } from "./integrations/dsh/research-policy.mjs";
+import { apply as configure } from "./integrations/dsh/research-policy.mjs";
+const apply = (ctx, options) => configure(ctx, {cli: {root:process.cwd(),commands:COMMANDS}, ...options});
 const handlers = new Map();
 const quote = {symbol:"600519.SH", scope:"quote"};
 const backtest = {symbol:"000001.SZ", strategy_id:"a".repeat(64), start:"2025-01-06", end:"2025-01-17"};
@@ -171,14 +175,14 @@ const cases = {
   records:{}, strategies:{},
   stock_lookup:{name:"贵州茅台"}, stock_research:quote, stock_backtest:backtest,
 };
-const prefix = "mcp__equity-lab__";
+const prefix = "eal_";
 const names = Object.keys(cases).map(x => prefix + x);
 const tools = [...names, "skill"].map(name => ({name}));
 const project = ["strategy-research", "stock-analysis"];
 const skills = project.map(name => ({name}));
 const ctx = {
   on: (name, callback) => handlers.set(name, callback),
-  tools: {getAll: () => tools},
+  tools: {register: () => {}, getAll: () => tools},
   skills: {list: async () => skills},
 };
 for (const invalid of [undefined, [], ["unlisted"], ["stock-analysis","stock-analysis"]]) {
@@ -215,7 +219,9 @@ for (const [method,args] of Object.entries(cases)) {
 assert.equal(await gate(prefix+"stock_research", {scope:"brief",symbol:"600519"}),"allow");
 assert.equal(await gate(prefix+"stock_research", {scope:"brief",symbol:"600519",end:"2025-01-01"}),"deny");
 for (const scope of ["overview","quote","history","financials","announcements","originals","news","valuation"]) {
-  assert.equal(await gate(prefix+"stock_research", {scope,symbol:"600519",period:"2024-12-31"}),"allow");
+  assert.equal(await gate(prefix+"stock_research", {scope,symbol:"600519"}),"allow");
+  assert.equal(await gate(prefix+"stock_research", {scope,symbol:"600519",period:"2024-12-31"}),
+               scope === "financials" ? "allow" : "deny");
 }
 for (const name of ["", " ", "../other", "https://example.org", "example.org", null, 42]) {
   assert.equal(await gate(prefix+"stock_lookup", {name}),"deny");
@@ -236,7 +242,7 @@ await assert.rejects(created());
 skills.push(...investing.map(name => ({name})));
 await created();
 for (const name of investing) assert.equal(await gate("skill", {name}), "allow");
-for (const name of ["bash","edit","web_fetch","plugin_manager","mcp__equity-lab__send",
+for (const name of ["bash","edit","web_fetch","plugin_manager","eal_send",
                     "mcp__equity-desktop__stop","mcp__other__records"]) {
   assert.equal(await gate(name, {}), "deny");
 }
@@ -324,6 +330,7 @@ for (const invalid of [{tools:[{}]}, {toolHistory:{tools:[{}]}}, {system:"privat
 assert.equal(attempt(), "ok");
 assert.throws(() => attempt());
 """
+        script = "const COMMANDS=" + json.dumps(research_cli.TOOLS) + ";\n" + script
         completed = subprocess.run([shutil.which("node"), "--input-type=module", "-"],
                                    input=script, text=True, capture_output=True, check=False, cwd=ROOT,
                                    env={"PATH": os.defpath}, timeout=10)
@@ -331,3 +338,57 @@ assert.throws(() => attempt());
         self.assertEqual(completed.stdout, "")
         self.assertEqual(completed.stderr.splitlines(), ["EAL_POLICY_READY_V1"] * 5
                          + ["EAL_PROBE_READY_V1", "EAL_REVIEW_READY_V1"])
+
+    @unittest.skipUnless(shutil.which("node"), "需要 Node 验证实际 CLI 进程")
+    def test_cli_rechecks_scope_and_never_passes_credentials_or_process_diagnostics(self):
+        with tempfile.TemporaryDirectory(prefix="project with spaces ") as folder:
+            root = Path(folder).resolve()
+            python = root / ".venv/bin/python"
+            python.parent.mkdir(parents=True)
+            python.symlink_to(sys.executable)
+            package = root / "equity_agent_lab/workbench"
+            package.mkdir(parents=True)
+            for path in (package.parent, package):
+                (path / "__init__.py").touch()
+            (package / "research_cli.py").write_text("""
+import json, os, sys
+from pathlib import Path
+if sys.argv[1] == "records":
+    raise SystemExit("private diagnostic")
+if sys.argv[1] == "strategies":
+    print("private non-JSON")
+else:
+    print(json.dumps([sys.argv[1:], str(Path.cwd()), os.getenv("PRIVATE_MARKER"), os.getenv("DSH_HOME")]))
+""")
+            script = """
+import assert from "node:assert/strict";
+import {apply} from "./integrations/dsh/research-policy.mjs";
+const tools = new Map();
+const ctx = {tools: {register: t => tools.set(t.name, t)}, on: () => {}};
+const options = {cli: CLI, skills: ["stock-analysis"], tools: Object.keys(CLI.commands)};
+apply(ctx, options);
+const run = (name, args={}) => tools.get("eal_" + name).execute(args, {});
+assert.equal(tools.size, 5);
+const args = {symbol:"600519.SH", strategy_id:"a".repeat(64), start:"2025-01-06", end:"2025-01-17"};
+const receipt = JSON.parse(await run("stock_backtest", args));
+assert.deepEqual(receipt, [["stock_backtest","--symbol",args.symbol,"--strategy-id",args.strategy_id,
+                            "--start",args.start,"--end",args.end], CLI.root, null, null]);
+for (const name of ["records", "strategies"]) {
+  await assert.rejects(run(name), err => err.message.startsWith("研究命令未完成") &&
+    !err.message.includes(CLI.root) && !err.message.includes("private"));
+}
+for (const bad of [{...args, save:"yes"},{...args, symbol:"600519; invalid"},{...args, path:"../secret"}]) {
+  await assert.rejects(run("stock_backtest", bad), /权限/);
+}
+apply(ctx, {...options, tools:["stock_research"]});
+await assert.rejects(run("stock_backtest", args), /权限/);
+apply(ctx, {...options, quoteOnly:true});
+await assert.rejects(run("stock_research", {symbol:args.symbol,scope:"brief"}), /权限/);
+apply(ctx, {...options, previewOnly:true});
+await assert.rejects(run("records"), /权限/);
+"""
+            config = {"root": str(root), "commands": research_cli.TOOLS}
+            subprocess.run([shutil.which("node"), "--input-type=module", "-"], cwd=ROOT,
+                           env={"PATH": os.defpath, "PRIVATE_MARKER": "private", "DSH_HOME": "unused"},
+                           input="const CLI=" + json.dumps(config) + ";\n" + script,
+                           text=True, check=True, stderr=subprocess.PIPE, timeout=15)

@@ -90,7 +90,12 @@ def _write(directory: Path, method: str, digest: str, text: str) -> Path:
         directory.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     path = directory / f"{method}-{digest}.json"
-    payload = text.replace("\n", os.linesep).encode("utf-8")
+    return publish_file(path, text.replace("\n", os.linesep).encode("utf-8"), "result-")
+
+
+def publish_file(path: Path, payload: bytes, prefix: str) -> Path:
+    """Atomically publish to a prepared directory, reusing only an exact match."""
+    directory = path.parent
     with ExitStack() as cleanup:
         # Anchor result lookup and publication to the opened directory where supported.
         root, directory_fd = directory, None
@@ -119,7 +124,7 @@ def _write(directory: Path, method: str, digest: str, text: str) -> Path:
         if reusable():
             return path
         # link publishes a complete inode only if no other writer has claimed the name.
-        staged = cleanup.enter_context(staging_file(directory, "result-", payload))
+        staged = cleanup.enter_context(staging_file(directory, prefix, payload))
         try:
             os.link(staged, target, dst_dir_fd=directory_fd)
         except FileExistsError:

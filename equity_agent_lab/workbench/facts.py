@@ -1,4 +1,4 @@
-"""Project verified MCP summaries to dated, bounded, user-reviewable facts."""
+"""Project verified CLI summaries to dated, bounded, user-reviewable facts."""
 import re
 from datetime import date, datetime, timedelta
 from decimal import Decimal

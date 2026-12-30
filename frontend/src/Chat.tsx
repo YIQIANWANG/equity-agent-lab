@@ -103,8 +103,8 @@ function TurnUsage({ event, agents }: { event: ChatEvent; agents: Chat['agents']
 }
 
 const toolLabels = new Map([
-  ['mcp__equity-lab__strategies', '查询策略版本'],
-  ['mcp__equity-lab__records', '查询研究记录'],
+  ['eal_strategies', '查询策略版本'],
+  ['eal_records', '查询研究记录'],
 ])
 
 // Match the runtime's PDF allowlist and require provenance on this specific event.
@@ -244,10 +244,9 @@ function Transcript({ chat }: { chat: Chat }) {
           return <div className="approval" key={key}>
             <strong><ShieldCheck />{waiting ? '请求执行工具' : '工具审批'}</strong>
             <div>{text}</div>
-            {waiting && chat.observing && <p className="approval-hint">请先由工作台接手，再处理审批。</p>}
             {waiting && <div className="actions">
-              <button disabled={chat.busy || chat.observing} onClick={() => chat.control({ approval_id, allow: false })}>拒绝</button>
-              <button disabled={chat.busy || chat.observing} className="primary"
+              <button disabled={chat.busy} onClick={() => chat.control({ approval_id, allow: false })}>拒绝</button>
+              <button disabled={chat.busy} className="primary"
                 onClick={() => chat.control({ approval_id, allow: true })}>批准</button>
             </div>}
           </div>
@@ -283,11 +282,11 @@ function SpecialistModels({ chat }: { chat: Chat }) {
 }
 
 export function ChatView({ chat, open }: { chat: Chat; open: (id: string) => void }) {
-  const { active, busy, connection, session, context, observing, agents, agent, legacyAgent } = chat
+  const { active, busy, connection, session, context, agents, agent, legacyAgent } = chat
   const input = useRef<HTMLTextAreaElement>(null)
   const [archiveRevision, reloadArchive] = useState(0)
   const empty = !chat.rows.length && !active
-  const locked = !!active || busy || observing || connection !== 'ready'
+  const locked = !!active || busy || connection !== 'ready'
   const missingAgent = !agent && !legacyAgent
   const models = chat.catalog?.models ?? []
   useEffect(() => {
@@ -325,9 +324,8 @@ export function ChatView({ chat, open }: { chat: Chat; open: (id: string) => voi
           <ResearchTask key={`task:${session?.id ?? 'new'}`} archiveRevision={archiveRevision} chat={chat} />
           <SpecialistModels key={session?.id} chat={chat} />
           <form className="composer" onSubmit={event => { event.preventDefault(); void chat.send() }}>
-            <textarea ref={input} aria-label="消息" rows={1} value={chat.draft} readOnly={busy} disabled={observing}
-              placeholder={observing ? '工作台接手后可继续提问…'
-                : context ? '围绕当前研究提问…' : empty && !session ? '输入股票代码、研究问题或策略想法…' : '继续提问…'}
+            <textarea ref={input} aria-label="消息" rows={1} value={chat.draft} readOnly={busy}
+              placeholder={context ? '围绕当前研究提问…' : empty && !session ? '输入股票代码、研究问题或策略想法…' : '继续提问…'}
               onChange={event => chat.setDraft(event.target.value, (event.nativeEvent as InputEvent).data === event.target.value)}
               onKeyDown={event => {
                 if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || event.keyCode === 229) return
@@ -351,12 +349,12 @@ export function ChatView({ chat, open }: { chat: Chat; open: (id: string) => voi
               <span className="hint">Shift + Enter 换行</span>
               {active
                 ? <button type="button" className="send stop" aria-label="停止生成" title="停止生成"
-                    onClick={() => chat.control()} disabled={busy || observing}><Square fill="currentColor" /></button>
+                    onClick={() => chat.control()} disabled={busy}><Square fill="currentColor" /></button>
                 : <button type="submit" className="send" aria-label="发送" title="发送"
                     disabled={locked || missingAgent || !chat.model || !chat.draft.trim()}><ArrowUp /></button>}
             </div>
           </form>
-          {empty && !session && !context && !observing && <div className="starters" role="group" aria-label="快捷研究">
+          {empty && !session && !context && <div className="starters" role="group" aria-label="快捷研究">
             {agents?.items.map(({ id, label }) => {
               const starter = starters.find(item => item.id === id)
               if (!starter) return null
